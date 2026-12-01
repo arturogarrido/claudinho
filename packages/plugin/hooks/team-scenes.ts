@@ -534,14 +534,14 @@ export function pixelSvg(a: {
 }
 
 /**
- * The pixel corner's sound (plugin 0.13.0): the desktop app's theme sound (a theme set's `sound`, Claude Code
+ * The pixel corner's sound (plugin 0.13.0; the murmur and the goal remade in 0.13.1): the desktop app's theme sound (a theme set's `sound`, Claude Code
  * 2.1.330 and later), as numbers the app makes the sound from: layers of noise and tones, never a recording, a chant, a
  * song or a voice. The app plays it only once the person presses the speaker in the session's title bar, and lets them
  * turn the ambience off and keep the cue. The ambience follows the corner's state: faint wind while the stadium is
  * empty (`idle`), the crowd's murmur while the team's match is live, the roar at the team's goal, and a groan at the
  * other side's (`goal` with `by` exactly `'other'`); every state's cue is a referee's whistle on a click of the
- * backdrop. The values are the ones the maintainer heard in the app and approved (Nov 23, 2026); a change to one is a
- * change to what a person hears.
+ * backdrop. The values are the ones the maintainer heard in the app and approved (Nov 23, 2026; the murmur and the goal
+ * on Dec 1, 2026); a change to one is a change to what a person hears.
  */
 const WHISTLE = {
   layers: [
@@ -558,18 +558,24 @@ const MURMUR = {
   layers: [
     { wave: 'brown', drone: true, gain: 0.25, filter: { type: 'lowpass', hz: 500 } },
     { wave: 'pink', drone: true, gain: 0.12, filter: { type: 'bandpass', hz: 900 }, tremolo: { hz: 0.15, depth: 0.4 } },
-    { wave: 'crackle', scatter: 0.4, gain: 0.08, attack: 0.01, release: 0.4 },
   ],
   reverb: 0.4,
 } as const
-/** The team's goal: the roar, the noise rising and the applause's crackle. */
+/**
+ * The team's goal, loud: the crowd's roar in the voices' band (most of it around 1 kHz, little below 300 Hz, swelling
+ * slowly, as a stadium's goal shout measures), a vuvuzela (one horn on B flat, about three seconds a blast, each after a rest so the crowd's shout comes first) and fireworks as deep, soft booms (low noise and a falling low tone, now left, now right).
+ */
 const ROAR = {
   layers: [
-    { wave: 'pink', drone: true, gain: 0.6, filter: { type: 'lowpass', hz: 700, to: 3_000 } },
-    { wave: 'brown', drone: true, gain: 0.4 },
-    { wave: 'crackle', scatter: 8, gain: 0.3, attack: 0.005, release: 0.15 },
+    { wave: 'pink', drone: true, gain: 1, filter: { type: 'bandpass', hz: 1_000 }, tremolo: { hz: 0.5, depth: 0.3 } },
+    { wave: 'pink', drone: true, gain: 0.55, filter: { type: 'bandpass', hz: 1_800 }, tremolo: { hz: 0.35, depth: 0.3 } },
+    { wave: 'pink', drone: true, gain: 0.35, filter: { type: 'bandpass', hz: 500 } },
+    { wave: 'saw', notes: [0, 233, 233, 233], step: 0.6, scatter: 0.35, gain: 0.3, attack: 0.15, release: 1.5, filter: { type: 'lowpass', hz: 1_800 }, tremolo: { hz: 5, depth: 0.15 } },
+    { wave: 'brown', scatter: 0.5, gain: 1, attack: 0.015, release: 1.5, pan: -0.4, filter: { type: 'lowpass', hz: 250 } },
+    { wave: 'brown', scatter: 0.5, gain: 1, attack: 0.015, release: 1.5, pan: 0.4, filter: { type: 'lowpass', hz: 250 } },
+    { wave: 'sine', notes: [50, 56, 63], scatter: 0.6, gain: 0.6, attack: 0.01, release: 0.8, glide: -7 },
   ],
-  reverb: 0.6,
+  reverb: 0.3,
 } as const
 /** The other side's goal: the groan, the noise falling. */
 const GROAN = {
