@@ -34,7 +34,8 @@ export const LIVE_SOUND = {
 
 /**
  * The pinned team's goal (0.13.1): the roar in the voices' band (shaped on a stadium's measured goal shout: most of it
- * around 1 kHz, little below 300 Hz), one vuvuzela after a rest, and fireworks as deep booms.
+ * around 1 kHz, little below 300 Hz), one vuvuzela blown at random moments, each blast after a 0.6 s rest (most goals
+ * hear one or two, rarely none), and fireworks as deep booms.
  */
 export const GOAL_SOUND = {
   ambience: {

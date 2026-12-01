@@ -562,8 +562,11 @@ const MURMUR = {
   reverb: 0.4,
 } as const
 /**
- * The team's goal, loud: the crowd's roar in the voices' band (most of it around 1 kHz, little below 300 Hz, swelling
- * slowly, as a stadium's goal shout measures), a vuvuzela (one horn on B flat, about three seconds a blast, each after a rest so the crowd's shout comes first) and fireworks as deep, soft booms (low noise and a falling low tone, now left, now right).
+ * The team's goal, loud: the crowd's roar in the voices' band (most of it around 1 kHz, little below 300 Hz, as a
+ * stadium's goal shout measures; the 1 kHz and 1.8 kHz layers swell slowly), a vuvuzela and fireworks as deep, soft
+ * booms (low noise and a falling low tone, now left, now right). The vuvuzela is one horn on B flat, blown at random
+ * moments: a scatter, the only layer the engine starts after its ambience (a drone starts with it), each blast a 0.6 s
+ * rest and then about three seconds of horn, so none starts before 0.6 s; most goals hear one or two, rarely none.
  */
 const ROAR = {
   layers: [
