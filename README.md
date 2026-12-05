@@ -285,6 +285,11 @@ prints it. To remove it: delete the `statusLine` block from `~/.cursor/cli-confi
 is kept as `cli-config.json.claudinho.bak`). Cursor's prompt hook cannot pass the score to the model
 yet, so the score-aware hook is Claude Code only.
 
+### Experimental Codex CLI footer
+
+The [development-only footer prototype](scripts/codex-footer/README.md) puts Claudinho’s ambient countdown and score
+in Codex’s custom status line. Its repeatable offline demo uses a disposable Codex profile and temporary cache.
+
 ### MCP server (any agent)
 
 The MCP server gives your agent nine read-only tools, among them today's matches, live scores, a

@@ -1,3 +1,4 @@
+import { ambientLine, footerResource } from '../../../scripts/codex-footer/provider.mjs';
 /**
  * CROSS-SURFACE COVERAGE GUARD — the structural defense against Claudinho's most
  * recurring bug class: a team-facing surface reading the resultless static
@@ -154,6 +155,8 @@ describe('statusline hot-path contract — live-resolve from cache, else fail cl
     const cache = baseCache({ fixtures: [r32MexEcu()], fixturesUpdatedAt: KNOCKOUT_NOW.toISOString() });
     const v = ambientView(cache, { pick: { code: 'MEX' }, now: KNOCKOUT_NOW });
     expect(v.next?.home.name).toBe('Mexico');
+    // The opt-in Codex footer relays the same ambient line, with no football formatter.
+    expect(JSON.parse(footerResource(ambientLine(JSON.stringify(v))).contents[0]!.text)).toBe(v.line);
     expect(v.next?.away.name).toBe('Ecuador');
     expect(JSON.stringify(v)).not.toContain(PLACEHOLDER_FLAG);
     expect(ambientView(baseCache(), { pick: { code: 'MEX' }, now: KNOCKOUT_NOW }).next).toBeNull();

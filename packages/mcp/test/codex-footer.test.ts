@@ -87,6 +87,20 @@ describe('Codex footer refresh boundary', () => {
     expect(footer.read()).toBe(NEUTRAL); footer.close();
   });
 
+  it('isolates demo Node startup before spawn while live mode inherits the original environment', () => {
+    vi.useFakeTimers();
+    const env = { PATH: '/bin', HOME: '/normal-profile', NODE_OPTIONS: '--require preload.cjs', CLAUDINHO_TEAM: 'CHE' };
+    const spawn = vi.fn((_command: string, _args: string[], _opts: { env: NodeJS.ProcessEnv }) => child());
+    const demo = createFooter({ spawn, env, demo: true });
+    demo.read(); vi.advanceTimersByTime(0);
+    expect(spawn.mock.calls[0]?.[2].env).toEqual({ PATH: '/bin' });
+    demo.close();
+    const live = createFooter({ spawn, env });
+    live.read(); vi.advanceTimersByTime(0);
+    expect(spawn.mock.calls[1]?.[2].env).toBe(env);
+    live.close();
+  });
+
   it('shutdown cancels scheduled refreshes and kills an active child', () => {
     vi.useFakeTimers();
     const proc = child(); const spawn = vi.fn(() => proc);
