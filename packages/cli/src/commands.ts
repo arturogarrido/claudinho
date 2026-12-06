@@ -1496,6 +1496,8 @@ export async function cmdInitCodex(opts: { print?: boolean; remove?: boolean }, 
   const { initCodex } = await import('./codex/setup');
   const result = await initCodex(opts);
   printInitResult(result, cfg);
+  // After an install, as `init claude` and `init cursor` do: with no competition chosen, say how to choose.
+  if (!opts.print && !opts.remove) printInitChoose(cfg);
 }
 
 function printInitResult(res: InitResult, cfg: CliConfig): void {

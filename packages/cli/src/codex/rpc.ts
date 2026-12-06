@@ -21,7 +21,9 @@ export async function openCodexRpc() {
       killer.on('error', () => { child.kill('SIGKILL'); });
     } else child.kill('SIGKILL');
   };
+  // Once stopped (failed, closed or exited), nothing more is read, rejected or killed: one kill, however many chunks.
   const fail = (message: string) => {
+    if (stopped) return;
     stopped = true;
     pending?.reject(new Error(message));
     pending = undefined;
@@ -35,6 +37,7 @@ export async function openCodexRpc() {
   child.on('close', () => { clearTimeout(timer); stopped = true; pending?.reject(new Error('Codex exited before confirming setup. Check Codex configuration and retry.')); pending = undefined; });
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', (chunk: string) => {
+    if (stopped) return;
     bytes += Buffer.byteLength(chunk);
     if (bytes > LIMIT) { fail('Codex config response exceeded the setup limit. No further changes were requested.'); return; }
     buffer += chunk;
@@ -69,9 +72,11 @@ export async function openCodexRpc() {
       child.once('close', () => { clearTimeout(hard); resolve(); });
     });
   };
+  let info: unknown;
   try {
-    await request('initialize', { clientInfo: { name: 'claudinho-setup', version: process.env.CLAUDINHO_VERSION ?? '0.0.0' }, capabilities: {} });
+    // The initialize result as Codex sent it (its `userAgent` names its version).
+    info = await request('initialize', { clientInfo: { name: 'claudinho-setup', version: process.env.CLAUDINHO_VERSION ?? '0.0.0' }, capabilities: {} });
     child.stdin.write('{"method":"initialized"}\n');
   } catch (error) { await close(); throw error; }
-  return { request, close };
+  return { request, close, info };
 }

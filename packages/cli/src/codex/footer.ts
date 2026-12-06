@@ -9,16 +9,44 @@ const MAX_OUTPUT = 1024 * 1024;
 const MAX_LINE = 16 * 1024 - 32; // leaves room for the explicit demo label
 const MAX_AGE_MS = 2000;
 const DEADLINE_MS = 700;
+/**
+ * The pace mirrors `delayAfter` in `packages/plugin/hooks/register.tsx`, with two deliberate differences: no 15 s or
+ * 5 min tier (Codex polls about each second; that poll is the floor), and `next: null` waits a minute.
+ */
+const SOON_MS = 120_000;
+const MINUTE_MS = 60_000;
+
+type Obj = Record<string, unknown>;
+const isObj = (x: unknown): x is Obj => x !== null && typeof x === 'object' && !Array.isArray(x);
+/** ES2024's `String.prototype.isWellFormed` (Node 20 on); this package's lib is ES2022. */
+const wellFormed = (s: string) => (s as string & { isWellFormed(): boolean }).isWellFormed();
+
+/** The envelope and its line: a bounded read of the CLI's object, never a second football formatter. */
+function readEnvelope(text: string): { line: string; value: Obj } {
+  const value: unknown = JSON.parse(text);
+  const line = isObj(value) ? value.line : undefined;
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: reject terminal control sequences in the CLI boundary.
+  if (typeof line !== 'string' || !wellFormed(line) || Buffer.byteLength(line) > MAX_LINE || /[\u0000-\u001f\u007f-\u009f]/u.test(line)) {
+    throw new Error('Invalid ambient line');
+  }
+  return { line, value: value as Obj };
+}
 
 /** A bounded read of the CLI envelope, never a second football formatter. */
 export function ambientLine(text: string): string {
-  const value: unknown = JSON.parse(text);
-  const line = value && typeof value === 'object' && 'line' in value ? value.line : undefined;
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: reject terminal control sequences in the CLI boundary.
-  if (typeof line !== 'string' || Buffer.byteLength(line) > MAX_LINE || /[\u0000-\u001f\u007f-\u009f]/u.test(line)) {
-    throw new Error('Invalid ambient line');
-  }
-  return line;
+  return readEnvelope(text).line;
+}
+
+/**
+ * How long after a good envelope the next refresh may start, read from its own fields: at once (the next read) while
+ * a match is listed live or finished, the line is syncing, or a kickoff is two minutes away or past; else a minute.
+ */
+function waitAfter(value: Obj, now: number): number {
+  const live = isObj(value.live) && Array.isArray(value.live.items) && value.live.items.length > 0;
+  const finished = Array.isArray(value.finished) && value.finished.length > 0;
+  if (live || finished || value.syncing === true) return 0;
+  const kickoff = isObj(value.next) && typeof value.next.kickoff === 'string' ? Date.parse(value.next.kickoff) : Number.NaN;
+  return Number.isFinite(kickoff) && kickoff - now <= SOON_MS ? 0 : MINUTE_MS;
 }
 
 export function footerResource(line: string) {
@@ -33,7 +61,10 @@ export interface FooterOptions {
   command?: string; args?: string[]; env?: NodeJS.ProcessEnv; demo?: boolean; spawn?: FooterSpawn;
 }
 
-/** Reads never await a subprocess. One refresh is scheduled after the read returns. */
+/**
+ * Reads never await a subprocess. One refresh is scheduled after the read returns, once the last good envelope's pace
+ * allows it (`waitAfter`; the demo refreshes on every read); a line is shown until 2 s after that refresh was due.
+ */
 export function createFooter({ command = 'claudinho', args = [], env = process.env, demo = false, spawn = spawnChild } : FooterOptions = {}) {
   // Node consumes NODE_OPTIONS before the wrapper can clear it: isolate at spawn, not just in the child.
   const childEnv = demo
@@ -42,11 +73,12 @@ export function createFooter({ command = 'claudinho', args = [], env = process.e
     : env;
   let line = NEUTRAL;
   let validUntil = 0;
+  let dueAt = 0;
   let pending: ReturnType<typeof setTimeout> | undefined;
   let active: FooterChild | undefined;
   let deadline: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
-  const neutral = () => { line = NEUTRAL; validUntil = 0; };
+  const neutral = () => { line = NEUTRAL; validUntil = 0; dueAt = 0; };
   const refresh = () => {
     pending = undefined;
     if (closed || active) return;
@@ -80,16 +112,20 @@ export function createFooter({ command = 'claudinho', args = [], env = process.e
       if (closed) return;
       if (failed || code !== 0) { neutral(); return; }
       try {
-        line = ambientLine(Buffer.concat(chunks).toString('utf8'));
-        validUntil = performance.now() + MAX_AGE_MS;
+        // Bytes that are not UTF-8 fail the refresh, never decode to a replacement character.
+        const envelope = readEnvelope(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
+        line = envelope.line;
+        dueAt = performance.now() + (demo ? 0 : waitAfter(envelope.value, Date.now()));
+        validUntil = dueAt + MAX_AGE_MS;
       } catch { neutral(); }
     });
   };
   return {
     read() {
-      if (closed || performance.now() >= validUntil) neutral();
+      const now = performance.now();
+      if (closed || now >= validUntil) neutral();
       const result = demo ? `[DEMO] ${line}` : line;
-      if (!closed && !active && pending === undefined) pending = setTimeout(refresh, 0);
+      if (!closed && !active && pending === undefined && now >= dueAt) pending = setTimeout(refresh, 0);
       return result;
     },
     close() {

@@ -15,10 +15,14 @@ interface Edit { keyPath: string; value: unknown; mergeStrategy: 'replace' }
 interface SetupPlan { filePath: string; expectedVersion: string; edits: Edit[] }
 export interface CodexSetupOptions { print?: boolean; remove?: boolean }
 type Obj = Record<string, unknown>;
-const obj = (x: unknown): Obj => x !== null && typeof x === 'object' && !Array.isArray(x) ? x as Obj : {};
+const isTable = (x: unknown): x is Obj => x !== null && typeof x === 'object' && !Array.isArray(x);
+const obj = (x: unknown): Obj => isTable(x) ? x : {};
 const PROVIDER_KEY = 'mcp_servers.claudinho-footer';
 const FEATURE_KEY = 'features.tui_extensions_statusline';
 const steps = 'Restart Codex, then /statusline → Choose a status line provider → Claudinho. To switch back, choose Default status line.';
+/** The first Codex release with the custom statusline provider (`codex-rs/tui/src/statusline_provider.rs`, tag `rust-v0.171.0`). */
+const MIN_CODEX: readonly [number, number, number] = [0, 171, 0];
+const UNCERTAIN = 'Codex accepted the change, but the configuration read back does not confirm it: another setup may have run at the same time. Inspect it with codex mcp get claudinho-footer, then rerun the same claudinho init codex command.';
 
 export function codexRegistration(): Registration {
   // tsup emits the setup code beside both entrypoints, including shared chunks.
@@ -32,62 +36,141 @@ export function codexSnippet(registration: Registration): string {
     `env_vars = ${JSON.stringify(registration.env_vars)}`, 'enabled = true'].join('\n');
 }
 
+/** Printed removal: the registration this installation owns, the check, then the removal. */
+function codexRemovalSteps(registration: Registration): string {
+  return ['# This installation registers claudinho-footer as:', `#   command: ${registration.command}`,
+    `#   args: ${registration.args.join(' ')}`, '# 1) Check that Codex shows that command and args:',
+    'codex mcp get claudinho-footer', '# 2) Only if it does, remove the registration:',
+    'codex mcp remove claudinho-footer'].join('\n');
+}
+
+/** The base user layer: exactly one, of type user with no profile. */
+function userLayer(layers: unknown[]): Obj | undefined {
+  const users = layers.filter((x) => obj(obj(x).name).type === 'user' && obj(obj(x).name).profile == null);
+  return users.length === 1 ? obj(users[0]) : undefined;
+}
+
+/** `mcp_servers` and `features`, where a layer has them, must be tables: setup reads both. */
+function requireTables(config: Obj, where: string): void {
+  for (const key of ['mcp_servers', 'features']) {
+    if (config[key] !== undefined && !isTable(config[key])) {
+      throw new Error(`Codex config key ${key} in ${where} is not a table. Fix it in Codex before setup.`);
+    }
+  }
+}
+
+/** This installation's entry: the same command and the same args. */
+const isOurs = (entry: unknown, registration: Registration) =>
+  isTable(entry) && entry.command === registration.command && isDeepStrictEqual(entry.args, registration.args);
+
+/** Every entry the user wrote, verbatim, then the names setup forwards that none of them holds. */
+function mergedEnvVars(value: unknown, wanted: readonly string[]): unknown[] {
+  if (value === undefined) return [...wanted];
+  if (!Array.isArray(value)) throw new Error('Codex config key env_vars of claudinho-footer is not a list. Fix it in Codex before setup.');
+  const names = new Set<string>();
+  for (const entry of value) {
+    if (typeof entry === 'string') names.add(entry);
+    else if (isTable(entry) && typeof entry.name === 'string') names.add(entry.name);
+    else throw new Error('Codex config key env_vars of claudinho-footer holds an entry that is neither a name nor a table with a name. Fix it in Codex before setup.');
+  }
+  return [...value, ...wanted.filter((name) => !names.has(name))];
+}
+
 /** Only the versioned base-user layer is edited. Never take ownership by name alone. */
 export function planCodexSetup(reply: unknown, registration: Registration, remove = false): SetupPlan {
   const layers = obj(reply).layers;
   if (!Array.isArray(layers)) throw new Error('Unsupported Codex config response. Update Codex and retry.');
-  const users = layers.filter((x) => obj(obj(x).name).type === 'user' && obj(obj(x).name).profile == null);
-  if (users.length !== 1) throw new Error('Could not identify the base user config. Update Codex and retry.');
-  const user = obj(users[0]);
+  const user = userLayer(layers);
+  if (!user) throw new Error('Could not identify the base user config. Update Codex and retry.');
   const filePath = obj(user.name).file;
-  if (typeof filePath !== 'string' || typeof user.version !== 'string' || !user.version || !user.config || typeof user.config !== 'object' || Array.isArray(user.config) || user.disabledReason) {
+  if (typeof filePath !== 'string' || typeof user.version !== 'string' || !user.version || !isTable(user.config) || user.disabledReason) {
     throw new Error('Unreadable or disabled Codex user config. Fix it with Codex before retrying.');
   }
+  const config = user.config;
+  requireTables(config, 'the user config');
   for (const raw of layers) {
     const layer = obj(raw);
-    if (raw === users[0] || layer.disabledReason) continue;
-    const config = obj(layer.config);
-    if (obj(config.mcp_servers)['claudinho-footer'] !== undefined || obj(config.features).tui_extensions_statusline === false) {
+    if (layer === user || layer.disabledReason) continue;
+    const other = obj(layer.config);
+    requireTables(other, 'another config layer');
+    // A layer that defines the provider controls it either way; one that turns the feature off only blocks install.
+    if (obj(other.mcp_servers)['claudinho-footer'] !== undefined || (!remove && obj(other.features).tui_extensions_statusline === false)) {
       throw new Error('Claudinho footer is controlled by another config layer. Review that layer in Codex before setup.');
     }
   }
-  const config = obj(user.config);
   const raw = obj(config.mcp_servers)['claudinho-footer'];
   const existing = obj(raw);
-  if (raw !== undefined && (existing.command !== registration.command || JSON.stringify(existing.args) !== JSON.stringify(registration.args))) {
+  if (raw !== undefined && !isOurs(raw, registration)) {
     throw new Error('Codex already has a claudinho-footer with a different command. Inspect it with codex mcp get claudinho-footer; remove it with codex mcp remove claudinho-footer only if you intend to replace it, then retry.');
   }
   const edits: Edit[] = [];
   if (remove) {
     if (raw !== undefined) edits.push({ keyPath: PROVIDER_KEY, value: null, mergeStrategy: 'replace' });
   } else {
-    const envVars = Array.isArray(existing.env_vars) && existing.env_vars.every((x) => typeof x === 'string') ? existing.env_vars as string[] : [];
-    const next = { ...existing, ...registration, env_vars: [...new Set([...envVars, ...registration.env_vars])] };
+    const next = { ...existing, ...registration, env_vars: mergedEnvVars(existing.env_vars, registration.env_vars) };
     if (!isDeepStrictEqual(existing, next)) edits.push({ keyPath: PROVIDER_KEY, value: next, mergeStrategy: 'replace' });
     if (obj(config.features).tui_extensions_statusline !== true) edits.push({ keyPath: FEATURE_KEY, value: true, mergeStrategy: 'replace' });
   }
   return { filePath, expectedVersion: user.version, edits };
 }
 
+/** Whether a read-back shows the write in effect: ours and the feature on (install), or ours gone (removal). */
+function readBackShows(reply: unknown, registration: Registration, remove: boolean): boolean {
+  const layers = obj(reply).layers;
+  if (!Array.isArray(layers)) return false;
+  const user = userLayer(layers);
+  if (!user || !isTable(user.config)) return false;
+  const { mcp_servers: servers, features } = user.config;
+  if (servers !== undefined && !isTable(servers)) return false;
+  const entry = obj(servers)['claudinho-footer'];
+  if (remove) return entry === undefined || !isOurs(entry, registration);
+  return isOurs(entry, registration) && isTable(features) && features.tui_extensions_statusline === true;
+}
+
 export async function configureCodex(opts: CodexSetupOptions, registration: Registration, request: CodexRequest): Promise<InitResult> {
-  if (opts.print) return { action: 'printed', path: '', message: opts.remove ? 'codex mcp remove claudinho-footer' : codexSnippet(registration) };
-  const plan = planCodexSetup(await request('config/read', { includeLayers: true }), registration, opts.remove);
+  if (opts.print) return { action: 'printed', path: '', message: opts.remove ? codexRemovalSteps(registration) : codexSnippet(registration) };
+  const remove = opts.remove === true;
+  // The layers Codex applies in this directory (a trusted project's among them).
+  const params = { includeLayers: true, cwd: process.cwd() };
+  const plan = planCodexSetup(await request('config/read', params), registration, remove);
   if (plan.edits.length) {
     const result = obj(await request('config/batchWrite', { ...plan, reloadUserConfig: false }));
     if (result.status !== 'ok' || result.overriddenMetadata != null) {
       throw new Error('Codex did not confirm an effective config update. Settings may have been saved but overridden; inspect Codex configuration before retrying.');
     }
+    let back: unknown;
+    try { back = await request('config/read', params); } catch { throw new Error(UNCERTAIN); }
+    if (!readBackShows(back, registration, remove)) throw new Error(UNCERTAIN);
   }
   return { action: plan.edits.length ? 'written' : 'already', path: plan.filePath,
-    message: opts.remove
+    message: remove
       ? 'Claudinho footer registration removed (or already absent). Choose Default status line in Codex and restart. The shared custom-statusline feature remains enabled.'
       : `Claudinho footer ${plan.edits.length ? 'configured' : 'already configured'}. ${steps}` };
+}
+
+/**
+ * The Codex version from the initialize result's `userAgent` (`<client>/<major>.<minor>.<patch>`, then a space or
+ * nothing; a pre-release sorts before its release). Refuses one older than 0.171.0, and one it cannot read.
+ */
+function requireStatuslineCodex(info: unknown): void {
+  const agent = obj(info).userAgent;
+  const match = typeof agent === 'string' ? /^[^/\s]+\/(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?(?=\s|$)/.exec(agent) : null;
+  if (!match) throw new Error('Could not read the Codex version. Update Codex CLI to 0.171.0 or later, then retry.');
+  const found = [Number(match[1]), Number(match[2]), Number(match[3])];
+  let order = 0;
+  for (let i = 0; i < 3 && order === 0; i++) order = Math.sign((found[i] ?? 0) - (MIN_CODEX[i] ?? 0));
+  if (order < 0 || (order === 0 && match[4] !== undefined)) {
+    throw new Error(`Codex ${found.join('.')}${match[4] ?? ''} has no custom status line. Update Codex CLI to 0.171.0 or later, then retry.`);
+  }
 }
 
 export async function initCodex(opts: CodexSetupOptions) {
   const registration = codexRegistration();
   if (opts.print) return configureCodex(opts, registration, async () => { throw new Error('Print mode must not call Codex'); });
   const rpc = await openCodexRpc();
-  try { return await configureCodex(opts, registration, rpc.request); }
-  finally { await rpc.close(); }
+  try {
+    // Install needs the statusline provider API; removal works on any Codex.
+    if (!opts.remove) requireStatuslineCodex(rpc.info);
+    return await configureCodex(opts, registration, rpc.request);
+  } finally { await rpc.close(); }
 }
