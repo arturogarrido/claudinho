@@ -308,7 +308,7 @@ statusline off, and when the footer's own `disabled_tools` or `enabled_tools` hi
 The nine football MCP tools remain a separate, unchanged server.
 
 While the footer is selected, Codex reads it about once a second. During a match (one listed live or finished in the
-last ten minutes, the syncing line, or two minutes before a kickoff) a read can start one `claudinho ambient --json`
+last ten minutes, the syncing line, or from two minutes before a kickoff) a read can start one `claudinho ambient --json`
 process, about an eighth of one CPU core at that pace; otherwise one starts a minute, so a countdown can lag by up to
 a minute. After a refresh that fails, the footer shows `⚽ —` and the next one starts a minute later, in a match too.
 See the [setup details and repeatable offline demo](scripts/codex-footer/README.md) for a disposable Codex

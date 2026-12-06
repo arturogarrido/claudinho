@@ -109,8 +109,8 @@ Run `claudinho init codex` with Codex on PATH, then restart Codex and select **C
 `/statusline` → **Choose a status line provider**. Choose a competition with `claudinho follow` as usual.
 The footer relays the `line` from this installation’s `claudinho --no-color ambient --json`, including its
 team preference, language and cache behavior. No competition selected shows `⚽ claudinho follow`.
-A cold start or failed CLI refresh shows `⚽ —`; the next refresh starts a minute later and recovers without
-reselection.
+A cold start shows `⚽ —` until its first refresh, which the first read starts. A failed CLI refresh shows `⚽ —` too;
+the next refresh starts a minute later and recovers without reselection.
 
 Setup uses Codex’s native versioned config editor to add `mcp_servers.claudinho-footer` and enable
 `features.tui_extensions_statusline`, then reads the config back. Other settings remain in place; an existing entry
@@ -118,13 +118,15 @@ with a different command is refused, and so is another config Codex reads from t
 (a trusted project’s `.codex/config.toml`) that defines the footer or turns the custom statusline off. Install also
 refuses when the footer's own `disabled_tools` lists `football_footer` or its `enabled_tools` leaves it out (the
 picker lists providers from the allowed tools); setup leaves that setting as you wrote it. Entries you added to its
-`env_vars` are kept; when setup appends a name, Codex's editor keeps the list's formatting but drops comments inside
-the list. `--print` prints TOML without starting Codex or editing files. `--remove` removes only this installation’s
+`env_vars` are kept. When setup repairs its entry (a name appended, the entry re-enabled), Codex's editor rewrites the
+whole entry: it keeps each list's formatting but drops comments inside the entry's lists, and `--remove` also drops a
+comment written directly above the entry. Install refuses, writing nothing, when the config Codex returns is within
+256 KiB of setup's 2 MiB read limit, so that its read-back fits; `--print` then gives the entry to add by hand. `--print` prints TOML without starting Codex or editing files. `--remove` removes only this installation’s
 provider, leaving the shared feature setting as it was. First choose **Default status line** in Codex to restore the stock footer.
 Setup respects `CODEX_HOME` for an isolated profile.
 
 Codex reads the footer about once a second. During a match (live, finished in the last ten minutes, syncing, or
-two minutes before a kickoff) a read can start one `claudinho ambient --json` process; otherwise one starts a minute,
+from two minutes before a kickoff) a read can start one `claudinho ambient --json` process; otherwise one starts a minute,
 so a countdown can lag by up to a minute. After a refresh that fails, the next one starts a minute later, in a match
 too.
 
