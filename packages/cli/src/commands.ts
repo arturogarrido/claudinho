@@ -1491,6 +1491,13 @@ export async function cmdRefresh({ cfg }: Ctx): Promise<void> {
   await runRefresh({ source: cfg.source, competition: cfg.competition });
 }
 
+/** Opt-in Codex footer: Codex owns the versioned TOML edit and the user owns selection. */
+export async function cmdInitCodex(opts: { print?: boolean; remove?: boolean }, { cfg }: Ctx): Promise<void> {
+  const { initCodex } = await import('./codex/setup');
+  const result = await initCodex(opts);
+  printInitResult(result, cfg);
+}
+
 function printInitResult(res: InitResult, cfg: CliConfig): void {
   const c = painterFor(cfg);
   if (res.action === 'printed') {

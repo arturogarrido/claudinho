@@ -99,6 +99,7 @@ the plugin or those two rows, not both.
 | The live score under your Claude Code prompt | Claude Code's statusline | `claudinho init-statusline` |
 | The live score above your Claude Code prompt, a toast and a celebration on a goal, and a match pane | installs a Claude Code plugin | [Claude Code plugin](#claude-code-plugin) |
 | Claude Code to know the live score when you ask it something | adds a prompt hook (the plugin does this too) | `claudinho init-hook` |
+| The countdown and live score in Codex CLI | Codex CLI’s custom footer | `claudinho init codex` |
 | The live score in Cursor's terminal agent (Cursor CLI) | Cursor CLI's statusline | `claudinho init cursor` |
 | To ask your agent about football | adds an MCP server (a set of tools your agent can call) | [MCP server](#mcp-server-any-agent) |
 
@@ -285,10 +286,24 @@ prints it. To remove it: delete the `statusLine` block from `~/.cursor/cli-confi
 is kept as `cli-config.json.claudinho.bak`). Cursor's prompt hook cannot pass the score to the model
 yet, so the score-aware hook is Claude Code only.
 
-### Experimental Codex CLI footer
+### Codex CLI footer
 
-The [development-only footer prototype](scripts/codex-footer/README.md) puts Claudinho’s ambient countdown and score
-in Codex’s custom status line. Its repeatable offline demo uses a disposable Codex profile and temporary cache.
+Claudinho includes an opt-in countdown and live-score footer for Codex CLI’s experimental custom statusline API.
+With Codex on PATH:
+
+```bash
+claudinho follow premier-league --team Arsenal
+claudinho init codex
+```
+
+Restart Codex, open `/statusline` → **Choose a status line provider**, and select **Claudinho**. The footer uses the
+same competition, team, language and cache as `claudinho ambient --json`. Choose **Default status line** to restore
+Codex’s stock footer; `claudinho init codex --remove` removes the registration. `--print` previews the config.
+Setup edits Codex’s user config (or the profile selected by `CODEX_HOME`), using Codex’s own versioned config API.
+It never selects the footer for you. The nine football MCP tools remain a separate, unchanged server.
+
+Validated with Codex CLI **0.174.0**. See the [setup details and repeatable offline demo](scripts/codex-footer/README.md)
+for a disposable Codex profile, synthetic match states, failure recovery and troubleshooting.
 
 ### MCP server (any agent)
 

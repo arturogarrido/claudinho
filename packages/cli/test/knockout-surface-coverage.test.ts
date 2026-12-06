@@ -1,4 +1,4 @@
-import { ambientLine, footerResource } from '../../../scripts/codex-footer/provider.mjs';
+import { ambientLine, footerResource } from '../src/codex/footer';
 /**
  * CROSS-SURFACE COVERAGE GUARD — the structural defense against Claudinho's most
  * recurring bug class: a team-facing surface reading the resultless static

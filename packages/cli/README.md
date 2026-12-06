@@ -91,6 +91,7 @@ claudinho markets [target]  # World Cup prediction-market odds: today | <DATE> |
 claudinho team <query>      # a World Cup nation's name or code to its FIFA code, flag and group (team "DR Congo")
 claudinho prompt            # one compact status line (for a statusline, tmux or Starship)
 claudinho init claude       # Claude Code: statusline + score-aware hook, then the MCP line to run
+claudinho init codex        # Codex CLI: opt-in football footer (--print to preview, --remove to unregister)
 claudinho init cursor       # Cursor CLI: statusline, then the MCP config to paste (--print for the snippets)
 claudinho init plugin       # remove the Claudinho statusline and hook from Claude Code (for the Claude Code plugin)
 claudinho init-statusline   # just the Claude Code statusline
@@ -101,6 +102,26 @@ claudinho ambient --json    # the statusline and the hook as one JSON object, fo
 claudinho vibe              # a matchday-coder one-liner
 claudinho star              # how to support the project
 ```
+
+### Codex CLI footer
+
+Run `claudinho init codex` with Codex on PATH, then restart Codex and select **Claudinho** under
+`/statusline` → **Choose a status line provider**. Choose a competition with `claudinho follow` as usual.
+The footer relays the `line` from this installation’s `claudinho --no-color ambient --json`, including its
+team preference, language and cache behavior. No competition selected shows `⚽ claudinho follow`.
+A cold start or failed CLI refresh shows `⚽ —`, then recovers on a later poll without reselection.
+
+Setup uses Codex’s native versioned config editor to add `mcp_servers.claudinho-footer` and enable
+`features.tui_extensions_statusline`. Other settings remain in place; an existing entry with a different
+command is refused. `--print` prints TOML without starting Codex or editing files. `--remove` removes
+only this installation’s provider, keeping the shared feature flag. First choose **Default status line**
+in Codex to restore the stock footer. Setup respects `CODEX_HOME` for an isolated profile.
+
+This is separate from the nine football MCP tools in `@claudinho/mcp`. Codex’s custom statusline API is
+experimental; verified on **0.174.0**, using the 0.173.0 protocol. If Node or the CLI installation moves,
+inspect `codex mcp get claudinho-footer`, remove the old registration if intended, and rerun setup.
+[Repeatable offline demo and troubleshooting](https://github.com/arturogarrido/claudinho/tree/main/scripts/codex-footer)
+use a temporary cache and disposable Codex profile.
 
 ### Examples
 

@@ -116,7 +116,7 @@ const usedGitCommit = (sb: Sandbox) => gitCalls(sb).some((c) => /^git commit /.t
 const added = (sb: Sandbox) => gitCalls(sb).some((c) => /^git add /.test(c));
 const pnpmCalls = (sb: Sandbox) => sb.calls().filter((c) => c.startsWith('pnpm '));
 
-const EXPECTED_STEPS = ['build', 'typecheck', 'test', 'lint', 'stdio-smoke', 'pack', 'statusline-smoke', 'audit', 'qa-syntax', 'diff-check'];
+const EXPECTED_STEPS = ['build', 'typecheck', 'test', 'lint', 'stdio-smoke', 'pack', 'statusline-smoke', 'codex-footer-smoke', 'audit', 'qa-syntax', 'diff-check'];
 
 describe.skipIf(process.platform === 'win32')('scripts/gate.sh, run offline under stub pnpm, node and git', () => {
   it('exists and parses whole (bash -n), bash 3.2 and BSD tools only', () => {

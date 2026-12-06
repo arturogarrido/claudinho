@@ -1,0 +1,61 @@
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const launch = vi.hoisted(() => vi.fn());
+vi.mock('node:child_process', () => ({ spawn: launch }));
+import { openCodexRpc } from '../src/codex/rpc';
+
+function processDouble() {
+  const child = Object.assign(new EventEmitter(), {
+    stdin: new PassThrough(), stdout: new PassThrough(), exitCode: null as number | null,
+    kill: vi.fn(() => { child.exitCode = 1; child.emit('close', 1); return true; }),
+  });
+  return child;
+}
+beforeEach(() => { vi.useFakeTimers(); launch.mockReset(); });
+afterEach(() => vi.useRealTimers());
+
+describe('bounded native Codex config transport', () => {
+  it('initializes, ignores notifications, matches responses and closes without starting a thread', async () => {
+    const child = processDouble(); launch.mockReturnValue(child);
+    const messages: { id?: number; method: string }[] = [];
+    child.stdin.on('data', (chunk) => {
+      const message = JSON.parse(chunk.toString()); messages.push(message);
+      if (message.id) child.stdout.write(`${JSON.stringify({ method: 'notice' })}\n${JSON.stringify({ id: message.id, result: { ok: true } })}\n`);
+    });
+    child.stdin.on('end', () => { child.exitCode = 0; child.emit('close', 0); });
+    const rpc = await openCodexRpc();
+    expect(await rpc.request('config/read', { includeLayers: true })).toEqual({ ok: true });
+    const closing = rpc.close(); await vi.advanceTimersByTimeAsync(0); await closing;
+    expect(messages.map((x) => x.method)).toEqual(['initialize', 'initialized', 'config/read']);
+    expect(child.kill).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it.each(['hang', 'malformed', 'oversized', 'spawn', 'exit'])('bounds and cleans up %s during initialization', async (failure) => {
+    const child = processDouble(); launch.mockReturnValue(child);
+    const opened = openCodexRpc();
+    const rejected = expect(opened).rejects.toThrow(/Codex/);
+    if (failure === 'malformed') child.stdout.write('not JSON\n');
+    if (failure === 'oversized') child.stdout.write('x'.repeat(2 * 1024 * 1024 + 1));
+    if (failure === 'spawn') child.emit('error', new Error('sensitive detail'));
+    if (failure === 'exit') { child.exitCode = 1; child.emit('close', 1); }
+    await vi.advanceTimersByTimeAsync(15_500);
+    await rejected;
+    expect(vi.getTimerCount()).toBe(0);
+    if (failure !== 'exit') expect(child.kill).toHaveBeenCalled();
+  });
+  it('reports a write timeout as uncertain and does not retry the mutation', async () => {
+    const child = processDouble(); launch.mockReturnValue(child);
+    const writes: string[] = [];
+    child.stdin.on('data', (chunk) => {
+      const message = JSON.parse(chunk.toString()); writes.push(message.method);
+      if (message.method === 'initialize') child.stdout.write(`${JSON.stringify({ id: message.id, result: {} })}\n`);
+    });
+    const rpc = await openCodexRpc();
+    const rejection = expect(rpc.request('config/batchWrite', {})).rejects.toThrow(/may have completed/);
+    await vi.advanceTimersByTimeAsync(15_000); await rejection; await rpc.close();
+    expect(writes.filter((x) => x === 'config/batchWrite')).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

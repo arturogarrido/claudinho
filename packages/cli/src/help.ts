@@ -39,7 +39,7 @@ export const HELP_GROUPS: ReadonlyArray<{ readonly title: string; readonly rows:
     title: 'Setup',
     rows: [
       ['follow [competition]', 'choose what to follow; --team pins a team, --list shows all, `follow off` forgets'],
-      ['init claude|cursor', 'one-step setup for Claude Code or Cursor CLI'],
+      ['init claude|cursor|codex', 'one-step setup for Claude Code, Cursor CLI or Codex CLI'],
       ['init plugin', 'make room for the Claude Code plugin'],
       ['star', 'how to support Claudinho'],
     ],
@@ -49,7 +49,7 @@ export const HELP_GROUPS: ReadonlyArray<{ readonly title: string; readonly rows:
     rows: [
       ['prompt', 'a status line (Claude Code, Cursor CLI, tmux)'],
       ['hook', 'live-score context for a Claude Code prompt hook'],
-      ['ambient', 'the status line and hook as JSON (the plugin)'],
+      ['ambient', 'the status line and hook as JSON (plugin, Codex footer)'],
       ['vibe', 'a matchday one-liner for your shell'],
     ],
   },

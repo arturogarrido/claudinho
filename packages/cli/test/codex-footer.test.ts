@@ -1,7 +1,9 @@
 import { EventEmitter } from 'node:events';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createFooter, footerResource, NEUTRAL, RESOURCE_URI } from '../../../scripts/codex-footer/provider.mjs';
+import { createFooter, footerResource, NEUTRAL, RESOURCE_URI } from '../src/codex/footer';
 
 function child() {
   return Object.assign(new EventEmitter(), {
@@ -12,6 +14,11 @@ function child() {
 afterEach(() => vi.useRealTimers());
 
 describe('Codex footer refresh boundary', () => {
+  it.each([['--demo'], ['--demo', '--']])('rejects incomplete demo arguments %j before using a real profile', (...args) => {
+    const result = spawnSync(process.execPath, [fileURLToPath(new URL('../dist/codex-footer.js', import.meta.url)), ...args], { encoding: 'utf8', timeout: 3000 });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe('');
+  });
   it('returns a neutral JSON string immediately, coalesces reads and relays the CLI line verbatim', () => {
     vi.useFakeTimers();
     const proc = child();
@@ -57,7 +64,7 @@ describe('Codex footer refresh boundary', () => {
     vi.useFakeTimers();
     const procs = [child(), child(), child()];
     let i = 0;
-    const footer = createFooter({ spawn: () => procs[i++] });
+    const footer = createFooter({ spawn: () => procs[i++]! });
     footer.read(); vi.advanceTimersByTime(0);
     procs[0]?.stdout.write(JSON.stringify({ line: 'old score' })); procs[0]?.emit('close', 0);
     expect(footer.read()).toBe('old score'); vi.advanceTimersByTime(0);

@@ -4,16 +4,17 @@ import { rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createDemo, setScenario } from './demo.mjs';
-import { NEUTRAL, RESOURCE_URI } from './provider.mjs';
+import { createDemo, setScenario, PROVIDER } from './demo.mjs';
+const NEUTRAL = '⚽ —';
+const RESOURCE_URI = 'ui://claudinho/footer';
 
-const require = createRequire(new URL('../../packages/mcp/package.json', import.meta.url));
+const require = createRequire(new URL('../../packages/cli/package.json', import.meta.url));
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
 const dir = createDemo();
 const client = new Client({ name: 'footer-acceptance', version: '1' });
 const transport = new StdioClientTransport({ command: process.execPath, args: [
-  fileURLToPath(new URL('provider.mjs', import.meta.url)), '--demo', '--', process.execPath,
+  PROVIDER, '--demo', '--', process.execPath,
   fileURLToPath(new URL('demo-cli.mjs', import.meta.url)), dir,
 ], stderr: 'pipe' });
 let maximum = 0;

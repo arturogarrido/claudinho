@@ -22,6 +22,7 @@
 #   stdio-smoke       pnpm -F @claudinho/mcp smoke:stdio
 #   pack              node scripts/check-pack.mjs
 #   statusline-smoke  node scripts/smoke-statusline.mjs
+#   codex-footer-smoke node scripts/codex-footer/smoke.mjs
 #   audit             pnpm audit --prod
 #   qa-syntax         bash -n scripts/release-qa.sh
 #   diff-check        git diff --check <base>
@@ -84,7 +85,7 @@
 
 set -u
 
-STEPS="build typecheck test lint stdio-smoke pack statusline-smoke audit qa-syntax diff-check"
+STEPS="build typecheck test lint stdio-smoke pack statusline-smoke codex-footer-smoke audit qa-syntax diff-check"
 BASE="origin/main"
 ONLY=""
 ONLY_GIVEN=0
@@ -140,6 +141,7 @@ step_command() {
     stdio-smoke) echo "pnpm -F @claudinho/mcp smoke:stdio" ;;
     pack) echo "node scripts/check-pack.mjs" ;;
     statusline-smoke) echo "node scripts/smoke-statusline.mjs" ;;
+    codex-footer-smoke) echo "node scripts/codex-footer/smoke.mjs" ;;
     audit) echo "pnpm audit --prod" ;;
     qa-syntax) echo "bash -n scripts/release-qa.sh" ;;
     diff-check) echo "git diff --check $BASE" ;;

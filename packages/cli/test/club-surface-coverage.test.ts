@@ -1,4 +1,4 @@
-import { ambientLine, footerResource } from '../../../scripts/codex-footer/provider.mjs';
+import { ambientLine, footerResource } from '../src/codex/footer';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

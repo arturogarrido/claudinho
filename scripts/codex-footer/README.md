@@ -1,105 +1,132 @@
-# Codex CLI footer prototype
+# Codex CLI footer
 
-An opt-in, development-only stdio provider for Codex's experimental custom footer. It relays `line` from
-`claudinho --no-color ambient --json`. The existing nine football MCP tools and published packages are unchanged.
-Requires the repository dependencies and a built CLI (`pnpm install --frozen-lockfile && pnpm -r build`).
+The opt-in footer ships in `@claudinho/cli` and relays `line` from that installation’s
+`claudinho --no-color ambient --json`. It uses Codex’s experimental custom statusline API. Tested on
+Codex CLI **0.174.0**; protocol based on the [0.173.0 guide](https://github.com/openai/codex/blob/rust-v0.173.0/codex-rs/skills/src/assets/samples/create-statusline/SKILL.md)
+and [UI types](https://github.com/openai/codex/blob/rust-v0.173.0/codex-rs/skills/src/assets/samples/create-statusline/references/statusline.d.ts).
 
-## Repeatable offline demo
+## Setup
 
-From the repository root, in terminal A:
+With Claudinho installed and `codex` on PATH:
 
 ```bash
+claudinho follow premier-league --team Arsenal
+claudinho init codex
+```
+
+Restart Codex, open `/statusline` → **Choose a status line provider**, and select **Claudinho**.
+The footer follows the same saved competition and team, language, environment overrides and cache as the CLI.
+Environment settings are forwarded by name from the environment that starts Codex; setup does not save their
+values. After changing an exported environment variable, restart Codex from that shell. With no competition,
+the footer says `⚽ claudinho follow`. A cold cache or failed refresh shows `⚽ —` and recovers on later polls.
+
+Setup enables `features.tui_extensions_statusline` and registers the separate `claudinho-footer` MCP provider.
+It uses Codex’s native `config/read` and atomic, version-checked `config/batchWrite` APIs, preserving unrelated
+settings and comments. It refuses an entry with a different executable, or a conflicting project/profile layer.
+It does not alter the nine football MCP tools, register that server, or change the selected status line.
+`claudinho init codex --print` prints TOML to review and merge manually, without starting Codex or writing files.
+
+To switch back, select **Default status line** in `/statusline`. To unregister the footer too:
+
+```bash
+claudinho init codex --remove
+```
+
+Removal leaves the shared experimental feature enabled for other providers. The registration uses absolute Node
+and CLI paths: if an upgrade moves either installation, inspect `codex mcp get claudinho-footer`, then use
+`codex mcp remove claudinho-footer` if you intend to replace that old registration, and rerun setup.
+If setup reports a config/version error, fix the configuration in Codex and retry. A write timeout is uncertain:
+inspect the registration and rerun setup to confirm. Setup never retries a conflicting write automatically.
+
+## Repeatable offline demo (checkout, macOS/Linux shell)
+
+Build once, then start the controller in terminal A:
+
+```bash
+pnpm install --frozen-lockfile
 pnpm -r build
-FOOTER_DEMO=$(node scripts/codex-footer/demo.mjs create)
-printf '%s\n' "$FOOTER_DEMO"
-CODEX_HOME="$FOOTER_DEMO/codex" codex --no-alt-screen -C "$FOOTER_DEMO"
+node scripts/codex-footer/demo.mjs control
 ```
 
-This creates a disposable Codex home with only the footer provider and custom-statusline feature enabled,
-and separate temporary Claudinho config and cache directories. Normal Codex configuration is never edited or
-copied. Complete Codex's sign-in if required for this separate profile. No prompt/model request is needed to test
-the footer. The provider is labeled **Claudinho (DEMO)** and every resource string starts with `[DEMO]`.
+The controller prints **one complete command with the real temporary paths**. Paste that command into terminal B.
+It launches Codex using a disposable profile, separate temporary Claudinho config/cache and the installed provider
+built by this checkout. Normal Codex configuration is neither edited nor copied. Complete Codex’s sign-in if needed
+for this separate profile; no model prompt is needed. In Codex, select **Claudinho (DEMO)** from the provider picker.
 
-In the Codex terminal UI, open `/statusline`, choose **Choose a status line provider**, and select **Claudinho (DEMO)**.
-Wait two polls for the countdown. In terminal B, set `FOOTER_DEMO` to the exact directory printed in terminal A:
+In terminal A, type each state on its own line, waiting two polls between them:
 
-```bash
-FOOTER_DEMO=/absolute/path/printed/above
-node scripts/codex-footer/demo.mjs set "$FOOTER_DEMO" countdown
-node scripts/codex-footer/demo.mjs set "$FOOTER_DEMO" live
-node scripts/codex-footer/demo.mjs set "$FOOTER_DEMO" goal
+```text
+countdown
+live
+goal
 ```
 
-Run each command separately and wait about two seconds between them. Expected text includes `ARS vs CHE in 2h59m`,
-`ARS 2–1 CHE 50'`, then `ARS 3–1 CHE 51'`. The countdown is reset to three hours before each demo CLI invocation;
-its minute rounding may show `3h0m`. These are synthetic fixtures, not a real fixture or live score.
+Expected text: `[DEMO] ⚽ ARS vs CHE in 2h59m` (rounding can show `3h0m`), then
+`[DEMO] ⚽ ARS 2–1 CHE 50'`, then `[DEMO] ⚽ ARS 3–1 CHE 51'`. These are synthetic fixtures.
+The countdown resets three hours ahead on each read; it demonstrates the countdown renderer, not elapsed time.
 
-Other states: `cold` (empty cache), `none` (no competition), `slow` (hung CLI), and `failed` (nonzero exit).
-Return to `live` or `goal` to see recovery on the same selection. `none` relays `⚽ claudinho follow`; failures and
-cold start show the neutral `⚽ —`. Use **Default status line** in `/statusline` to restore Codex's stock footer.
-F2 can diagnose provider fallback; this provider contains CLI failures as successful neutral reads.
+Other commands: `cold` (empty cache), `none` (no competition), `slow` (hung CLI), `failed` (nonzero exit).
+Type `live` or `goal` afterward to check recovery without reselecting the provider. Choose **Default status line**
+to restore the stock footer. F2 helps diagnose provider fallback. Type `quit` in the controller, exit the disposable
+Codex session, then run the exact cleanup command the controller printed.
 
-Exit the disposable Codex session, then remove only the printed demo directory when finished:
+For scripted runs, `demo.mjs create` prints a temporary directory and `demo.mjs set "$FOOTER_DEMO" live` changes it
+when `FOOTER_DEMO` holds that actual path. The interactive controller avoids cross-terminal variables and placeholders.
 
-```bash
-rm -rf -- "$FOOTER_DEMO"
-```
+The wrapper reuses `seedClub`/`seedState` from `scripts/statusline-seed.mjs` and imports the **real built ambient
+renderer**. Only the demo child disables fetch and detached refresh transports. Claude Code’s `/demo` drives its own
+visuals and never calls the CLI; it does **not** drive Codex.
 
-The demo reuses `seedClub` and `seedState` from `scripts/statusline-seed.mjs`, then imports the real built CLI in the
-same subprocess. Its environment is isolated; its fetch and detached-refresher transports are disabled only in that
-demo child. Claude Code's `/demo` sets its own drawings directly and never calls the CLI: it does **not** drive Codex.
+## Real selection, disposable Codex profile
 
-## Live mode, still isolated
-
-To try your real Claudinho selection and cache in another disposable Codex profile:
+From the built checkout, these commands use your normal Claudinho selection/cache but isolate Codex configuration:
 
 ```bash
 FOOTER_PROFILE=$(mktemp -d)
-CODEX_HOME="$FOOTER_PROFILE" codex mcp add claudinho-footer -- \
-  node "$PWD/scripts/codex-footer/provider.mjs" -- node "$PWD/packages/cli/dist/index.js"
-CODEX_HOME="$FOOTER_PROFILE" codex --enable tui_extensions_statusline --no-alt-screen
+CODEX_HOME="$FOOTER_PROFILE" node packages/cli/dist/index.js init codex
+CODEX_HOME="$FOOTER_PROFILE" codex --no-alt-screen
 ```
 
-Select **Claudinho** in the picker. This invocation inherits Claudinho's normal environment and saved configuration:
-competition, team preference, language, flags and cache/refresher decisions remain the CLI's. The provider's default
-command is `claudinho` on PATH; `-- <executable> [arguments...]` selects a checkout CLI without shell evaluation.
-The provider doesn't read the Codex thread snapshot or run commands supplied by it. Stop the session before deleting
-`FOOTER_PROFILE`. No live-mode command above changes the normal Codex profile.
+Select **Claudinho**. After exiting Codex, remove the temporary profile with `rm -rf -- "$FOOTER_PROFILE"`.
+The footer invokes the sibling CLI with the same Node executable, so another `claudinho` on PATH cannot change it.
 
 ## Protocol and failure behavior
 
 One tool, `football_footer`, advertises one `statusline` entrypoint at `ui://claudinho/footer` through
-`_meta["openai/ui"].entrypoints`. Every read returns exactly one `application/json` text resource containing a
-JSON-encoded UI string. A read schedules a refresh and immediately returns its last result or the neutral line;
-it never waits for the CLI. Expect one-poll latency. A result expires after two seconds without a successful refresh.
+`_meta["openai/ui"].entrypoints`. Each read returns one `application/json` text resource with a JSON-encoded UI string.
+It schedules a refresh and returns immediately, never waiting for the CLI. Expect one-poll latency.
+A result expires after two seconds without a successful refresh.
 
-There is at most one CLI child. It has ignored stdin/stderr, bounded stdout (1 MiB), and a 700 ms deadline followed
-by SIGKILL. The next refresh waits for the child to close; late output cannot restore a failed result. Malformed,
-non-string, control-containing or oversized lines, spawn failure, nonzero exit and timeout clear the previous text.
-Codex continues polling because these conditions are successful neutral resource reads. Process termination or a
-broken MCP transport is outside that recovery guarantee and may require reselection. The provider has no periodic
-work when Codex is not reading. Demo cleanup and provider shutdown terminate the active child.
-
-Protocol reference: [Codex 0.173.0 custom statusline guide](https://github.com/openai/codex/blob/rust-v0.173.0/codex-rs/skills/src/assets/samples/create-statusline/SKILL.md)
-and [UI types](https://github.com/openai/codex/blob/rust-v0.173.0/codex-rs/skills/src/assets/samples/create-statusline/references/statusline.d.ts).
+At most one CLI child runs. Its stdout is bounded to 1 MiB, and a 700 ms deadline kills it; another child cannot
+start until it closes. Invalid output, a control-containing or oversized line, spawn failure, nonzero exit or timeout
+clear the previous text. These remain successful neutral resource reads, keeping Codex polling so a later read can
+recover. A terminated provider or broken MCP transport can require restarting Codex/reselection. Shutdown kills the
+active child. No refresh work is scheduled while Codex is not reading. The provider ignores Codex thread snapshots.
 
 ## Validation
 
 ```bash
-pnpm -F @claudinho/mcp exec vitest run test/codex-footer.test.ts
+pnpm -r build
+pnpm -F @claudinho/cli exec vitest run test/codex-footer.test.ts test/codex-setup.test.ts test/codex-rpc.test.ts
 node scripts/codex-footer/smoke.mjs
+node scripts/codex-footer/setup-smoke.mjs
+node scripts/codex-footer/installed-smoke.mjs --codex
 bash scripts/gate.sh
 pnpm release:qa
 ```
 
-The smoke drives the real built renderer and real stdio resource on one connection through countdown, live, goal,
-cold, no competition, timeout, failure and recovery. It checks the one-second deadline and prints the maximum
-observed read latency. It does not prove terminal rendering. The unit tests use a controlled scheduler for deadline,
-expiry, non-overlap and shutdown. The CLI's club and knockout surface coverage tests check the resource relay.
+The stdio smoke drives the built ambient renderer through countdown, live, goal, cold/no selection, slow/failed CLI
+and recovery on one connection, measuring each read against Codex’s one-second deadline. It also runs in CI and the
+local gate. Unit tests cover expiry, non-overlap, subprocess cleanup, config ownership and versioned writes.
+The setup smoke requires Codex on PATH and touches only disposable profiles. The installed smoke packs the CLI and
+installs it with npm in a temporary directory outside the checkout (registry access may be needed), then exercises
+the production provider and its sibling CLI. `--codex` additionally checks the installed setup command.
 
-Observed in the real Codex **0.172.0** terminal UI (PTY): provider discovery/selection, countdown, `2–1` at 50 minutes,
-`3–1` at 51 minutes, and restoration of the stock model/path footer via **Default status line**. The protocol follows
-the supplied 0.173.0 guide; that version itself was not installed or tested. F2 showed only the startup notice about
-embedded mode when using command-line config overrides, not a footer failure. No model prompt was needed.
+Protocol tests do not prove terminal rendering. The manual acceptance is provider discovery/selection, changing
+countdown/live/goal text, recovery after failures, and **Default status line** restoring Codex’s stock footer.
+Observed in the real Codex **0.174.0** terminal UI: picker selection, countdown → `ARS 2–1 CHE 50'` →
+`ARS 3–1 CHE 51'`, neutral state and recovery after hung/failed CLI children without reselection, and the stock
+model/path footer after **Default status line**. The demo is synthetic; this does not verify real-match goal timing
+or Windows/Linux terminal rendering.
 
 Not affiliated with FIFA, any confederation, league or club, or Anthropic.

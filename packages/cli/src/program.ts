@@ -10,6 +10,7 @@ import {
   cmdAmbient,
   cmdHook,
   cmdInitClaude,
+  cmdInitCodex,
   cmdInitCursor,
   cmdInitCursorStatusline,
   cmdInitHook,
@@ -210,7 +211,7 @@ export function buildProgram(): Command {
 
   program
     .command('ambient')
-    .description('print the statusline and hook as one JSON object (for a program: the Claude Code plugin)')
+    .description('print the statusline and hook as one JSON object (Claude Code plugin, Codex CLI footer)')
     .option('--columns <n>', 'fit the line to this many display columns (a positive integer)', positiveInteger)
     .action((opts: { columns?: number }, cmd) => {
       // No stdin read (unlike `prompt`): a program runs it with nothing to say.
@@ -221,7 +222,17 @@ export function buildProgram(): Command {
   // init-* commands into a single command per agent (statusline + hook + MCP).
   const init = program
     .command('init')
-    .description('one-step setup for your agent: `init cursor` or `init claude`; `init plugin` for the Claude Code plugin');
+    .description('one-step setup: `init claude`, `init cursor`, `init codex`; `init plugin` for the Claude Code plugin');
+
+  init
+    .command('codex')
+    .description('set up the opt-in Codex CLI football footer (experimental Codex statusline API)')
+    .option('--print', 'print TOML for manual merging without changing configuration')
+    .option('--remove', 'remove this installation’s footer registration; keep the shared feature flag')
+    .action(async (opts, cmd) => {
+      try { await cmdInitCodex(opts, ctxFrom(cmd)); }
+      catch (e) { fail(e); }
+    });
 
   init
     .command('cursor')

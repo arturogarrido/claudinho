@@ -17,6 +17,8 @@ describe('Codex setup ownership and atomic edit plan', () => {
   });
   it('is idempotent and preserves custom provider settings and environment additions', () => {
     expect(planCodexSetup(read({ mcp_servers: { 'claudinho-footer': registration }, features: { tui_extensions_statusline: true } }), registration).edits).toEqual([]);
+    const reordered = Object.fromEntries(Object.entries(registration).reverse());
+    expect(planCodexSetup(read({ mcp_servers: { 'claudinho-footer': reordered }, features: { tui_extensions_statusline: true } }), registration).edits).toEqual([]);
     const existing = { ...registration, enabled: false, env_vars: [...CODEX_ENV, 'EXTRA'], env: { CLAUDINHO_TEAM: 'ARS' }, startup_timeout_sec: 30 };
     const result = planCodexSetup(read({ mcp_servers: { 'claudinho-footer': existing } }), registration);
     expect(result.edits[0]?.value).toEqual({ ...existing, enabled: true });
