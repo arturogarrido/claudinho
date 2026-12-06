@@ -203,11 +203,12 @@ export async function configureCodex(opts: CodexSetupOptions, registration: Regi
 
 /**
  * The Codex version from the initialize result's `userAgent` (`<client>/<major>.<minor>.<patch>`, then a space or
- * nothing; a pre-release sorts before its release). Refuses one older than 0.171.0, and one it cannot read.
+ * nothing; a pre-release sorts before its release). The client is one line and may hold spaces: started from Codex
+ * Desktop, Codex 0.174.0 answers `Codex Desktop/0.174.0 (…)`. Refuses one older than 0.171.0, and one it cannot read.
  */
 function requireStatuslineCodex(info: unknown): void {
   const agent = obj(info).userAgent;
-  const match = typeof agent === 'string' ? /^[^/\s]+\/(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?(?=\s|$)/.exec(agent) : null;
+  const match = typeof agent === 'string' ? /^[^/\r\n]+\/(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?(?=\s|$)/.exec(agent) : null;
   if (!match) throw new Error('Could not read the Codex version. Update Codex CLI to 0.171.0 or later, then retry.');
   const found = [Number(match[1]), Number(match[2]), Number(match[3])];
   let order = 0;
