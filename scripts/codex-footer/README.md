@@ -20,18 +20,23 @@ Restart Codex, open `/statusline` → **Choose a status line provider**, and sel
 The footer follows the same saved competition and team, language, environment overrides and cache as the CLI.
 Environment settings are forwarded by name from the environment that starts Codex; setup does not save their
 values. After changing an exported environment variable, restart Codex from that shell. With no competition,
-the footer says `⚽ claudinho follow`. A cold cache or failed refresh shows `⚽ —` and recovers on later polls.
+the footer says `⚽ claudinho follow`. A cold cache or failed refresh shows `⚽ —`; after a failure the next refresh
+starts a minute later.
 
 Setup enables `features.tui_extensions_statusline` and registers the separate `claudinho-footer` MCP provider.
 It uses Codex’s native `config/read` and atomic, version-checked `config/batchWrite` APIs, preserving unrelated
-settings and comments, then reads the config back and calls the result uncertain unless the entry is its own. It
+settings and comments, then reads the config back and calls the result uncertain unless a second setup would find
+nothing to change (a setup that lands after that read is not seen; the next run refuses the collision). It
 refuses an entry with a different executable, a `mcp_servers` or `features` key that is not a table, and another
 config layer Codex reads from the directory you run setup in (a trusted project’s `.codex/config.toml`) that defines
-the footer or, for install, turns the custom statusline off. Entries you added to its `env_vars` are kept. A
-`--profile` chosen when Codex starts is not a layer setup sees.
+the footer or, for install, turns the custom statusline off. Install also refuses when the footer's own
+`disabled_tools` lists `football_footer` or its `enabled_tools` leaves it out (the picker lists providers from the
+allowed tools), leaving that setting as written. Entries you added to its `env_vars` are kept; when setup appends a
+name, Codex's editor drops comments inside the list. A `--profile` chosen when Codex starts is not a layer setup sees.
 It does not alter the nine football MCP tools, register that server, or change the selected status line.
 `claudinho init codex --print` prints TOML to review and merge manually, without starting Codex or writing files;
-`--print --remove` prints the check (`codex mcp get claudinho-footer`) to run before removing by hand.
+`--print --remove` names `claudinho init codex --remove` (it checks ownership), then prints the owned command, its
+args as a list and the check (`codex mcp get claudinho-footer`) to run before removing by hand.
 
 To switch back, select **Default status line** in `/statusline`. To unregister the footer too:
 
@@ -39,7 +44,7 @@ To switch back, select **Default status line** in `/statusline`. To unregister t
 claudinho init codex --remove
 ```
 
-Removal leaves the shared experimental feature enabled for other providers. The registration uses absolute Node
+Removal leaves the shared experimental feature setting as it was, for other providers. The registration uses absolute Node
 and CLI paths: if an upgrade moves either installation, inspect `codex mcp get claudinho-footer`, then use
 `codex mcp remove claudinho-footer` if you intend to replace that old registration, and rerun setup.
 If setup reports a config/version error, fix the configuration in Codex and retry. A write timeout is uncertain:
@@ -112,7 +117,8 @@ never waiting for the CLI.
 The pace follows the last good `ambient --json` object: while it lists a live match or one finished in the last ten
 minutes, says it is syncing, or names a kickoff at most two minutes away (or past), each read schedules a refresh
 (expect one-poll latency); otherwise the next refresh is due a minute later, so a countdown can lag by up to a minute.
-The line is shown until two seconds after its refresh was due. These are the plugin’s `delayAfter` boundaries
+The line is shown until two seconds after its refresh was due. A refresh that fails waits a minute, in a match
+too, as the plugin waits after a run that gave no answer. These are the plugin’s `delayAfter` boundaries
 (`packages/plugin/hooks/register.tsx`) without its 15-second and 5-minute tiers: Codex’s poll is the floor. The demo
 refreshes on every read, so each scenario shows within a poll or two.
 

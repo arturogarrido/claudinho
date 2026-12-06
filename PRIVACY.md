@@ -141,8 +141,9 @@ contents anywhere.
 `claudinho init codex` writes no file itself: it starts Codex's own `codex app-server` on your
 machine and asks it to add one entry, `mcp_servers.claudinho-footer`, to Codex's user config and
 to turn on Codex's custom-statusline setting. Codex writes the file and keeps no Claudinho backup.
-Setup reads Codex's configuration only to check that the entry is its own; `--remove` removes the
-entry. No model is called and nothing leaves your machine. Once you select the footer in Codex, it
+Setup reads Codex's configuration on your machine to plan that edit (the config layers for the
+directory you run it in, its own entry and the custom-statusline setting) and reads it again to
+confirm the edit; `--remove` removes the entry. No model is called and nothing leaves your machine. Once you select the footer in Codex, it
 runs `claudinho ambient --json` on your machine and hands Codex that command's one line; it writes
 no file of its own.
 
