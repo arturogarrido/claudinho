@@ -49,17 +49,22 @@ export function codexSnippet(registration: Registration): string {
 
 /**
  * Printed removal: the ownership-checked command first; then, by hand, the registration it owns, the check, the removal.
- * The check reads the file `codex mcp remove` edits, the user config: `codex mcp get` shows the merged entry, which a
- * trusted project layer can supply (and its plain display joins args with spaces, so two lists look alike there).
+ * The removal is a hand edit of the user config, the file the check reads, and runs no Codex command: at rust-v0.171.0
+ * to 0.173.0, `codex mcp remove` (and `add`) rewrite every MCP server and omit an empty `enabled_tools`, so another
+ * server limited to no tools would get all of them. Nor is `codex mcp get` the check: it shows the merged entry, which
+ * a trusted project layer can supply (and its plain display joins args with spaces, so two lists look alike there).
  */
 function codexRemovalSteps(registration: Registration): string {
   return ['# To remove it with the ownership check, run: claudinho init codex --remove',
     '# Or by hand: this installation registers claudinho-footer as:',
     `#   command = ${JSON.stringify(registration.command)}`, `#   args = ${JSON.stringify(registration.args)}`,
-    '# 1) Open $CODEX_HOME/config.toml (by default ~/.codex/config.toml) and check that its',
-    '#    [mcp_servers.claudinho-footer] table has that command and those args.',
-    '# 2) Only if it does, remove the registration:',
-    'codex mcp remove claudinho-footer'].join('\n');
+    '# 1) Open $CODEX_HOME/config.toml (by default ~/.codex/config.toml) and find its',
+    '#    [mcp_servers.claudinho-footer] table. Compare its command and args with those above by',
+    '#    value, not by quoting: Codex may write a string in single quotes, each backslash once.',
+    '# 2) If the table is absent, there is nothing to remove. If its command or args differ,',
+    '#    it is not this installation\'s: leave it.',
+    '# 3) Only if they match, delete that table (from its header to the next table header)',
+    '#    and any [mcp_servers.claudinho-footer.…] table under it, then save the file.'].join('\n');
 }
 
 /**
@@ -140,7 +145,7 @@ export function planCodexSetup(reply: unknown, registration: Registration, remov
   const raw = obj(config.mcp_servers)['claudinho-footer'];
   const existing = obj(raw);
   if (raw !== undefined && !isOurs(raw, registration)) {
-    throw new Error('Codex already has a claudinho-footer with a different command. Inspect it with codex mcp get claudinho-footer; remove it with codex mcp remove claudinho-footer only if you intend to replace it, then retry.');
+    throw new Error('Codex already has a claudinho-footer with a different command. Inspect the [mcp_servers.claudinho-footer] table in $CODEX_HOME/config.toml (by default ~/.codex/config.toml); delete it by hand only if you intend to replace it, then retry.');
   }
   const edits: Edit[] = [];
   if (remove) {
