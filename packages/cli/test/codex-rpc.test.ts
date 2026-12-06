@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const launch = vi.hoisted(() => vi.fn());
 vi.mock('node:child_process', () => ({ spawn: launch }));
-import { openCodexRpc } from '../src/codex/rpc';
+import { openCodexRpc, REPLY_BYTES, ReplyTooLarge } from '../src/codex/rpc';
 
 function processDouble() {
   const child = Object.assign(new EventEmitter(), {
@@ -116,6 +116,35 @@ describe('the transport bounds, each with its own answer', () => {
     const rejected = expect(rpc.request('config/read', {})).rejects.toThrow(/exceeded the setup limit/);
     await vi.advanceTimersByTimeAsync(10);
     await rejected;
+  });
+  it('hands each result over with the bytes of its line as it counted them, not a re-encoding', async () => {
+    const child = processDouble(); launch.mockReturnValue(child);
+    let line = '';
+    child.stdin.on('data', (chunk) => {
+      const message = JSON.parse(chunk.toString());
+      if (message.method === 'initialize') child.stdout.write(`${JSON.stringify({ id: message.id, result: {} })}\n`);
+      if (message.method === 'config/read') {
+        line = `{"id":${message.id},"result":{"layers":[],"ratio":0.0,"weights":[1.50,2.0]}}`;
+        child.stdout.write(`${line}\n`);
+      }
+    });
+    child.stdin.on('end', () => { child.exitCode = 0; child.emit('close', 0); });
+    const rpc = await openCodexRpc();
+    const result = await rpc.request('config/read', {}) as Record<PropertyKey, unknown>;
+    expect(result[REPLY_BYTES]).toBe(Buffer.byteLength(line));
+    expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(Buffer.byteLength(line) - 20);
+    expect(Object.getOwnPropertyDescriptor(result, REPLY_BYTES)?.enumerable).toBe(false);
+    expect(JSON.parse(JSON.stringify(result))).toEqual({ layers: [], ratio: 0, weights: [1.5, 2] });
+    const closing = rpc.close(); await vi.advanceTimersByTimeAsync(0); await closing;
+  });
+  it('rejects a reply over the limit with its own error type', async () => {
+    const child = processDouble(); launch.mockReturnValue(child);
+    const opened = openCodexRpc();
+    const rejected = expect(opened).rejects.toBeInstanceOf(ReplyTooLarge);
+    child.stdout.write('x'.repeat(2 * 1024 * 1024 + 1));
+    await vi.advanceTimersByTimeAsync(10);
+    await rejected;
+    expect(String(new ReplyTooLarge())).toMatch(/exceeded the setup limit/);
   });
   it('returns the initialize result as info', async () => {
     const child = processDouble(); launch.mockReturnValue(child);

@@ -73,7 +73,17 @@ try {
       provider.stderr.on('data', (chunk) => { stderr += chunk; });
       // The initialize reply, bounded: a provider that exits, fails to start or stays silent fails the smoke, never hangs it.
       const replied = new Promise((resolve) => {
-        provider.stdout.once('data', () => resolve('replied'));
+        // The reply to request 1 with a result, read a line at a time: a notification or any other line is not it.
+        let pending = '';
+        provider.stdout.setEncoding('utf8');
+        provider.stdout.on('data', (chunk) => {
+          pending += chunk;
+          for (let end = pending.indexOf('\n'); end >= 0; end = pending.indexOf('\n')) {
+            const line = pending.slice(0, end);
+            pending = pending.slice(end + 1);
+            try { const message = JSON.parse(line); if (message?.id === 1 && message.result) resolve('replied'); } catch {}
+          }
+        });
         provider.once('exit', (code, sig) => resolve(`the provider exited (${code ?? sig}) before answering initialize`));
         provider.once('error', (error) => resolve(`the provider did not start: ${error.message}`));
       });

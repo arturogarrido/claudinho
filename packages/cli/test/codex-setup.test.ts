@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const rpc = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock('../src/codex/rpc', async (original) => ({ ...(await original<typeof import('../src/codex/rpc')>()), openCodexRpc: rpc.open }));
 import { CODEX_ENV, planCodexSetup, configureCodex, codexSnippet, codexRegistration, initCodex, WRITE_HEADROOM } from '../src/codex/setup';
-import { REPLY_LIMIT } from '../src/codex/rpc';
+import { REPLY_BYTES, REPLY_LIMIT, ReplyTooLarge } from '../src/codex/rpc';
 import { createFooterRpc } from '../src/codex/server';
 
 const registration = { command: '/node', args: ['/installed/cli/dist/codex-footer.js'], env_vars: CODEX_ENV, enabled: true };
@@ -225,7 +225,7 @@ describe('what setup asks Codex, and what it checks after writing', () => {
     expect(request).not.toHaveBeenCalled();
     expect(result.message).toContain(registration.command);
     expect(result.message).toContain(registration.args[0]);
-    const check = result.message.indexOf('codex mcp get claudinho-footer --json');
+    const check = result.message.indexOf('[mcp_servers.claudinho-footer]');
     expect(check).toBeGreaterThanOrEqual(0);
     expect(result.message.indexOf('codex mcp remove claudinho-footer')).toBeGreaterThan(check);
   });
@@ -237,13 +237,16 @@ describe('what setup asks Codex, and what it checks after writing', () => {
     expect(checked).toBeGreaterThanOrEqual(0);
     expect(checked).toBeLessThan(result.message.indexOf('codex mcp remove claudinho-footer'));
   });
-  it('print --remove compares args as JSON on both sides: Codex\'s --json output, never its plain display', async () => {
+  it('print --remove checks the file removal edits, never the effective entry another layer can supply', async () => {
     const spaced = { ...registration, args: ['/opt/My Tools/codex-footer.js'] };
     const result = await configureCodex({ print: true, remove: true }, spaced, vi.fn());
-    // The plain `codex mcp get` joins args with spaces: ["/opt/My Tools/x"] and ["/opt/My","Tools/x"] look alike there.
-    expect(result.message).not.toMatch(/^codex mcp get claudinho-footer$/m);
-    expect(result.message).toMatch(/^codex mcp get claudinho-footer --json$/m);
-    expect(result.message).toMatch(/"args"/);
+    // `codex mcp remove` edits the user config ($CODEX_HOME/config.toml); `codex mcp get` shows the merged entry, which a
+    // trusted project layer can supply, and its plain display joins args with spaces.
+    expect(result.message).not.toMatch(/codex mcp get/);
+    expect(result.message).toContain('$CODEX_HOME/config.toml');
+    expect(result.message).toContain('~/.codex/config.toml');
+    expect(result.message).toContain('[mcp_servers.claudinho-footer]');
+    expect(result.message).toContain(`args = ${JSON.stringify(spaced.args)}`);
   });
   it('removal never says the feature remains enabled: it leaves the setting as it was', async () => {
     const off = read({ mcp_servers: { 'claudinho-footer': registration }, features: { tui_extensions_statusline: false } });
@@ -303,6 +306,36 @@ describe('the reply bound holds after a write: install writes only with headroom
     const request = vi.fn().mockResolvedValueOnce(big).mockResolvedValueOnce(ok).mockResolvedValueOnce(read());
     expect(await configureCodex({ remove: true }, registration, request)).toMatchObject({ action: 'written' });
     expect(request.mock.calls[1]?.[0]).toBe('config/batchWrite');
+  });
+});
+
+describe('the reply bound, measured as Codex sent it, and what a write that crosses it says', () => {
+  const ok = { status: 'ok', overriddenMetadata: null };
+  const threshold = () => REPLY_LIMIT - WRITE_HEADROOM;
+  /** A reply as the transport hands it over: the result, with the bytes of its line beside it (not enumerable). */
+  const wire = <T extends object>(result: T, bytes: number): T => Object.defineProperty(result, REPLY_BYTES, { value: bytes, enumerable: false });
+  it('refuses before writing when the line Codex sent is over the threshold, however small its re-encoding (0.0 becomes 0)', async () => {
+    const request = vi.fn().mockResolvedValueOnce(wire(read(), threshold() + 1));
+    await expect(configureCodex({}, registration, request)).rejects.toThrow(/claudinho init codex --print/);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+  it('writes when the line Codex sent is at the threshold, whatever its re-encoding measures', async () => {
+    const big = read({ pad: 'x'.repeat(threshold()) });
+    expect(Buffer.byteLength(JSON.stringify(big))).toBeGreaterThan(threshold());
+    const request = vi.fn().mockResolvedValueOnce(wire(big, threshold())).mockResolvedValueOnce(ok).mockResolvedValueOnce(installed);
+    expect(await configureCodex({}, registration, request)).toMatchObject({ action: 'written' });
+    expect(request.mock.calls[1]?.[0]).toBe('config/batchWrite');
+  });
+  it.each([
+    ['install', {}, () => read()],
+    ['removal', { remove: true }, () => installed],
+  ])('%s: a read-back over the limit says so and names the manual steps, never "another setup may have run"', async (_label, opts, first) => {
+    const request = vi.fn().mockResolvedValueOnce(first()).mockResolvedValueOnce(ok).mockRejectedValueOnce(new ReplyTooLarge());
+    const error = await configureCodex(opts, registration, request).catch((e: Error) => e);
+    expect(String(error)).toMatch(/too large/);
+    expect(String(error)).toMatch(/claudinho init codex --print\b/);
+    expect(String(error)).toMatch(/--print --remove/);
+    expect(String(error)).not.toMatch(/another setup may have run/);
   });
 });
 
