@@ -227,7 +227,7 @@ describe('what setup asks Codex, and what it checks after writing', () => {
     expect(result.message).toContain(registration.args[0]);
     const check = result.message.indexOf('[mcp_servers.claudinho-footer]');
     expect(check).toBeGreaterThanOrEqual(0);
-    expect(result.message.indexOf('codex mcp remove claudinho-footer')).toBeGreaterThan(check);
+    expect(result.message.indexOf('delete that table')).toBeGreaterThan(check);
   });
   it('print --remove shows the args as a list and names the ownership-checked removal first', async () => {
     const spaced = { ...registration, args: ['/opt/My Tools/codex-footer.js'] };
@@ -235,7 +235,8 @@ describe('what setup asks Codex, and what it checks after writing', () => {
     expect(result.message).toContain(JSON.stringify(spaced.args));
     const checked = result.message.indexOf('claudinho init codex --remove');
     expect(checked).toBeGreaterThanOrEqual(0);
-    expect(checked).toBeLessThan(result.message.indexOf('codex mcp remove claudinho-footer'));
+    expect(checked).toBeLessThan(result.message.indexOf(`command = ${JSON.stringify(spaced.command)}`));
+    expect(result.message.indexOf(`args = ${JSON.stringify(spaced.args)}`)).toBeLessThan(result.message.indexOf('delete that table'));
   });
   it('print --remove checks the file removal edits, never the effective entry another layer can supply', async () => {
     const spaced = { ...registration, args: ['/opt/My Tools/codex-footer.js'] };
@@ -247,6 +248,35 @@ describe('what setup asks Codex, and what it checks after writing', () => {
     expect(result.message).toContain('~/.codex/config.toml');
     expect(result.message).toContain('[mcp_servers.claudinho-footer]');
     expect(result.message).toContain(`args = ${JSON.stringify(spaced.args)}`);
+  });
+  it('print --remove runs no Codex command: Codex 0.171 to 0.173 rewrite every server on `codex mcp remove`', async () => {
+    // At rust-v0.171.0 to 0.173.0, `codex mcp remove` (and `add`) call replace_mcp_servers, whose serializer omits an
+    // empty enabled_tools list: another server limited to no tools would get all of them. The step edits the file.
+    const result = await configureCodex({ print: true, remove: true }, registration, vi.fn());
+    expect(result.message).not.toMatch(/codex mcp/);
+    expect(result.message).toContain('delete that table');
+    expect(result.message).toContain('[mcp_servers.claudinho-footer.');
+    expect(result.message).toMatch(/save the file/);
+  });
+  it('print --remove says what to do when the table is absent or differs, and compares values, not quoting', async () => {
+    const windows = { ...registration, command: 'C:\\Program Files\\nodejs\\node.exe', args: ['C:\\Users\\a\\codex-footer.js'] };
+    const result = await configureCodex({ print: true, remove: true }, windows, vi.fn());
+    // Codex writes a string holding a backslash as a TOML literal string: the same value, another spelling.
+    expect(result.message).toMatch(/single quotes/);
+    expect(result.message).toMatch(/nothing to remove/);
+    expect(result.message).toMatch(/leave it/);
+    expect(result.message).toContain(`command = ${JSON.stringify(windows.command)}`);
+  });
+  it('the different-command refusal points at the file and runs no Codex command', () => {
+    const entry = { ...registration, args: ['/old/install/codex-footer.js'] };
+    for (const remove of [false, true]) {
+      let message = '';
+      try { planCodexSetup(read({ mcp_servers: { 'claudinho-footer': entry } }), registration, remove); } catch (error) { message = String(error); }
+      expect(message).toMatch(/different command/);
+      expect(message).not.toMatch(/codex mcp remove/);
+      expect(message).toContain('$CODEX_HOME/config.toml');
+      expect(message).toContain('[mcp_servers.claudinho-footer]');
+    }
   });
   it('removal never says the feature remains enabled: it leaves the setting as it was', async () => {
     const off = read({ mcp_servers: { 'claudinho-footer': registration }, features: { tui_extensions_statusline: false } });

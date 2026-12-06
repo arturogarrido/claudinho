@@ -54,11 +54,20 @@ try {
     assert.equal(res.status, 1, res.stdout); assert.match(res.stderr, /another config layer/);
     assert.equal(readFileSync(path, 'utf8'), trusted); assert.equal(readFileSync(join(project, '.codex', 'config.toml'), 'utf8'), theirs);
   }
-  // print --remove names the check before the removal, and the command it owns. The check is the user config file,
-  // the one `codex mcp remove` edits, never `codex mcp get` (the merged entry, which a trusted project can supply).
+  // print --remove names the check before the removal, and the command it owns. The check is the user config file and
+  // the removal a hand edit of it: no Codex command (0.171 to 0.173 rewrite every server on `codex mcp remove`).
   const printedRemove = ok('--print', '--remove');
-  assert.ok(!printedRemove.includes('codex mcp get'), printedRemove);
-  assert.ok(printedRemove.indexOf('[mcp_servers.claudinho-footer]') >= 0 && printedRemove.indexOf('[mcp_servers.claudinho-footer]') < printedRemove.indexOf('codex mcp remove claudinho-footer'), printedRemove);
+  assert.ok(!printedRemove.includes('codex mcp'), printedRemove);
+  assert.ok(printedRemove.indexOf('[mcp_servers.claudinho-footer]') >= 0 && printedRemove.indexOf('[mcp_servers.claudinho-footer]') < printedRemove.indexOf('delete that table'), printedRemove);
   assert.ok(printedRemove.includes(provider), printedRemove);
-  console.log('ok print, native atomic setup, comments/unrelated settings, idempotence, removal, ownership refusal, malformed config, first-time install, env_vars objects kept, trusted project layer refused, print --remove');
+  // The printed values, judged by Codex's own TOML reader: the two lines in a fresh profile read back as this
+  // installation's command and args.
+  const lines = printedRemove.split('\n').map((line) => line.replace(/^#\s*/, '')).filter((line) => /^(command|args) = /.test(line));
+  assert.equal(lines.length, 2, printedRemove);
+  const probe = realpathSync(mkdtempSync(join(dir, 'probe-')));
+  mkdirSync(join(probe, 'codex'));
+  writeFileSync(join(probe, 'codex', 'config.toml'), `[mcp_servers.claudinho-footer]\n${lines.join('\n')}\n`);
+  const got = JSON.parse(execFileSync('codex', ['mcp', 'get', 'claudinho-footer', '--json'], { cwd: probe, env: { ...env, CODEX_HOME: join(probe, 'codex') }, encoding: 'utf8' }));
+  assert.equal(got.transport.command, process.execPath); assert.deepEqual(got.transport.args, [provider]);
+  console.log('ok print, native atomic setup, comments/unrelated settings, idempotence, removal, ownership refusal, malformed config, first-time install, env_vars objects kept, trusted project layer refused, print --remove (no Codex command, values read back by Codex)');
 } finally { rmSync(dir, { recursive: true, force: true }); }
