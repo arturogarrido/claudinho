@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import type { InitResult } from '../install';
-import { openCodexRpc, REPLY_LIMIT, type CodexRequest } from './rpc';
+import { openCodexRpc, REPLY_BYTES, REPLY_LIMIT, ReplyTooLarge, type CodexRequest } from './rpc';
 
 export const CODEX_ENV = [
   'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'APPDATA', 'LOCALAPPDATA', 'USERPROFILE',
@@ -33,6 +33,7 @@ const MIN_CODEX: readonly [number, number, number] = [0, 171, 0];
 export const WRITE_HEADROOM = 256 * 1024;
 const TOO_LARGE = 'Nothing was changed: the Codex config is too large for setup to read back a write within its limit. claudinho init codex --print prints the entry to add by hand.';
 const UNCERTAIN = 'Codex accepted the change, but the configuration read back does not confirm it: another setup may have run at the same time. Inspect it with codex mcp get claudinho-footer, then rerun the same claudinho init codex command.';
+const READ_BACK_TOO_LARGE = 'Codex accepted the change, but its config is now too large for setup to read back within its limit, so setup cannot confirm it. claudinho init codex --print (or --print --remove) prints the manual steps.';
 
 export function codexRegistration(): Registration {
   // tsup emits the setup code beside both entrypoints, including shared chunks.
@@ -48,15 +49,26 @@ export function codexSnippet(registration: Registration): string {
 
 /**
  * Printed removal: the ownership-checked command first; then, by hand, the registration it owns, the check, the removal.
- * The check is `--json` (Codex has it since 0.171.0): its plain display joins args with spaces, so two lists look alike.
+ * The check reads the file `codex mcp remove` edits, the user config: `codex mcp get` shows the merged entry, which a
+ * trusted project layer can supply (and its plain display joins args with spaces, so two lists look alike there).
  */
 function codexRemovalSteps(registration: Registration): string {
   return ['# To remove it with the ownership check, run: claudinho init codex --remove',
-    '# Or by hand: this installation registers claudinho-footer as:', `#   command: ${registration.command}`,
-    `#   args: ${JSON.stringify(registration.args)}`,
-    '# 1) Check that Codex shows that "command", and "args" equal to the JSON list above:',
-    'codex mcp get claudinho-footer --json', '# 2) Only if it does, remove the registration:',
+    '# Or by hand: this installation registers claudinho-footer as:',
+    `#   command = ${JSON.stringify(registration.command)}`, `#   args = ${JSON.stringify(registration.args)}`,
+    '# 1) Open $CODEX_HOME/config.toml (by default ~/.codex/config.toml) and check that its',
+    '#    [mcp_servers.claudinho-footer] table has that command and those args.',
+    '# 2) Only if it does, remove the registration:',
     'codex mcp remove claudinho-footer'].join('\n');
+}
+
+/**
+ * The bytes of the reply a result came in: the transport's count of its line (`REPLY_BYTES`), else, for a result that
+ * did not come from the transport, its JSON text.
+ */
+function replyBytes(result: unknown): number {
+  const counted = result !== null && typeof result === 'object' ? (result as Record<PropertyKey, unknown>)[REPLY_BYTES] : undefined;
+  return typeof counted === 'number' ? counted : Buffer.byteLength(JSON.stringify(result));
 }
 
 /** The base user layer: exactly one, of type user with no profile. */
@@ -168,13 +180,14 @@ export async function configureCodex(opts: CodexSetupOptions, registration: Regi
   const plan = planCodexSetup(read, registration, remove);
   if (plan.edits.length) {
     // An install grows the reply; one planned from a reply without the headroom could not read its own write back.
-    if (!remove && Buffer.byteLength(JSON.stringify(read)) > REPLY_LIMIT - WRITE_HEADROOM) throw new Error(TOO_LARGE);
+    if (!remove && replyBytes(read) > REPLY_LIMIT - WRITE_HEADROOM) throw new Error(TOO_LARGE);
     const result = obj(await request('config/batchWrite', { ...plan, reloadUserConfig: false }));
     if (result.status !== 'ok' || result.overriddenMetadata != null) {
       throw new Error('Codex did not confirm an effective config update. Settings may have been saved but overridden; inspect Codex configuration before retrying.');
     }
     let back: unknown;
-    try { back = await request('config/read', params); } catch { throw new Error(UNCERTAIN); }
+    // A read-back over the limit cannot confirm the change; it is no sign of another setup.
+    try { back = await request('config/read', params); } catch (error) { throw new Error(error instanceof ReplyTooLarge ? READ_BACK_TOO_LARGE : UNCERTAIN); }
     if (!(remove ? removalShown(back, registration) : installShown(back, registration))) throw new Error(UNCERTAIN);
   }
   return { action: plan.edits.length ? 'written' : 'already', path: plan.filePath,

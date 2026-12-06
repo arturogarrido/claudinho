@@ -3,7 +3,20 @@ import { spawn } from 'node:child_process';
 export type CodexRequest = (method: string, params: Record<string, unknown>) => Promise<unknown>;
 /** The bytes of one reply line (its newline excluded): each reply is bounded, never the session. */
 export const REPLY_LIMIT = 2 * 1024 * 1024;
+/**
+ * On a result that is an object: the bytes of the reply line it came in (its newline excluded), the count the limit
+ * checked. Not enumerable, so the result reads and serializes as Codex sent it.
+ */
+export const REPLY_BYTES = Symbol('claudinho.codex.replyBytes');
 const TIMEOUT = 15_000;
+
+/** A reply line over `REPLY_LIMIT`: the session stops, and nothing further is requested. */
+export class ReplyTooLarge extends Error {
+  constructor() {
+    super('Codex config response exceeded the setup limit. No further changes were requested. To set up or remove the footer by hand, claudinho init codex --print (or --print --remove) prints the steps without starting Codex.');
+    this.name = 'ReplyTooLarge';
+  }
+}
 
 /** Bounded local config session. No thread is started and no model is called. */
 export async function openCodexRpc() {
@@ -23,10 +36,10 @@ export async function openCodexRpc() {
     } else child.kill('SIGKILL');
   };
   // Once stopped (failed, closed or exited), nothing more is read, rejected or killed: one kill, however many chunks.
-  const fail = (message: string) => {
+  const fail = (reason: string | Error) => {
     if (stopped) return;
     stopped = true;
-    pending?.reject(new Error(message));
+    pending?.reject(typeof reason === 'string' ? new Error(reason) : reason);
     pending = undefined;
     kill();
   };
@@ -37,8 +50,8 @@ export async function openCodexRpc() {
   child.stdin.on('error', () => fail('Codex closed the setup connection. Update Codex and retry; inspect its config if a write was in progress.'));
   child.on('close', () => { clearTimeout(timer); stopped = true; pending?.reject(new Error('Codex exited before confirming setup. Check Codex configuration and retry.')); pending = undefined; });
   child.stdout.setEncoding('utf8');
-  /** One complete line: the pending request's reply, or a notification ignored. False once it has failed the session. */
-  const receive = (line: string): boolean => {
+  /** One complete line of `size` bytes: the pending request's reply, or a notification ignored. False once it has failed the session. */
+  const receive = (line: string, size: number): boolean => {
     if (!line.trim()) return true;
     let msg: { id?: number; result?: unknown; error?: unknown };
     try { msg = JSON.parse(line); }
@@ -46,7 +59,11 @@ export async function openCodexRpc() {
     if (pending && msg?.id === pending.id) {
       const current = pending; pending = undefined;
       if (msg.error || !Object.hasOwn(msg, 'result')) current.reject(new Error(`Codex rejected ${current.method}. Configuration may be invalid, managed, or changed since it was read. Inspect it in Codex and retry.`));
-      else current.resolve(msg.result);
+      else {
+        // The count the limit checked, beside the result: a re-encoding of it is not what Codex sent (`0.0` becomes `0`).
+        if (msg.result !== null && typeof msg.result === 'object') Object.defineProperty(msg.result, REPLY_BYTES, { value: size, enumerable: false });
+        current.resolve(msg.result);
+      }
     }
     return true;
   };
@@ -57,11 +74,12 @@ export async function openCodexRpc() {
       const end = chunk.indexOf('\n', start);
       const piece = end < 0 ? chunk.slice(start) : chunk.slice(start, end);
       bytes += Buffer.byteLength(piece);
-      if (bytes > REPLY_LIMIT) { fail('Codex config response exceeded the setup limit. No further changes were requested. To set up or remove the footer by hand, claudinho init codex --print (or --print --remove) prints the steps without starting Codex.'); return; }
+      if (bytes > REPLY_LIMIT) { fail(new ReplyTooLarge()); return; }
       if (end < 0) { buffer += piece; return; }
       const line = buffer + piece;
+      const size = bytes;
       buffer = ''; bytes = 0; start = end + 1;
-      if (!receive(line)) return;
+      if (!receive(line, size)) return;
     }
   });
   const request: CodexRequest = (method, params) => new Promise((resolve, reject) => {
