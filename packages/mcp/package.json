@@ -76,10 +76,10 @@
   },
   "devDependencies": {
     "@claudinho/core": "workspace:*",
-    "@types/node": "^22.20.5",
-    "@vitest/coverage-v8": "^5.1.1",
+    "@types/node": "^22.20.7",
+    "@vitest/coverage-v8": "^5.1.2",
     "tsup": "^9.0.0",
     "typescript": "^5.7.0",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   }
 }
