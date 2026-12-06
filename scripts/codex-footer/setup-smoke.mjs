@@ -54,9 +54,11 @@ try {
     assert.equal(res.status, 1, res.stdout); assert.match(res.stderr, /another config layer/);
     assert.equal(readFileSync(path, 'utf8'), trusted); assert.equal(readFileSync(join(project, '.codex', 'config.toml'), 'utf8'), theirs);
   }
-  // print --remove names the check before the removal, and the command it owns.
+  // print --remove names the check before the removal, and the command it owns. The check is the user config file,
+  // the one `codex mcp remove` edits, never `codex mcp get` (the merged entry, which a trusted project can supply).
   const printedRemove = ok('--print', '--remove');
-  assert.ok(printedRemove.indexOf('codex mcp get claudinho-footer') >= 0 && printedRemove.indexOf('codex mcp get claudinho-footer') < printedRemove.indexOf('codex mcp remove claudinho-footer'), printedRemove);
+  assert.ok(!printedRemove.includes('codex mcp get'), printedRemove);
+  assert.ok(printedRemove.indexOf('[mcp_servers.claudinho-footer]') >= 0 && printedRemove.indexOf('[mcp_servers.claudinho-footer]') < printedRemove.indexOf('codex mcp remove claudinho-footer'), printedRemove);
   assert.ok(printedRemove.includes(provider), printedRemove);
   console.log('ok print, native atomic setup, comments/unrelated settings, idempotence, removal, ownership refusal, malformed config, first-time install, env_vars objects kept, trusted project layer refused, print --remove');
 } finally { rmSync(dir, { recursive: true, force: true }); }
