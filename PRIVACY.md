@@ -1,9 +1,9 @@
 # Privacy Policy
 
-**Effective date:** 2026-11-22
+**Effective date:** 2026-12-05
 
 Claudinho is an independent, open-source project: a CLI, a Claude Code / Cursor
-statusline, a score-aware hook, an MCP server, and a Claude Code plugin that show live
+statusline, a Codex CLI footer, a score-aware hook, an MCP server, and a Claude Code plugin that show live
 football scores in your terminal and coding agent. This policy explains what data Claudinho
 does and does not handle. It applies to the `@claudinho/cli`, `@claudinho/mcp`, and
 `@claudinho/core` packages, the Claude Code plugin (`packages/plugin` in the repository), and
@@ -137,6 +137,14 @@ Before the first change, Claudinho saves a one-time backup of the original along
 `settings.json.claudinho.bak`) so you can restore it. This all stays on your machine:
 Claudinho does not read these files for personal data, upload them, or transmit their
 contents anywhere.
+
+`claudinho init codex` writes no file itself: it starts Codex's own `codex app-server` on your
+machine and asks it to add one entry, `mcp_servers.claudinho-footer`, to Codex's user config and
+to turn on Codex's custom-statusline setting. Codex writes the file and keeps no Claudinho backup.
+Setup reads Codex's configuration only to check that the entry is its own; `--remove` removes the
+entry. No model is called and nothing leaves your machine. Once you select the footer in Codex, it
+runs `claudinho ambient --json` on your machine and hands Codex that command's one line; it writes
+no file of its own.
 
 ## Data sharing and retention
 

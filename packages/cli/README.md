@@ -5,7 +5,7 @@
 # @claudinho/cli ⚽
 
 **Live football scores, fixtures and standings in your terminal, for the competition you follow: the World Cup, the Premier League, LALIGA, the Champions League and 12 more.**
-The `claudinho` command also puts the live score in your Claude Code or Cursor CLI statusline. It
+The `claudinho` command also puts the live score in your Claude Code or Cursor CLI statusline, or in Codex CLI’s footer. It
 speaks English, Spanish, Portuguese and French, follows your timezone, and prints JSON for scripts.
 No API key, no signup, no account.
 
@@ -112,13 +112,19 @@ team preference, language and cache behavior. No competition selected shows `⚽
 A cold start or failed CLI refresh shows `⚽ —`, then recovers on a later poll without reselection.
 
 Setup uses Codex’s native versioned config editor to add `mcp_servers.claudinho-footer` and enable
-`features.tui_extensions_statusline`. Other settings remain in place; an existing entry with a different
-command is refused. `--print` prints TOML without starting Codex or editing files. `--remove` removes
-only this installation’s provider, keeping the shared feature flag. First choose **Default status line**
-in Codex to restore the stock footer. Setup respects `CODEX_HOME` for an isolated profile.
+`features.tui_extensions_statusline`, then reads the config back. Other settings remain in place; an existing entry
+with a different command is refused, and so is another config Codex reads from the directory you run setup in
+(a trusted project’s `.codex/config.toml`) that defines the footer or turns the custom statusline off. `--print`
+prints TOML without starting Codex or editing files. `--remove` removes only this installation’s provider,
+keeping the shared feature flag. First choose **Default status line** in Codex to restore the stock footer.
+Setup respects `CODEX_HOME` for an isolated profile.
+
+Codex reads the footer about once a second. During a match (live, finished in the last ten minutes, syncing, or
+two minutes before a kickoff) a read can start one `claudinho ambient --json` process; otherwise one starts a minute,
+so a countdown can lag by up to a minute.
 
 This is separate from the nine football MCP tools in `@claudinho/mcp`. Codex’s custom statusline API is
-experimental; verified on **0.174.0**, using the 0.173.0 protocol. If Node or the CLI installation moves,
+experimental; setup needs Codex **0.171.0** or later and was verified on **0.174.0**. If Node or the CLI installation moves,
 inspect `codex mcp get claudinho-footer`, remove the old registration if intended, and rerun setup.
 [Repeatable offline demo and troubleshooting](https://github.com/arturogarrido/claudinho/tree/main/scripts/codex-footer)
 use a temporary cache and disposable Codex profile.
@@ -384,8 +390,9 @@ No accounts, no telemetry, no analytics, no tracking, and no Claudinho server. T
 (and Polymarket, for World Cup odds) for public data with nothing about you attached; those services
 still see standard request metadata, such as your IP address, like any web request. It keeps your
 choice and a cache of public match data on your machine (see [Where it is saved](#where-it-is-saved)).
-The `init` commands edit only the settings file they name, after a
-one-time `.claudinho.bak` backup. Nothing is uploaded. Full policy:
+`init claude` and `init cursor` edit only the settings file they name, after a
+one-time `.claudinho.bak` backup; `init codex` asks Codex to make its own edit to Codex’s user config.
+Nothing is uploaded. Full policy:
 [PRIVACY.md](https://github.com/arturogarrido/claudinho/blob/main/PRIVACY.md).
 
 ## License

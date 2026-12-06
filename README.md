@@ -288,8 +288,8 @@ yet, so the score-aware hook is Claude Code only.
 
 ### Codex CLI footer
 
-Claudinho includes an opt-in countdown and live-score footer for Codex CLI’s experimental custom statusline API.
-With Codex on PATH:
+Claudinho includes an opt-in countdown and live-score footer for Codex CLI’s experimental custom statusline API
+(Codex 0.171.0 or later; validated on 0.174.0). With Codex on PATH:
 
 ```bash
 claudinho follow premier-league --team Arsenal
@@ -299,11 +299,18 @@ claudinho init codex
 Restart Codex, open `/statusline` → **Choose a status line provider**, and select **Claudinho**. The footer uses the
 same competition, team, language and cache as `claudinho ambient --json`. Choose **Default status line** to restore
 Codex’s stock footer; `claudinho init codex --remove` removes the registration. `--print` previews the config.
-Setup edits Codex’s user config (or the profile selected by `CODEX_HOME`), using Codex’s own versioned config API.
-It never selects the footer for you. The nine football MCP tools remain a separate, unchanged server.
 
-Validated with Codex CLI **0.174.0**. See the [setup details and repeatable offline demo](scripts/codex-footer/README.md)
-for a disposable Codex profile, synthetic match states, failure recovery and troubleshooting.
+Setup asks Codex to edit its own user config (`config.toml` in `CODEX_HOME`, default `~/.codex`) through Codex’s
+versioned config API, then reads it back. It refuses when another config Codex reads from the directory you run it
+in (a trusted project’s `.codex/config.toml`, a system config) already defines the footer or turns the custom
+statusline off; a `--profile` chosen when Codex starts is not one setup sees. It never selects the footer for you.
+The nine football MCP tools remain a separate, unchanged server.
+
+While the footer is selected, Codex reads it about once a second. During a match (one listed live or finished in the
+last ten minutes, the syncing line, or two minutes before a kickoff) a read can start one `claudinho ambient --json`
+process, about an eighth of one CPU core at that pace; otherwise one starts a minute, so a countdown can lag by up to
+a minute. See the [setup details and repeatable offline demo](scripts/codex-footer/README.md) for a disposable Codex
+profile, synthetic match states, failure recovery and troubleshooting.
 
 ### MCP server (any agent)
 

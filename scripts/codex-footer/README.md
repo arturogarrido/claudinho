@@ -4,6 +4,8 @@ The opt-in footer ships in `@claudinho/cli` and relays `line` from that installa
 `claudinho --no-color ambient --json`. It uses Codex’s experimental custom statusline API. Tested on
 Codex CLI **0.174.0**; protocol based on the [0.173.0 guide](https://github.com/openai/codex/blob/rust-v0.173.0/codex-rs/skills/src/assets/samples/create-statusline/SKILL.md)
 and [UI types](https://github.com/openai/codex/blob/rust-v0.173.0/codex-rs/skills/src/assets/samples/create-statusline/references/statusline.d.ts).
+Setup needs Codex **0.171.0** or later, the first release with the custom statusline provider, and refuses an older
+Codex or one whose version it cannot read.
 
 ## Setup
 
@@ -22,9 +24,14 @@ the footer says `⚽ claudinho follow`. A cold cache or failed refresh shows `�
 
 Setup enables `features.tui_extensions_statusline` and registers the separate `claudinho-footer` MCP provider.
 It uses Codex’s native `config/read` and atomic, version-checked `config/batchWrite` APIs, preserving unrelated
-settings and comments. It refuses an entry with a different executable, or a conflicting project/profile layer.
+settings and comments, then reads the config back and calls the result uncertain unless the entry is its own. It
+refuses an entry with a different executable, a `mcp_servers` or `features` key that is not a table, and another
+config layer Codex reads from the directory you run setup in (a trusted project’s `.codex/config.toml`) that defines
+the footer or, for install, turns the custom statusline off. Entries you added to its `env_vars` are kept. A
+`--profile` chosen when Codex starts is not a layer setup sees.
 It does not alter the nine football MCP tools, register that server, or change the selected status line.
-`claudinho init codex --print` prints TOML to review and merge manually, without starting Codex or writing files.
+`claudinho init codex --print` prints TOML to review and merge manually, without starting Codex or writing files;
+`--print --remove` prints the check (`codex mcp get claudinho-footer`) to run before removing by hand.
 
 To switch back, select **Default status line** in `/statusline`. To unregister the footer too:
 
@@ -96,13 +103,22 @@ The footer invokes the sibling CLI with the same Node executable, so another `cl
 
 ## Protocol and failure behavior
 
-One tool, `football_footer`, advertises one `statusline` entrypoint at `ui://claudinho/footer` through
-`_meta["openai/ui"].entrypoints`. Each read returns one `application/json` text resource with a JSON-encoded UI string.
-It schedules a refresh and returns immediately, never waiting for the CLI. Expect one-poll latency.
-A result expires after two seconds without a successful refresh.
+The provider is a small JSON-RPC server over stdio, written without the MCP SDK (the CLI ships none); it answers as
+the SDK server it replaced did (`packages/cli/test/fixtures/codex-footer-golden.json`) and drops an input line over
+1 MiB. One tool, `football_footer`, advertises one `statusline` entrypoint at `ui://claudinho/footer` through
+`_meta["openai/ui"].entrypoints`. Each read returns one `application/json` text resource with a JSON-encoded UI string,
+never waiting for the CLI.
+
+The pace follows the last good `ambient --json` object: while it lists a live match or one finished in the last ten
+minutes, says it is syncing, or names a kickoff at most two minutes away (or past), each read schedules a refresh
+(expect one-poll latency); otherwise the next refresh is due a minute later, so a countdown can lag by up to a minute.
+The line is shown until two seconds after its refresh was due. These are the plugin’s `delayAfter` boundaries
+(`packages/plugin/hooks/register.tsx`) without its 15-second and 5-minute tiers: Codex’s poll is the floor. The demo
+refreshes on every read, so each scenario shows within a poll or two.
 
 At most one CLI child runs. Its stdout is bounded to 1 MiB, and a 700 ms deadline kills it; another child cannot
-start until it closes. Invalid output, a control-containing or oversized line, spawn failure, nonzero exit or timeout
+start until it closes. Invalid output, bytes that are not UTF-8, a line that is not well formed, contains a control
+character or is oversized, spawn failure, nonzero exit or timeout
 clear the previous text. These remain successful neutral resource reads, keeping Codex polling so a later read can
 recover. A terminated provider or broken MCP transport can require restarting Codex/reselection. Shutdown kills the
 active child. No refresh work is scheduled while Codex is not reading. The provider ignores Codex thread snapshots.
@@ -111,7 +127,7 @@ active child. No refresh work is scheduled while Codex is not reading. The provi
 
 ```bash
 pnpm -r build
-pnpm -F @claudinho/cli exec vitest run test/codex-footer.test.ts test/codex-setup.test.ts test/codex-rpc.test.ts
+pnpm -F @claudinho/cli exec vitest run test/codex-footer.test.ts test/codex-server.test.ts test/codex-setup.test.ts test/codex-rpc.test.ts test/codex-init.test.ts
 node scripts/codex-footer/smoke.mjs
 node scripts/codex-footer/setup-smoke.mjs
 node scripts/codex-footer/installed-smoke.mjs --codex
@@ -120,11 +136,11 @@ pnpm release:qa
 ```
 
 The stdio smoke drives the built ambient renderer through countdown, live, goal, cold/no selection, slow/failed CLI
-and recovery on one connection, measuring each read against Codex’s one-second deadline. It also runs in CI and the
-local gate. Unit tests cover expiry, non-overlap, subprocess cleanup, config ownership and versioned writes.
+and recovery on one connection, measuring each read against Codex’s one-second deadline. Its client is the MCP SDK’s,
+from `packages/mcp`. It also runs in CI and the local gate. Unit tests cover expiry, non-overlap, subprocess cleanup, config ownership and versioned writes.
 The setup smoke requires Codex on PATH and touches only disposable profiles. The installed smoke packs the CLI and
-installs it with npm in a temporary directory outside the checkout (registry access may be needed), then exercises
-the production provider and its sibling CLI. `--codex` additionally checks the installed setup command.
+installs it with npm in a temporary directory outside the checkout (registry access may be needed), checks that the
+install pulled no MCP SDK and no zod, then exercises the production provider and its sibling CLI. `--codex` additionally checks the installed setup command.
 
 Protocol tests do not prove terminal rendering. The manual acceptance is provider discovery/selection, changing
 countdown/live/goal text, recovery after failures, and **Default status line** restoring Codex’s stock footer.
