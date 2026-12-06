@@ -62,8 +62,8 @@ CODEX_HOME=${shellQuote(join(dir, 'codex'))} codex --no-alt-screen -C ${shellQuo
     input.prompt();
   }
   input.close();
-  console.log(`After exiting the disposable Codex session, clean up with:
-rm -rf -- ${shellQuote(dir)}`);
+  console.log(`After exiting the disposable Codex session, stop its daemon and clean up with:
+CODEX_HOME=${shellQuote(join(dir, 'codex'))} codex app-server daemon stop && rm -rf -- ${shellQuote(dir)}`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -68,7 +68,7 @@ The countdown resets three hours ahead on each read; it demonstrates the countdo
 Other commands: `cold` (empty cache), `none` (no competition), `slow` (hung CLI), `failed` (nonzero exit).
 Type `live` or `goal` afterward to check recovery without reselecting the provider. Choose **Default status line**
 to restore the stock footer. F2 helps diagnose provider fallback. Type `quit` in the controller, exit the disposable
-Codex session, then run the exact cleanup command the controller printed.
+Codex session, then run the exact cleanup command the controller printed. It stops only the disposable profile’s daemon before deleting its files.
 
 For scripted runs, `demo.mjs create` prints a temporary directory and `demo.mjs set "$FOOTER_DEMO" live` changes it
 when `FOOTER_DEMO` holds that actual path. The interactive controller avoids cross-terminal variables and placeholders.
@@ -87,7 +87,11 @@ CODEX_HOME="$FOOTER_PROFILE" node packages/cli/dist/index.js init codex
 CODEX_HOME="$FOOTER_PROFILE" codex --no-alt-screen
 ```
 
-Select **Claudinho**. After exiting Codex, remove the temporary profile with `rm -rf -- "$FOOTER_PROFILE"`.
+Select **Claudinho**. After exiting Codex, stop its disposable daemon before removing the profile:
+
+```bash
+CODEX_HOME="$FOOTER_PROFILE" codex app-server daemon stop && rm -rf -- "$FOOTER_PROFILE"
+```
 The footer invokes the sibling CLI with the same Node executable, so another `claudinho` on PATH cannot change it.
 
 ## Protocol and failure behavior
