@@ -44,6 +44,9 @@ args as a list, and the steps to remove it by hand: compare them with the `[mcp_
 `$CODEX_HOME/config.toml` (by default `~/.codex/config.toml`; Codex may write a string in single quotes), then delete
 that table. The steps run no Codex command: on Codex 0.171.0 to 0.173.x, `codex mcp remove` rewrites every MCP server
 and drops an empty `enabled_tools` list (`codex mcp get` shows the merged entry, which a trusted project can supply).
+The steps look for that table, the form setup writes: an entry rewritten as an inline table or dotted keys is not
+found there (`claudinho init codex --remove` removes any form), and deleting up to the next table header can also take
+a comment that introduces that table.
 
 To switch back, select **Default status line** in `/statusline`. To unregister the footer too:
 

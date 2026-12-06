@@ -123,7 +123,10 @@ whole entry in its own style (each list on one line, without the comments inside
 comment written directly above the entry. Install refuses, writing nothing, when the config Codex returns is within
 256 KiB of setup's 2 MiB read limit, so that its read-back fits; `--print` then gives the entry to add by hand.
 Codex's own edit can still grow a config past that limit (for example when it rewrites stored hook approvals): setup
-then says the config is too large to read back, and `--print` or `--print --remove` gives the manual steps. `--print` prints TOML without starting Codex or editing files. `--remove` removes only this installation’s
+then says the config is too large to read back, and `--print` or `--print --remove` gives the manual steps. The hand
+steps of `--print --remove` look for the `[mcp_servers.claudinho-footer]` table, the form setup writes: an entry
+rewritten as an inline table or dotted keys is not found there (`--remove` removes any form), and deleting up to the
+next table header can also take a comment that introduces that table. `--print` prints TOML without starting Codex or editing files. `--remove` removes only this installation’s
 provider, leaving the shared feature setting as it was. First choose **Default status line** in Codex to restore the stock footer.
 Setup respects `CODEX_HOME` for an isolated profile.
 
