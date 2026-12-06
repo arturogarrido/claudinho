@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createFooter, footerResource, NEUTRAL, RESOURCE_URI } from '../src/codex/footer';
+import { ambientLine, createFooter, footerResource, NEUTRAL, RESOURCE_URI } from '../src/codex/footer';
 
 function child() {
   return Object.assign(new EventEmitter(), {
@@ -12,6 +12,8 @@ function child() {
   });
 }
 afterEach(() => vi.useRealTimers());
+/** An envelope that lists a live match: the next read may refresh (the pace's first case). */
+const live = (line: string) => JSON.stringify({ api: 1, line, live: { items: [{ id: 'm1' }] } });
 
 describe('Codex footer refresh boundary', () => {
   it.each([['--demo'], ['--demo', '--']])('rejects incomplete demo arguments %j before using a real profile', (...args) => {
@@ -66,7 +68,7 @@ describe('Codex footer refresh boundary', () => {
     let i = 0;
     const footer = createFooter({ spawn: () => procs[i++]! });
     footer.read(); vi.advanceTimersByTime(0);
-    procs[0]?.stdout.write(JSON.stringify({ line: 'old score' })); procs[0]?.emit('close', 0);
+    procs[0]?.stdout.write(live('old score')); procs[0]?.emit('close', 0);
     expect(footer.read()).toBe('old score'); vi.advanceTimersByTime(0);
     const bad = procs[1];
     if (failure === 'nonzero') bad?.stdout.write('{"line":"untrusted"}');
@@ -87,7 +89,7 @@ describe('Codex footer refresh boundary', () => {
     const spawn = vi.fn().mockReturnValueOnce(proc).mockImplementation(() => { throw new Error('spawn'); });
     const footer = createFooter({ spawn });
     footer.read(); vi.advanceTimersByTime(0);
-    proc.stdout.write('{"line":"old"}'); proc.emit('close', 0);
+    proc.stdout.write(live('old')); proc.emit('close', 0);
     vi.advanceTimersByTime(2001);
     expect(footer.read()).toBe(NEUTRAL);
     expect(() => vi.advanceTimersByTime(0)).not.toThrow();
@@ -118,5 +120,138 @@ describe('Codex footer refresh boundary', () => {
     active.read(); vi.advanceTimersByTime(0); active.close();
     expect(proc.kill).toHaveBeenCalledWith('SIGKILL');
     expect(active.read()).toBe(NEUTRAL);
+  });
+});
+
+describe('the line the footer relays: one string, well formed, bounded', () => {
+  const MAX_LINE = 16 * 1024 - 32;
+  function relay(stdout: Buffer | string, code = 0) {
+    vi.useFakeTimers();
+    const proc = child();
+    const footer = createFooter({ spawn: () => proc });
+    footer.read(); vi.advanceTimersByTime(0);
+    proc.stdout.write(stdout); proc.emit('close', code);
+    const line = footer.read();
+    footer.close();
+    return { line, proc };
+  }
+
+  it('refuses a lone surrogate (JSON may carry one; Codex cannot show it)', () => {
+    expect(relay(JSON.stringify({ line: '⚽ a\ud800b' })).line).toBe(NEUTRAL);
+    expect(relay(JSON.stringify({ line: '⚽ a\udfffb' })).line).toBe(NEUTRAL);
+  });
+  it('refuses bytes that are not UTF-8, never decoding them to a replacement character', () => {
+    expect(relay(Buffer.concat([Buffer.from('{"line":"⚽ a'), Buffer.from([0xff]), Buffer.from('b"}')])).line).toBe(NEUTRAL);
+    expect(relay(Buffer.concat([Buffer.from('{"line":"⚽ a'), Buffer.from([0xe2, 0x9a]), Buffer.from('"}')])).line).toBe(NEUTRAL);
+  });
+  it('decodes a character split across two chunks', () => {
+    vi.useFakeTimers();
+    const proc = child();
+    const footer = createFooter({ spawn: () => proc });
+    footer.read(); vi.advanceTimersByTime(0);
+    const bytes = Buffer.from(JSON.stringify({ line: "⚽ ARS 2–1 CHE 50'" }));
+    proc.stdout.write(bytes.subarray(0, 10)); proc.stdout.write(bytes.subarray(10));
+    proc.emit('close', 0);
+    expect(footer.read()).toBe("⚽ ARS 2–1 CHE 50'");
+    footer.close();
+  });
+  it("keeps a tag flag (England's), which is well formed", () => {
+    const england = '🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}';
+    expect(relay(JSON.stringify({ line: `⚽ ${england} 1–0 SCO 12'` })).line).toBe(`⚽ ${england} 1–0 SCO 12'`);
+  });
+  it.each(['\u007f', '\u0085', '\u009b', '\u0000', '\n', '\u001b'])('refuses the control %j', (c) => {
+    expect(() => ambientLine(JSON.stringify({ line: `⚽ a${c}b` }))).toThrow();
+  });
+  it('takes a line of MAX_LINE bytes and refuses one byte more', () => {
+    expect(ambientLine(JSON.stringify({ line: 'a'.repeat(MAX_LINE) }))).toHaveLength(MAX_LINE);
+    expect(() => ambientLine(JSON.stringify({ line: 'a'.repeat(MAX_LINE + 1) }))).toThrow();
+    expect(() => ambientLine(JSON.stringify({ line: 'é'.repeat(MAX_LINE / 2 + 1) }))).toThrow(); // bytes, not code units
+  });
+  it('kills a child whose output passes 1 MiB, even as valid JSON, and shows neutral', () => {
+    const padded = `${JSON.stringify({ line: 'big' })}${' '.repeat(1024 * 1024)}`;
+    const { line, proc } = relay(padded);
+    expect(proc.kill).toHaveBeenCalledWith('SIGKILL');
+    expect(line).toBe(NEUTRAL);
+  });
+  it('takes output of exactly 1 MiB', () => {
+    const head = JSON.stringify({ line: 'fits' });
+    const { line, proc } = relay(`${head}${' '.repeat(1024 * 1024 - head.length)}`);
+    expect(proc.kill).not.toHaveBeenCalled();
+    expect(line).toBe('fits');
+  });
+});
+
+describe("the footer's pace: the next refresh follows the ambient object's own fields", () => {
+  const T = new Date('2026-12-05T18:00:00.000Z');
+  const at = (ms: number) => new Date(T.getTime() + ms).toISOString();
+  /** One good envelope at T, then the spawns counted as the clock moves. */
+  function paced(envelope: Record<string, unknown>, demo = false) {
+    vi.useFakeTimers();
+    vi.setSystemTime(T);
+    const procs: ReturnType<typeof child>[] = [];
+    const spawn = vi.fn(() => { const p = child(); procs.push(p); return p; });
+    const footer = createFooter({ spawn, demo });
+    footer.read(); vi.advanceTimersByTime(0);
+    procs[0]?.stdout.write(JSON.stringify({ api: 1, ...envelope })); procs[0]?.emit('close', 0);
+    const readAfter = (ms: number) => { vi.advanceTimersByTime(ms); const line = footer.read(); vi.advanceTimersByTime(0); return line; };
+    return { footer, spawn, readAfter };
+  }
+  const soon = (envelope: Record<string, unknown>) => {
+    const { footer, spawn, readAfter } = paced(envelope);
+    expect(readAfter(500)).toBe(envelope.line);
+    expect(spawn).toHaveBeenCalledTimes(2);
+    footer.close();
+  };
+  const minute = (envelope: Record<string, unknown>) => {
+    const { footer, spawn, readAfter } = paced(envelope);
+    expect(readAfter(1000)).toBe(envelope.line);
+    expect(readAfter(58_000)).toBe(envelope.line); // 59 s
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(readAfter(2000)).toBe(envelope.line); // 61 s: due, and still shown until 62 s
+    expect(spawn).toHaveBeenCalledTimes(2);
+    footer.close();
+  };
+
+  it('a listed live match: the next read refreshes', () => soon({ line: "⚽ ARS 2–1 CHE 50'", live: { items: [{ id: 'm1' }] }, finished: [], syncing: false, next: null }));
+  it('a listed finished match: the next read refreshes', () => soon({ line: '⚽ ARS 2–1 CHE (FT)', live: { items: [] }, finished: [{ id: 'm1' }], syncing: false, next: null }));
+  it('the syncing line: the next read refreshes', () => soon({ line: '⚽ live · syncing…', live: { items: [] }, finished: [], syncing: true, next: { kickoff: at(3 * 3_600_000) } }));
+  it('a kickoff 90 s away: the next read refreshes', () => soon({ line: '⚽ ARS vs CHE in 1m', live: { items: [] }, finished: [], syncing: false, next: { kickoff: at(90_000) } }));
+  it('a kickoff exactly 2 minutes away: the next read refreshes', () => soon({ line: '⚽ ARS vs CHE in 2m', live: { items: [] }, finished: [], syncing: false, next: { kickoff: at(120_000) } }));
+  it('a kickoff 30 s ago, nothing live yet: the next read refreshes', () => soon({ line: '⚽ ARS vs CHE now', live: { items: [] }, finished: [], syncing: false, next: { kickoff: at(-30_000) } }));
+
+  it('a countdown 3 minutes away: no refresh before the minute, one after it, the line shown meanwhile', () => minute({ line: '⚽ ARS vs CHE in 3m', live: { items: [] }, finished: [], syncing: false, next: { kickoff: at(180_000) } }));
+  it('a countdown 2 minutes and 1 ms away: paced at the minute', () => minute({ line: '⚽ ARS vs CHE in 2m', live: { items: [] }, finished: [], syncing: false, next: { kickoff: at(120_001) } }));
+  it('the first-run object (no competition): paced at the minute', () => minute({ competition: null, noCompetition: true, line: '⚽ claudinho follow' }));
+  it('nothing known: paced at the minute', () => minute({ line: '⚽ —', empty: true, live: { items: [] }, finished: [], syncing: false, next: null }));
+  it('fields of another shape are paced at the minute, never read as live', () => minute({ line: '⚽ ?', live: { items: 'many' }, finished: 'some', syncing: 'true', next: { kickoff: 'soon' } }));
+  it('a live list that is an array, not an object with items: paced at the minute', () => minute({ line: '⚽ ?', live: [{ id: 'm1' }], next: { kickoff: T.getTime() + 60_000 } }));
+
+  it('a paced line expires 2 s after its refresh was due when no read came', () => {
+    const { footer, readAfter } = paced({ line: '⚽ ARS vs CHE in 3m', live: { items: [] }, next: { kickoff: at(180_000) } });
+    expect(readAfter(62_001)).toBe(NEUTRAL);
+    footer.close();
+  });
+
+  it('a failed refresh is retried on the next read, whatever the last good envelope said', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T);
+    const procs: ReturnType<typeof child>[] = [];
+    const spawn = vi.fn(() => { const p = child(); procs.push(p); return p; });
+    const footer = createFooter({ spawn });
+    footer.read(); vi.advanceTimersByTime(0);
+    procs[0]?.stdout.write(live('⚽ live')); procs[0]?.emit('close', 0);
+    footer.read(); vi.advanceTimersByTime(0);
+    procs[1]?.emit('close', 1);
+    expect(footer.read()).toBe(NEUTRAL);
+    vi.advanceTimersByTime(0);
+    expect(spawn).toHaveBeenCalledTimes(3);
+    footer.close();
+  });
+
+  it('the demo refreshes on every read, so each scenario shows at Codex\'s own poll', () => {
+    const { footer, spawn, readAfter } = paced({ line: '⚽ ARS vs CHE in 3h', live: { items: [] }, next: { kickoff: at(3 * 3_600_000) } }, true);
+    expect(readAfter(500)).toBe('[DEMO] ⚽ ARS vs CHE in 3h');
+    expect(spawn).toHaveBeenCalledTimes(2);
+    footer.close();
   });
 });

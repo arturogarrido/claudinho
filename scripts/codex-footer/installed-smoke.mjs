@@ -1,7 +1,7 @@
 /** Install the CLI tarball outside the workspace and exercise its own provider and setup. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -17,7 +17,9 @@ try {
   writeFileSync(join(dir, 'package.json'), '{"private":true,"type":"module"}');
   execFileSync('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', join(dir, pack.filename)], { cwd: dir, stdio: 'pipe', timeout: 120_000 });
   const installed = join(dir, 'node_modules/@claudinho/cli/dist');
-  const require = createRequire(join(dir, 'node_modules/@claudinho/cli/package.json'));
+  // The installed CLI brings no MCP SDK and no zod; the client is the SDK's, from this checkout's MCP package.
+  for (const name of ['@modelcontextprotocol/sdk', 'zod']) assert.ok(!existsSync(join(dir, 'node_modules', name)), `installed CLI pulled ${name}`);
+  const require = createRequire(join(root, 'packages/mcp/package.json'));
   const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
   const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
   for (const name of ['home', 'cache', 'config/claudinho']) mkdirSync(join(dir, name), { recursive: true });

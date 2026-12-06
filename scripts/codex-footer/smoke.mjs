@@ -8,7 +8,8 @@ import { createDemo, setScenario, PROVIDER } from './demo.mjs';
 const NEUTRAL = '⚽ —';
 const RESOURCE_URI = 'ui://claudinho/footer';
 
-const require = createRequire(new URL('../../packages/cli/package.json', import.meta.url));
+// An independent client of the CLI's hand-rolled server: the SDK's, from the MCP package (the CLI ships none).
+const require = createRequire(new URL('../../packages/mcp/package.json', import.meta.url));
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
 const dir = createDemo();

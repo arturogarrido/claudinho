@@ -1,9 +1,9 @@
 /** Real Codex config API acceptance. Every invocation targets a disposable profile. */
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const cli = process.argv[2] ? resolve(process.argv[2]) : fileURLToPath(new URL('../../packages/cli/dist/index.js', import.meta.url));
@@ -13,6 +13,8 @@ const env = { ...process.env, CODEX_HOME: join(dir, 'codex'), XDG_CONFIG_HOME: j
 const path = join(dir, 'codex', 'config.toml');
 const initial = '# keep this comment\nmodel = "keep-this-model"\n\n[mcp_servers.other]\ncommand = "keep-this-command"\nenabled = false\n';
 const run = (...args) => spawnSync(process.execPath, [cli, 'init', 'codex', ...args], { cwd: dir, env, encoding: 'utf8', timeout: 20_000 });
+const runIn = (cwd, ...args) => spawnSync(process.execPath, [cli, 'init', 'codex', ...args], { cwd, env, encoding: 'utf8', timeout: 20_000 });
+const provider = join(dirname(cli), 'codex-footer.js');
 const ok = (...args) => { const res = run(...args); assert.equal(res.status, 0, res.stderr); return res.stdout; };
 try {
   console.log(execFileSync('codex', ['--version'], { env, encoding: 'utf8' }).trim());
@@ -32,5 +34,27 @@ try {
   assert.equal(run().status, 1); assert.equal(readFileSync(path, 'utf8'), 'not valid = [');
   // A missing file is a normal first-time install, not an unsupported layer response.
   rmSync(path); assert.match(ok(), /configured/); ok('--remove');
-  console.log('ok print, native atomic setup, comments/unrelated settings, idempotence, removal, ownership refusal, malformed config, first-time install');
+  // Our own entry with an env_vars object the user added: setup keeps it, appends the names it lacks.
+  writeFileSync(path, `${initial}\n[mcp_servers.claudinho-footer]\ncommand = ${JSON.stringify(process.execPath)}\nargs = ${JSON.stringify([provider])}\nenv_vars = ["OTHER_SETTING", { name = "USER_SETTING", source = "local" }]\n`);
+  assert.match(ok(), /configured/);
+  const kept = readFileSync(path, 'utf8');
+  for (const text of ['OTHER_SETTING', 'USER_SETTING', 'local', 'CLAUDINHO_COMPETITION']) assert.ok(kept.includes(text), `env_vars lost ${text}`);
+  ok('--remove');
+  // A trusted project that defines claudinho-footer: setup run from it refuses and writes nothing.
+  const project = realpathSync(mkdtempSync(join(dir, 'project-')));
+  mkdirSync(join(project, '.codex'));
+  const theirs = '[mcp_servers.claudinho-footer]\ncommand = "somebody-else"\nargs = []\n';
+  writeFileSync(join(project, '.codex', 'config.toml'), theirs);
+  const trusted = `${initial}\n[projects.${JSON.stringify(project)}]\ntrust_level = "trusted"\n`;
+  writeFileSync(path, trusted);
+  for (const args of [[], ['--remove']]) {
+    const res = runIn(project, ...args);
+    assert.equal(res.status, 1, res.stdout); assert.match(res.stderr, /another config layer/);
+    assert.equal(readFileSync(path, 'utf8'), trusted); assert.equal(readFileSync(join(project, '.codex', 'config.toml'), 'utf8'), theirs);
+  }
+  // print --remove names the check before the removal, and the command it owns.
+  const printedRemove = ok('--print', '--remove');
+  assert.ok(printedRemove.indexOf('codex mcp get claudinho-footer') >= 0 && printedRemove.indexOf('codex mcp get claudinho-footer') < printedRemove.indexOf('codex mcp remove claudinho-footer'), printedRemove);
+  assert.ok(printedRemove.includes(provider), printedRemove);
+  console.log('ok print, native atomic setup, comments/unrelated settings, idempotence, removal, ownership refusal, malformed config, first-time install, env_vars objects kept, trusted project layer refused, print --remove');
 } finally { rmSync(dir, { recursive: true, force: true }); }

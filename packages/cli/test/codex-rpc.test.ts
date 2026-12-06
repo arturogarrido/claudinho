@@ -59,3 +59,39 @@ describe('bounded native Codex config transport', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+describe('the transport bounds, each with its own answer', () => {
+  it('answers the 2 MiB limit with its own message, before the timeout', async () => {
+    const child = processDouble(); launch.mockReturnValue(child);
+    const opened = openCodexRpc();
+    const rejected = expect(opened).rejects.toThrow(/exceeded the setup limit/);
+    child.stdout.write('x'.repeat(2 * 1024 * 1024 + 1));
+    await vi.advanceTimersByTimeAsync(10);
+    await rejected;
+  });
+  it('kills Codex once, however many chunks arrive past the limit', async () => {
+    const child = processDouble();
+    child.kill.mockImplementation(() => true); // a process that takes a moment to die
+    launch.mockReturnValue(child);
+    const opened = openCodexRpc();
+    const rejected = expect(opened).rejects.toThrow(/Codex/);
+    for (let i = 0; i < 4; i++) child.stdout.write(Buffer.alloc(1024 * 1024, 'x'));
+    await vi.advanceTimersByTimeAsync(10);
+    child.exitCode = 1; child.emit('close', 1);
+    await vi.advanceTimersByTimeAsync(600);
+    await rejected;
+    expect(child.kill).toHaveBeenCalledTimes(1);
+  });
+  it('returns the initialize result as info', async () => {
+    const child = processDouble(); launch.mockReturnValue(child);
+    const result = { userAgent: 'codex_cli_rs/0.174.0 (Mac OS 27.2.0; arm64)', codexHome: '/isolated/codex' };
+    child.stdin.on('data', (chunk) => {
+      const message = JSON.parse(chunk.toString());
+      if (message.method === 'initialize') child.stdout.write(`${JSON.stringify({ id: message.id, result })}\n`);
+    });
+    child.stdin.on('end', () => { child.exitCode = 0; child.emit('close', 0); });
+    const rpc = await openCodexRpc();
+    expect(rpc.info).toEqual(result);
+    const closing = rpc.close(); await vi.advanceTimersByTimeAsync(0); await closing;
+  });
+});
