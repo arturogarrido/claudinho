@@ -134,8 +134,8 @@ too.
 
 This is separate from the nine football MCP tools in `@claudinho/mcp`. Codex’s custom statusline API is
 experimental; setup needs Codex **0.171.0** or later and was verified on **0.174.0**. If Node or the CLI installation moves,
-check the `[mcp_servers.claudinho-footer]` table in `$CODEX_HOME/config.toml` (by default `~/.codex/config.toml`, the
-file `codex mcp remove` edits), remove the old registration if intended, and rerun setup.
+check the `[mcp_servers.claudinho-footer]` table in `$CODEX_HOME/config.toml` (by default `~/.codex/config.toml`); if
+you intend to replace that old registration, delete the table by hand, then rerun setup.
 [Repeatable offline demo and troubleshooting](https://github.com/arturogarrido/claudinho/tree/main/scripts/codex-footer)
 use a temporary cache and disposable Codex profile.
 
