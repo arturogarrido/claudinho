@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const rpc = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock('../src/codex/rpc', () => ({ openCodexRpc: rpc.open }));
 import { CODEX_ENV, planCodexSetup, configureCodex, codexSnippet, codexRegistration, initCodex } from '../src/codex/setup';
+import { createFooterRpc } from '../src/codex/server';
 
 const registration = { command: '/node', args: ['/installed/cli/dist/codex-footer.js'], env_vars: CODEX_ENV, enabled: true };
 const read = (config: Record<string, unknown> = {}, others: unknown[] = []) => ({ layers: [
@@ -116,6 +117,13 @@ describe("our entry's tool filters: the picker lists Claudinho only when its too
     ['enabled_tools naming football_footer', { enabled_tools: ['football_footer', 'other'] }],
   ])('install accepts %s and keeps it', (_label, extra) => {
     expect(planCodexSetup(withFilters(extra), registration).edits).toEqual([]);
+  });
+  it("refuses by the tool the footer's server lists (one name, spelled in two modules)", () => {
+    const rpc = createFooterRpc({ footer: { read: () => '', close: () => {} }, demo: false, version: '0' });
+    const tools = JSON.parse(rpc.handle(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })) ?? '{}').result.tools as { name: string }[];
+    expect(tools).toHaveLength(1);
+    expect(() => planCodexSetup(withFilters({ disabled_tools: [tools[0]?.name] }), registration)).toThrow(/disabled_tools/);
+    expect(planCodexSetup(withFilters({ enabled_tools: [tools[0]?.name] }), registration).edits).toEqual([]);
   });
   it('removal is not blocked by either filter', () => {
     const reply = withFilters({ disabled_tools: ['football_footer'], enabled_tools: [] });
