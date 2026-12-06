@@ -384,6 +384,8 @@ describe('initCodex: the Codex it talks to, and when it talks to none', () => {
     'codex_cli_rs/0.174.0 (Mac OS 27.2.0; arm64)',
     'codex_cli_rs/1.0.0',
     'codex_cli_rs/0.172.0-alpha.1 (Mac OS 27.2.0; arm64)',
+    // Codex 0.174.0's real reply when started from Codex Desktop (its originator override, a name with a space).
+    'Codex Desktop/0.174.0 (Mac OS 27.2.1; arm64) unknown (claudinho-setup; 0.0.0)',
   ])('installs with %j', async (userAgent) => {
     const s = session(userAgent); rpc.open.mockResolvedValue(s);
     expect(await initCodex({})).toMatchObject({ action: 'already' });
@@ -393,13 +395,16 @@ describe('initCodex: the Codex it talks to, and when it talks to none', () => {
     'codex_cli_rs/0.170.9 (Mac OS 27.2.0; arm64)',
     'codex_cli_rs/0.99.0',
     'codex_cli_rs/0.171.0-alpha.2 (Mac OS 27.2.0; arm64)',
+    'Codex Desktop/0.170.9 (Mac OS 27.2.1; arm64) unknown (claudinho-setup; 0.0.0)',
+    'Codex Desktop/0.171.0-alpha.2 (Mac OS 27.2.1; arm64)',
   ])('refuses an older Codex (%j), naming 0.171.0, and asks it nothing', async (userAgent) => {
     const s = session(userAgent); rpc.open.mockResolvedValue(s);
-    await expect(initCodex({})).rejects.toThrow(/0\.171\.0/);
+    // Read as older, never as unreadable (that message names 0.171.0 too).
+    await expect(initCodex({})).rejects.toThrow(/has no custom status line.*0\.171\.0/);
     expect(s.request).not.toHaveBeenCalled();
     expect(s.close).toHaveBeenCalledTimes(1);
   });
-  it.each([undefined, '', 'codex', 'codex_cli_rs/x.y.z', 5])('refuses a version it cannot read (%j)', async (userAgent) => {
+  it.each([undefined, '', 'codex', 'codex_cli_rs/x.y.z', 5, 'Codex Desktop', 'Codex Desktop/x.y.z', '/0.174.0', 'Codex\nDesktop/0.174.0'])('refuses a version it cannot read (%j)', async (userAgent) => {
     const s = session(userAgent); rpc.open.mockResolvedValue(s);
     await expect(initCodex({})).rejects.toThrow(/version/i);
     expect(s.request).not.toHaveBeenCalled();

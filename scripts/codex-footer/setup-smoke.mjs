@@ -26,6 +26,9 @@ try {
   const saved = readFileSync(path, 'utf8');
   for (const text of ['# keep this comment', 'model = "keep-this-model"', '[mcp_servers.other]', 'command = "keep-this-command"', 'tui_extensions_statusline = true', 'CLAUDINHO_COMPETITION', 'CLAUDINHO_LANG', 'XDG_CACHE_HOME']) assert.ok(saved.includes(text), text);
   assert.match(ok(), /already configured/); assert.equal(readFileSync(path, 'utf8'), saved);
+  // Started from Codex Desktop, Codex names itself with a space before its version (`Codex Desktop/0.174.0 …`).
+  const desktop = spawnSync(process.execPath, [cli, 'init', 'codex'], { cwd: dir, env: { ...env, CODEX_INTERNAL_ORIGINATOR_OVERRIDE: 'Codex Desktop' }, encoding: 'utf8', timeout: 20_000 });
+  assert.equal(desktop.status, 0, desktop.stderr); assert.match(desktop.stdout, /already configured/); assert.equal(readFileSync(path, 'utf8'), saved);
   assert.match(ok('--remove'), /registration removed/);
   const removed = readFileSync(path, 'utf8'); assert.ok(!removed.includes('[mcp_servers.claudinho-footer]')); assert.ok(removed.includes('tui_extensions_statusline = true')); assert.ok(removed.includes('[mcp_servers.other]'));
   ok('--remove'); assert.equal(readFileSync(path, 'utf8'), removed);
@@ -69,5 +72,5 @@ try {
   writeFileSync(join(probe, 'codex', 'config.toml'), `[mcp_servers.claudinho-footer]\n${lines.join('\n')}\n`);
   const got = JSON.parse(execFileSync('codex', ['mcp', 'get', 'claudinho-footer', '--json'], { cwd: probe, env: { ...env, CODEX_HOME: join(probe, 'codex') }, encoding: 'utf8' }));
   assert.equal(got.transport.command, process.execPath); assert.deepEqual(got.transport.args, [provider]);
-  console.log('ok print, native atomic setup, comments/unrelated settings, idempotence, removal, ownership refusal, malformed config, first-time install, env_vars objects kept, trusted project layer refused, print --remove (no Codex command, values read back by Codex)');
+  console.log('ok print, native atomic setup, Codex Desktop version, comments/unrelated settings, idempotence, removal, ownership refusal, malformed config, first-time install, env_vars objects kept, trusted project layer refused, print --remove (no Codex command, values read back by Codex)');
 } finally { rmSync(dir, { recursive: true, force: true }); }
