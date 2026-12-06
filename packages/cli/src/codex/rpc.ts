@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 
 export type CodexRequest = (method: string, params: Record<string, unknown>) => Promise<unknown>;
+/** The bytes of one reply line (its newline excluded): each reply is bounded, never the session. */
 const LIMIT = 2 * 1024 * 1024;
 const TIMEOUT = 15_000;
 
@@ -10,7 +11,7 @@ export async function openCodexRpc() {
   // Only constant command text enters the Windows shell (npm installs codex.cmd).
   const child = spawn('codex', ['app-server'], { env: process.env, shell: windows, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
   let buffer = '';
-  let bytes = 0;
+  let bytes = 0; // of the incomplete line in `buffer`
   let id = 0;
   let stopped = false;
   let writing = false;
@@ -36,24 +37,31 @@ export async function openCodexRpc() {
   child.stdin.on('error', () => fail('Codex closed the setup connection. Update Codex and retry; inspect its config if a write was in progress.'));
   child.on('close', () => { clearTimeout(timer); stopped = true; pending?.reject(new Error('Codex exited before confirming setup. Check Codex configuration and retry.')); pending = undefined; });
   child.stdout.setEncoding('utf8');
+  /** One complete line: the pending request's reply, or a notification ignored. False once it has failed the session. */
+  const receive = (line: string): boolean => {
+    if (!line.trim()) return true;
+    let msg: { id?: number; result?: unknown; error?: unknown };
+    try { msg = JSON.parse(line); }
+    catch { fail('Codex returned an unreadable setup response. Update Codex and retry.'); return false; }
+    if (pending && msg?.id === pending.id) {
+      const current = pending; pending = undefined;
+      if (msg.error || !Object.hasOwn(msg, 'result')) current.reject(new Error(`Codex rejected ${current.method}. Configuration may be invalid, managed, or changed since it was read. Inspect it in Codex and retry.`));
+      else current.resolve(msg.result);
+    }
+    return true;
+  };
   child.stdout.on('data', (chunk: string) => {
     if (stopped) return;
-    bytes += Buffer.byteLength(chunk);
-    if (bytes > LIMIT) { fail('Codex config response exceeded the setup limit. No further changes were requested.'); return; }
-    buffer += chunk;
-    for (;;) {
-      const end = buffer.indexOf('\n');
-      if (end < 0) break;
-      const line = buffer.slice(0, end); buffer = buffer.slice(end + 1);
-      if (!line.trim()) continue;
-      let msg: { id?: number; result?: unknown; error?: unknown };
-      try { msg = JSON.parse(line); }
-      catch { fail('Codex returned an unreadable setup response. Update Codex and retry.'); return; }
-      if (pending && msg?.id === pending.id) {
-        const current = pending; pending = undefined;
-        if (msg.error || !Object.hasOwn(msg, 'result')) current.reject(new Error(`Codex rejected ${current.method}. Configuration may be invalid, managed, or changed since it was read. Inspect it in Codex and retry.`));
-        else current.resolve(msg.result);
-      }
+    // Counted a piece at a time, so a line over the limit fails whether it ends in this chunk or not.
+    for (let start = 0; ;) {
+      const end = chunk.indexOf('\n', start);
+      const piece = end < 0 ? chunk.slice(start) : chunk.slice(start, end);
+      bytes += Buffer.byteLength(piece);
+      if (bytes > LIMIT) { fail('Codex config response exceeded the setup limit. No further changes were requested.'); return; }
+      if (end < 0) { buffer += piece; return; }
+      const line = buffer + piece;
+      buffer = ''; bytes = 0; start = end + 1;
+      if (!receive(line)) return;
     }
   });
   const request: CodexRequest = (method, params) => new Promise((resolve, reject) => {

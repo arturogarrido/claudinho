@@ -10,8 +10,9 @@ const MAX_LINE = 16 * 1024 - 32; // leaves room for the explicit demo label
 const MAX_AGE_MS = 2000;
 const DEADLINE_MS = 700;
 /**
- * The pace mirrors `delayAfter` in `packages/plugin/hooks/register.tsx`, with two deliberate differences: no 15 s or
- * 5 min tier (Codex polls about each second; that poll is the floor), and `next: null` waits a minute.
+ * The pace mirrors `delayAfter` in `packages/plugin/hooks/register.tsx` (a minute after a run that gave no answer
+ * included), with two deliberate differences: no 15 s or 5 min tier (Codex polls about each second; that poll is the
+ * floor), and `next: null` waits a minute.
  */
 const SOON_MS = 120_000;
 const MINUTE_MS = 60_000;
@@ -62,8 +63,9 @@ export interface FooterOptions {
 }
 
 /**
- * Reads never await a subprocess. One refresh is scheduled after the read returns, once the last good envelope's pace
- * allows it (`waitAfter`; the demo refreshes on every read); a line is shown until 2 s after that refresh was due.
+ * Reads never await a subprocess. One refresh is scheduled after the read returns, once the pace allows it: the last
+ * good envelope's (`waitAfter`), or a minute after a failed refresh ended (its child reaped, or the spawn's throw),
+ * whatever came before; the demo refreshes on every read. A line is shown until 2 s after that refresh was due.
  */
 export function createFooter({ command = 'claudinho', args = [], env = process.env, demo = false, spawn = spawnChild } : FooterOptions = {}) {
   // Node consumes NODE_OPTIONS before the wrapper can clear it: isolate at spawn, not just in the child.
@@ -78,7 +80,9 @@ export function createFooter({ command = 'claudinho', args = [], env = process.e
   let active: FooterChild | undefined;
   let deadline: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
-  const neutral = () => { line = NEUTRAL; validUntil = 0; dueAt = 0; };
+  // Expiry clears the line and never moves the pace; a failure clears it and waits (the demo has no pace).
+  const clear = () => { line = NEUTRAL; validUntil = 0; };
+  const afterFailure = () => { clear(); dueAt = performance.now() + (demo ? 0 : MINUTE_MS); };
   const refresh = () => {
     pending = undefined;
     if (closed || active) return;
@@ -88,18 +92,19 @@ export function createFooter({ command = 'claudinho', args = [], env = process.e
         env: childEnv, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true,
       });
     } catch {
-      neutral();
+      afterFailure();
       return;
     }
     active = child;
-    let failed = false;
+    let failing = false;
     let bytes = 0;
     const chunks: Buffer[] = [];
-    const fail = () => { failed = true; neutral(); };
+    // The line clears at once; the wait starts when the child is reaped.
+    const fail = () => { failing = true; clear(); };
     const kill = () => { fail(); child.kill('SIGKILL'); };
     deadline = setTimeout(kill, DEADLINE_MS);
     child.stdout.on('data', (chunk: Buffer) => {
-      if (failed) return;
+      if (failing) return;
       bytes += chunk.length;
       if (bytes > MAX_OUTPUT) { kill(); return; }
       chunks.push(chunk);
@@ -110,20 +115,20 @@ export function createFooter({ command = 'claudinho', args = [], env = process.e
       deadline = undefined;
       active = undefined; // only after reaping; a timeout alone never admits another child
       if (closed) return;
-      if (failed || code !== 0) { neutral(); return; }
+      if (failing || code !== 0) { afterFailure(); return; }
       try {
         // Bytes that are not UTF-8 fail the refresh, never decode to a replacement character.
         const envelope = readEnvelope(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
         line = envelope.line;
         dueAt = performance.now() + (demo ? 0 : waitAfter(envelope.value, Date.now()));
         validUntil = dueAt + MAX_AGE_MS;
-      } catch { neutral(); }
+      } catch { afterFailure(); }
     });
   };
   return {
     read() {
       const now = performance.now();
-      if (closed || now >= validUntil) neutral();
+      if (closed || now >= validUntil) clear();
       const result = demo ? `[DEMO] ${line}` : line;
       if (!closed && !active && pending === undefined && now >= dueAt) pending = setTimeout(refresh, 0);
       return result;
@@ -133,7 +138,7 @@ export function createFooter({ command = 'claudinho', args = [], env = process.e
       clearTimeout(pending);
       clearTimeout(deadline);
       active?.kill('SIGKILL');
-      neutral();
+      clear();
     },
   };
 }

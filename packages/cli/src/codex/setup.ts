@@ -19,6 +19,8 @@ const isTable = (x: unknown): x is Obj => x !== null && typeof x === 'object' &&
 const obj = (x: unknown): Obj => isTable(x) ? x : {};
 const PROVIDER_KEY = 'mcp_servers.claudinho-footer';
 const FEATURE_KEY = 'features.tui_extensions_statusline';
+/** The provider's one tool (`TOOL_NAME` in `./server.ts`): the picker lists Claudinho only while Codex exposes it. */
+const TOOL_NAME = 'football_footer';
 const steps = 'Restart Codex, then /statusline → Choose a status line provider → Claudinho. To switch back, choose Default status line.';
 /** The first Codex release with the custom statusline provider (`codex-rs/tui/src/statusline_provider.rs`, tag `rust-v0.171.0`). */
 const MIN_CODEX: readonly [number, number, number] = [0, 171, 0];
@@ -36,10 +38,11 @@ export function codexSnippet(registration: Registration): string {
     `env_vars = ${JSON.stringify(registration.env_vars)}`, 'enabled = true'].join('\n');
 }
 
-/** Printed removal: the registration this installation owns, the check, then the removal. */
+/** Printed removal: the ownership-checked command first; then, by hand, the registration it owns, the check, the removal. */
 function codexRemovalSteps(registration: Registration): string {
-  return ['# This installation registers claudinho-footer as:', `#   command: ${registration.command}`,
-    `#   args: ${registration.args.join(' ')}`, '# 1) Check that Codex shows that command and args:',
+  return ['# To remove it with the ownership check, run: claudinho init codex --remove',
+    '# Or by hand: this installation registers claudinho-footer as:', `#   command: ${registration.command}`,
+    `#   args: ${JSON.stringify(registration.args)}`, '# 1) Check that Codex shows that command and args:',
     'codex mcp get claudinho-footer', '# 2) Only if it does, remove the registration:',
     'codex mcp remove claudinho-footer'].join('\n');
 }
@@ -76,6 +79,18 @@ function mergedEnvVars(value: unknown, wanted: readonly string[]): unknown[] {
   return [...value, ...wanted.filter((name) => !names.has(name))];
 }
 
+const isNames = (x: unknown): x is string[] => Array.isArray(x) && x.every((name) => typeof name === 'string');
+
+/** Our entry's tool filters must let Codex expose the footer's tool; setup never rewrites them. */
+function requireToolAllowed(entry: Obj): void {
+  const hidden = (key: string, what: string) => new Error(`Codex config key ${key} of claudinho-footer ${what}, so the Codex status line picker cannot list Claudinho while that setting holds. Setup leaves ${key} as you wrote it: change it in Codex, then retry.`);
+  const { disabled_tools: disabled, enabled_tools: enabled } = entry;
+  if (disabled !== undefined && !isNames(disabled)) throw hidden('disabled_tools', 'is not a list of tool names');
+  if (disabled?.includes(TOOL_NAME)) throw hidden('disabled_tools', `lists ${TOOL_NAME}`);
+  if (enabled !== undefined && !isNames(enabled)) throw hidden('enabled_tools', 'is not a list of tool names');
+  if (enabled !== undefined && !enabled.includes(TOOL_NAME)) throw hidden('enabled_tools', `does not list ${TOOL_NAME}`);
+}
+
 /** Only the versioned base-user layer is edited. Never take ownership by name alone. */
 export function planCodexSetup(reply: unknown, registration: Registration, remove = false): SetupPlan {
   const layers = obj(reply).layers;
@@ -107,6 +122,7 @@ export function planCodexSetup(reply: unknown, registration: Registration, remov
   if (remove) {
     if (raw !== undefined) edits.push({ keyPath: PROVIDER_KEY, value: null, mergeStrategy: 'replace' });
   } else {
+    if (raw !== undefined) requireToolAllowed(existing);
     const next = { ...existing, ...registration, env_vars: mergedEnvVars(existing.env_vars, registration.env_vars) };
     if (!isDeepStrictEqual(existing, next)) edits.push({ keyPath: PROVIDER_KEY, value: next, mergeStrategy: 'replace' });
     if (obj(config.features).tui_extensions_statusline !== true) edits.push({ keyPath: FEATURE_KEY, value: true, mergeStrategy: 'replace' });
@@ -114,17 +130,21 @@ export function planCodexSetup(reply: unknown, registration: Registration, remov
   return { filePath, expectedVersion: user.version, edits };
 }
 
-/** Whether a read-back shows the write in effect: ours and the feature on (install), or ours gone (removal). */
-function readBackShows(reply: unknown, registration: Registration, remove: boolean): boolean {
+/** Whether a removal's read-back shows ours gone (no entry, or one that is not ours). */
+function removalShown(reply: unknown, registration: Registration): boolean {
   const layers = obj(reply).layers;
   if (!Array.isArray(layers)) return false;
   const user = userLayer(layers);
   if (!user || !isTable(user.config)) return false;
-  const { mcp_servers: servers, features } = user.config;
+  const servers = user.config.mcp_servers;
   if (servers !== undefined && !isTable(servers)) return false;
   const entry = obj(servers)['claudinho-footer'];
-  if (remove) return entry === undefined || !isOurs(entry, registration);
-  return isOurs(entry, registration) && isTable(features) && features.tui_extensions_statusline === true;
+  return entry === undefined || !isOurs(entry, registration);
+}
+
+/** Whether an install's read-back is one the next run would leave as it is: the planner changes and refuses nothing. */
+function installShown(reply: unknown, registration: Registration): boolean {
+  try { return planCodexSetup(reply, registration, false).edits.length === 0; } catch { return false; }
 }
 
 export async function configureCodex(opts: CodexSetupOptions, registration: Registration, request: CodexRequest): Promise<InitResult> {
@@ -140,11 +160,11 @@ export async function configureCodex(opts: CodexSetupOptions, registration: Regi
     }
     let back: unknown;
     try { back = await request('config/read', params); } catch { throw new Error(UNCERTAIN); }
-    if (!readBackShows(back, registration, remove)) throw new Error(UNCERTAIN);
+    if (!(remove ? removalShown(back, registration) : installShown(back, registration))) throw new Error(UNCERTAIN);
   }
   return { action: plan.edits.length ? 'written' : 'already', path: plan.filePath,
     message: remove
-      ? 'Claudinho footer registration removed (or already absent). Choose Default status line in Codex and restart. The shared custom-statusline feature remains enabled.'
+      ? 'Claudinho footer registration removed (or already absent). Choose Default status line in Codex and restart. The shared custom-statusline feature setting is left as it was.'
       : `Claudinho footer ${plan.edits.length ? 'configured' : 'already configured'}. ${steps}` };
 }
 
