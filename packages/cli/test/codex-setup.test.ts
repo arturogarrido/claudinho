@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const rpc = vi.hoisted(() => ({ open: vi.fn() }));
-vi.mock('../src/codex/rpc', () => ({ openCodexRpc: rpc.open }));
-import { CODEX_ENV, planCodexSetup, configureCodex, codexSnippet, codexRegistration, initCodex } from '../src/codex/setup';
+vi.mock('../src/codex/rpc', async (original) => ({ ...(await original<typeof import('../src/codex/rpc')>()), openCodexRpc: rpc.open }));
+import { CODEX_ENV, planCodexSetup, configureCodex, codexSnippet, codexRegistration, initCodex, WRITE_HEADROOM } from '../src/codex/setup';
+import { REPLY_LIMIT } from '../src/codex/rpc';
 import { createFooterRpc } from '../src/codex/server';
 
 const registration = { command: '/node', args: ['/installed/cli/dist/codex-footer.js'], env_vars: CODEX_ENV, enabled: true };
@@ -224,7 +225,7 @@ describe('what setup asks Codex, and what it checks after writing', () => {
     expect(request).not.toHaveBeenCalled();
     expect(result.message).toContain(registration.command);
     expect(result.message).toContain(registration.args[0]);
-    const check = result.message.indexOf('codex mcp get claudinho-footer');
+    const check = result.message.indexOf('codex mcp get claudinho-footer --json');
     expect(check).toBeGreaterThanOrEqual(0);
     expect(result.message.indexOf('codex mcp remove claudinho-footer')).toBeGreaterThan(check);
   });
@@ -236,12 +237,72 @@ describe('what setup asks Codex, and what it checks after writing', () => {
     expect(checked).toBeGreaterThanOrEqual(0);
     expect(checked).toBeLessThan(result.message.indexOf('codex mcp remove claudinho-footer'));
   });
+  it('print --remove compares args as JSON on both sides: Codex\'s --json output, never its plain display', async () => {
+    const spaced = { ...registration, args: ['/opt/My Tools/codex-footer.js'] };
+    const result = await configureCodex({ print: true, remove: true }, spaced, vi.fn());
+    // The plain `codex mcp get` joins args with spaces: ["/opt/My Tools/x"] and ["/opt/My","Tools/x"] look alike there.
+    expect(result.message).not.toMatch(/^codex mcp get claudinho-footer$/m);
+    expect(result.message).toMatch(/^codex mcp get claudinho-footer --json$/m);
+    expect(result.message).toMatch(/"args"/);
+  });
   it('removal never says the feature remains enabled: it leaves the setting as it was', async () => {
     const off = read({ mcp_servers: { 'claudinho-footer': registration }, features: { tui_extensions_statusline: false } });
     const request = vi.fn().mockResolvedValueOnce(off).mockResolvedValueOnce(ok).mockResolvedValueOnce(read({ features: { tui_extensions_statusline: false } }));
     const result = await configureCodex({ remove: true }, registration, request);
     expect(result.message).not.toMatch(/remains enabled/);
     expect(result.message).toMatch(/feature setting/);
+  });
+});
+
+describe('the reply bound holds after a write: install writes only with headroom under it', () => {
+  const ok = { status: 'ok', overriddenMetadata: null };
+  /** A read whose JSON text (UTF-8 bytes) is exactly `bytes`, padded with `unit` in an unrelated user key. */
+  const sized = (bytes: number, unit = 'x', config: Record<string, unknown> = {}) => {
+    const empty = Buffer.byteLength(JSON.stringify(read({ ...config, pad: '' })));
+    const room = bytes - empty;
+    const width = Buffer.byteLength(unit);
+    const reply = read({ ...config, pad: 'x'.repeat(room % width) + unit.repeat(Math.floor(room / width)) });
+    expect(Buffer.byteLength(JSON.stringify(reply))).toBe(bytes);
+    return reply;
+  };
+  const threshold = () => REPLY_LIMIT - WRITE_HEADROOM;
+  it('the bound it keeps is the transport\'s, and the headroom covers a long path (measured: an install grew a 0.174.0 read by 7,339 bytes with a 90-byte config path)', () => {
+    expect(REPLY_LIMIT).toBe(2 * 1024 * 1024);
+    expect(WRITE_HEADROOM).toBeGreaterThanOrEqual(128 * 1024);
+    expect(WRITE_HEADROOM).toBeLessThan(REPLY_LIMIT / 4);
+  });
+  it('writes when the reply it planned from is exactly at the threshold', async () => {
+    const request = vi.fn().mockResolvedValueOnce(sized(threshold())).mockResolvedValueOnce(ok).mockResolvedValueOnce(installed);
+    expect(await configureCodex({}, registration, request)).toMatchObject({ action: 'written' });
+    expect(request.mock.calls[1]?.[0]).toBe('config/batchWrite');
+  });
+  it.each([
+    ['one byte over', 'x', 1],
+    ['over in bytes though not in characters', '\u00e9', 2],
+  ])('refuses before writing, naming the manual steps, when the reply is %s', async (_label, unit, step) => {
+    const reply = sized(threshold() + step, unit);
+    expect(JSON.stringify(reply).length).toBeLessThan(unit === 'x' ? Infinity : threshold());
+    const request = vi.fn().mockResolvedValueOnce(reply);
+    await expect(configureCodex({}, registration, request)).rejects.toThrow(/claudinho init codex --print/);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+  it('refuses with its own message: nothing was changed, never the uncertain or the transport error', async () => {
+    const request = vi.fn().mockResolvedValueOnce(sized(threshold() + 1));
+    const error = await configureCodex({}, registration, request).catch((e: Error) => e);
+    expect(String(error)).toMatch(/[Nn]othing was changed|[Nn]o changes were (made|requested)/);
+    expect(String(error)).not.toMatch(/another setup may have run|exceeded the setup limit/);
+  });
+  it('asks nothing of a large config already installed: there is nothing to write', async () => {
+    const big = sized(threshold() + 1, 'x', { mcp_servers: { 'claudinho-footer': registration }, features: { tui_extensions_statusline: true } });
+    const request = vi.fn().mockResolvedValueOnce(big);
+    expect(await configureCodex({}, registration, request)).toMatchObject({ action: 'already' });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+  it('removal is not held to the headroom: it only shrinks the config', async () => {
+    const big = sized(threshold() + 1, 'x', { mcp_servers: { 'claudinho-footer': registration }, features: { tui_extensions_statusline: true } });
+    const request = vi.fn().mockResolvedValueOnce(big).mockResolvedValueOnce(ok).mockResolvedValueOnce(read());
+    expect(await configureCodex({ remove: true }, registration, request)).toMatchObject({ action: 'written' });
+    expect(request.mock.calls[1]?.[0]).toBe('config/batchWrite');
   });
 });
 

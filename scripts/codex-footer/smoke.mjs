@@ -71,9 +71,16 @@ try {
       const provider = spawn(process.execPath, [PROVIDER, '--demo', '--', process.execPath, fileURLToPath(new URL('demo-cli.mjs', import.meta.url)), dir], { stdio: ['pipe', 'pipe', 'pipe'] });
       let stderr = '';
       provider.stderr.on('data', (chunk) => { stderr += chunk; });
-      const replied = new Promise((resolve) => provider.stdout.once('data', resolve));
+      // The initialize reply, bounded: a provider that exits, fails to start or stays silent fails the smoke, never hangs it.
+      const replied = new Promise((resolve) => {
+        provider.stdout.once('data', () => resolve('replied'));
+        provider.once('exit', (code, sig) => resolve(`the provider exited (${code ?? sig}) before answering initialize`));
+        provider.once('error', (error) => resolve(`the provider did not start: ${error.message}`));
+      });
       provider.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'signal', version: '1' } } })}\n`);
-      await replied;
+      const answer = await Promise.race([replied, delay(5000, 'no initialize reply within 5 s', { ref: false })]);
+      if (answer !== 'replied') provider.kill('SIGKILL');
+      assert.equal(answer, 'replied', `${signal}: ${answer}`);
       const exited = new Promise((resolve) => provider.once('exit', (code, sig) => resolve({ code, sig })));
       const start = performance.now();
       provider.kill(signal);

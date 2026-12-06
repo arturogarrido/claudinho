@@ -7,6 +7,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const cli = process.argv[2] ? resolve(process.argv[2]) : fileURLToPath(new URL('../../packages/cli/dist/index.js', import.meta.url));
+// The real path, as setup registers it (Node resolves the entry's links; /var is /private/var on macOS). Resolved
+// before the profile exists, so a missing build leaves nothing behind.
+const provider = realpathSync(join(dirname(cli), 'codex-footer.js'));
 const dir = mkdtempSync(join(tmpdir(), 'claudinho-codex-setup-'));
 for (const name of ['codex', 'config', 'cache']) mkdirSync(join(dir, name));
 const env = { ...process.env, CODEX_HOME: join(dir, 'codex'), XDG_CONFIG_HOME: join(dir, 'config'), XDG_CACHE_HOME: join(dir, 'cache'), CLAUDINHO_NO_STAR: '1', NO_COLOR: '1' };
@@ -14,8 +17,6 @@ const path = join(dir, 'codex', 'config.toml');
 const initial = '# keep this comment\nmodel = "keep-this-model"\n\n[mcp_servers.other]\ncommand = "keep-this-command"\nenabled = false\n';
 const run = (...args) => spawnSync(process.execPath, [cli, 'init', 'codex', ...args], { cwd: dir, env, encoding: 'utf8', timeout: 20_000 });
 const runIn = (cwd, ...args) => spawnSync(process.execPath, [cli, 'init', 'codex', ...args], { cwd, env, encoding: 'utf8', timeout: 20_000 });
-// The real path, as setup registers it (Node resolves the entry's links; /var is /private/var on macOS).
-const provider = realpathSync(join(dirname(cli), 'codex-footer.js'));
 const ok = (...args) => { const res = run(...args); assert.equal(res.status, 0, res.stderr); return res.stdout; };
 try {
   console.log(execFileSync('codex', ['--version'], { env, encoding: 'utf8' }).trim());
