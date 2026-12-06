@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import type { InitResult } from '../install';
-import { openCodexRpc, type CodexRequest } from './rpc';
+import { openCodexRpc, REPLY_LIMIT, type CodexRequest } from './rpc';
 
 export const CODEX_ENV = [
   'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'APPDATA', 'LOCALAPPDATA', 'USERPROFILE',
@@ -24,6 +24,14 @@ const TOOL_NAME = 'football_footer';
 const steps = 'Restart Codex, then /statusline → Choose a status line provider → Claudinho. To switch back, choose Default status line.';
 /** The first Codex release with the custom statusline provider (`codex-rs/tui/src/statusline_provider.rs`, tag `rust-v0.171.0`). */
 const MIN_CODEX: readonly [number, number, number] = [0, 171, 0];
+/**
+ * What an install keeps free under the transport's per-reply bound (`REPLY_LIMIT`), so its own read-back and every
+ * later run can still read the config. Measured: an install grew Codex 0.174.0's `config/read` reply by 7,339 bytes
+ * with a 90-byte config path, because the reply's `origins` repeat the file path for each key and list element of the
+ * entry; the headroom covers paths up to Linux's PATH_MAX.
+ */
+export const WRITE_HEADROOM = 256 * 1024;
+const TOO_LARGE = 'Nothing was changed: the Codex config is too large for setup to read back a write within its limit. claudinho init codex --print prints the entry to add by hand.';
 const UNCERTAIN = 'Codex accepted the change, but the configuration read back does not confirm it: another setup may have run at the same time. Inspect it with codex mcp get claudinho-footer, then rerun the same claudinho init codex command.';
 
 export function codexRegistration(): Registration {
@@ -38,12 +46,16 @@ export function codexSnippet(registration: Registration): string {
     `env_vars = ${JSON.stringify(registration.env_vars)}`, 'enabled = true'].join('\n');
 }
 
-/** Printed removal: the ownership-checked command first; then, by hand, the registration it owns, the check, the removal. */
+/**
+ * Printed removal: the ownership-checked command first; then, by hand, the registration it owns, the check, the removal.
+ * The check is `--json` (Codex has it since 0.171.0): its plain display joins args with spaces, so two lists look alike.
+ */
 function codexRemovalSteps(registration: Registration): string {
   return ['# To remove it with the ownership check, run: claudinho init codex --remove',
     '# Or by hand: this installation registers claudinho-footer as:', `#   command: ${registration.command}`,
-    `#   args: ${JSON.stringify(registration.args)}`, '# 1) Check that Codex shows that command and args:',
-    'codex mcp get claudinho-footer', '# 2) Only if it does, remove the registration:',
+    `#   args: ${JSON.stringify(registration.args)}`,
+    '# 1) Check that Codex shows that "command", and "args" equal to the JSON list above:',
+    'codex mcp get claudinho-footer --json', '# 2) Only if it does, remove the registration:',
     'codex mcp remove claudinho-footer'].join('\n');
 }
 
@@ -152,8 +164,11 @@ export async function configureCodex(opts: CodexSetupOptions, registration: Regi
   const remove = opts.remove === true;
   // The layers Codex applies in this directory (a trusted project's among them).
   const params = { includeLayers: true, cwd: process.cwd() };
-  const plan = planCodexSetup(await request('config/read', params), registration, remove);
+  const read = await request('config/read', params);
+  const plan = planCodexSetup(read, registration, remove);
   if (plan.edits.length) {
+    // An install grows the reply; one planned from a reply without the headroom could not read its own write back.
+    if (!remove && Buffer.byteLength(JSON.stringify(read)) > REPLY_LIMIT - WRITE_HEADROOM) throw new Error(TOO_LARGE);
     const result = obj(await request('config/batchWrite', { ...plan, reloadUserConfig: false }));
     if (result.status !== 'ok' || result.overriddenMetadata != null) {
       throw new Error('Codex did not confirm an effective config update. Settings may have been saved but overridden; inspect Codex configuration before retrying.');

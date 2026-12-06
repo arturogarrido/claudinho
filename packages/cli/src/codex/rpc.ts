@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 
 export type CodexRequest = (method: string, params: Record<string, unknown>) => Promise<unknown>;
 /** The bytes of one reply line (its newline excluded): each reply is bounded, never the session. */
-const LIMIT = 2 * 1024 * 1024;
+export const REPLY_LIMIT = 2 * 1024 * 1024;
 const TIMEOUT = 15_000;
 
 /** Bounded local config session. No thread is started and no model is called. */
@@ -57,7 +57,7 @@ export async function openCodexRpc() {
       const end = chunk.indexOf('\n', start);
       const piece = end < 0 ? chunk.slice(start) : chunk.slice(start, end);
       bytes += Buffer.byteLength(piece);
-      if (bytes > LIMIT) { fail('Codex config response exceeded the setup limit. No further changes were requested.'); return; }
+      if (bytes > REPLY_LIMIT) { fail('Codex config response exceeded the setup limit. No further changes were requested. To set up or remove the footer by hand, claudinho init codex --print (or --print --remove) prints the steps without starting Codex.'); return; }
       if (end < 0) { buffer += piece; return; }
       const line = buffer + piece;
       buffer = ''; bytes = 0; start = end + 1;
