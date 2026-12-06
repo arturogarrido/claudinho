@@ -14,7 +14,8 @@ const path = join(dir, 'codex', 'config.toml');
 const initial = '# keep this comment\nmodel = "keep-this-model"\n\n[mcp_servers.other]\ncommand = "keep-this-command"\nenabled = false\n';
 const run = (...args) => spawnSync(process.execPath, [cli, 'init', 'codex', ...args], { cwd: dir, env, encoding: 'utf8', timeout: 20_000 });
 const runIn = (cwd, ...args) => spawnSync(process.execPath, [cli, 'init', 'codex', ...args], { cwd, env, encoding: 'utf8', timeout: 20_000 });
-const provider = join(dirname(cli), 'codex-footer.js');
+// The real path, as setup registers it (Node resolves the entry's links; /var is /private/var on macOS).
+const provider = realpathSync(join(dirname(cli), 'codex-footer.js'));
 const ok = (...args) => { const res = run(...args); assert.equal(res.status, 0, res.stderr); return res.stdout; };
 try {
   console.log(execFileSync('codex', ['--version'], { env, encoding: 'utf8' }).trim());

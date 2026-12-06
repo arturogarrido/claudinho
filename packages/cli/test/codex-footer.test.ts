@@ -56,6 +56,11 @@ describe('Codex footer refresh boundary', () => {
     first.emit('close', 0);
     expect(footer.read()).toBe(NEUTRAL);
     vi.advanceTimersByTime(0);
+    expect(spawn).toHaveBeenCalledTimes(1); // a failure waits a minute
+    vi.advanceTimersByTime(60_000);
+    expect(footer.read()).toBe(NEUTRAL);
+    vi.advanceTimersByTime(0);
+    expect(spawn).toHaveBeenCalledTimes(2);
     second.stdout.write(JSON.stringify({ api: 1, line: "⚽ ARS 3–1 CHE 51'" }));
     second.emit('close', 0);
     expect(footer.read()).toBe("⚽ ARS 3–1 CHE 51'");
@@ -79,6 +84,9 @@ describe('Codex footer refresh boundary', () => {
     if (failure === 'error') bad?.emit('error', new Error('ENOENT'));
     bad?.emit('close', failure === 'nonzero' ? 1 : 0);
     expect(footer.read()).toBe(NEUTRAL); vi.advanceTimersByTime(0);
+    expect(i).toBe(2); // a failure waits a minute
+    vi.advanceTimersByTime(60_000);
+    expect(footer.read()).toBe(NEUTRAL); vi.advanceTimersByTime(0);
     procs[2]?.stdout.write(JSON.stringify({ line: 'recovered' })); procs[2]?.emit('close', 0);
     expect(footer.read()).toBe('recovered'); footer.close();
   });
@@ -93,7 +101,12 @@ describe('Codex footer refresh boundary', () => {
     vi.advanceTimersByTime(2001);
     expect(footer.read()).toBe(NEUTRAL);
     expect(() => vi.advanceTimersByTime(0)).not.toThrow();
-    expect(footer.read()).toBe(NEUTRAL); footer.close();
+    expect(footer.read()).toBe(NEUTRAL);
+    vi.advanceTimersByTime(59_000); footer.read(); vi.advanceTimersByTime(0);
+    expect(spawn).toHaveBeenCalledTimes(2); // the throw waits a minute like any failure
+    vi.advanceTimersByTime(1000); footer.read(); vi.advanceTimersByTime(0);
+    expect(spawn).toHaveBeenCalledTimes(3);
+    footer.close();
   });
 
   it('isolates demo Node startup before spawn while live mode inherits the original environment', () => {
@@ -232,19 +245,68 @@ describe("the footer's pace: the next refresh follows the ambient object's own f
     footer.close();
   });
 
-  it('a failed refresh is retried on the next read, whatever the last good envelope said', () => {
+  /**
+   * A failed refresh waits a minute, whatever came before (the plugin's `delayAfter`: a minute after a run that gave
+   * no answer); a good envelope resumes its own pace.
+   */
+  function failing(first: 'live' | 'minute' | 'none', how: 'exit' | 'hang' = 'exit') {
     vi.useFakeTimers();
     vi.setSystemTime(T);
     const procs: ReturnType<typeof child>[] = [];
     const spawn = vi.fn(() => { const p = child(); procs.push(p); return p; });
     const footer = createFooter({ spawn });
+    const fail = (p: ReturnType<typeof child> | undefined) => {
+      if (how === 'hang') { vi.advanceTimersByTime(700); expect(p?.kill).toHaveBeenCalledWith('SIGKILL'); }
+      p?.emit('close', how === 'hang' ? null : 3);
+    };
     footer.read(); vi.advanceTimersByTime(0);
-    procs[0]?.stdout.write(live('⚽ live')); procs[0]?.emit('close', 0);
-    footer.read(); vi.advanceTimersByTime(0);
-    procs[1]?.emit('close', 1);
-    expect(footer.read()).toBe(NEUTRAL);
+    if (first === 'none') fail(procs[0]);
+    else {
+      const envelope = first === 'live'
+        ? { api: 1, line: "⚽ ARS 2–1 CHE 50'", live: { items: [{ id: 'm1' }] } }
+        : { api: 1, line: '⚽ ARS vs CHE in 3h', live: { items: [] }, next: { kickoff: new Date(T.getTime() + 3 * 3_600_000).toISOString() } };
+      procs[0]?.stdout.write(JSON.stringify(envelope)); procs[0]?.emit('close', 0);
+      if (first === 'minute') { vi.advanceTimersByTime(60_000); }
+      footer.read(); vi.advanceTimersByTime(0);
+      fail(procs[1]);
+    }
+    const before = spawn.mock.calls.length;
+    const reads: string[] = [];
+    for (let s = 1; s <= 59; s++) { vi.advanceTimersByTime(1000); reads.push(footer.read()); vi.advanceTimersByTime(0); }
+    const within = spawn.mock.calls.length - before;
+    vi.advanceTimersByTime(1000); footer.read(); vi.advanceTimersByTime(0);
+    const after = spawn.mock.calls.length - before;
+    return { footer, procs, spawn, reads, within, after };
+  }
+  it.each([['live', 'exit'], ['minute', 'exit'], ['none', 'exit'], ['live', 'hang'], ['none', 'hang']] as const)(
+    'a failed refresh (after a %s envelope, the child failing by %s) waits a minute: no child in 59 reads, one at 60 s', (first, how) => {
+      const { footer, reads, within, after } = failing(first, how);
+      expect(within).toBe(0);
+      expect(after).toBe(1);
+      expect(new Set(reads)).toEqual(new Set([NEUTRAL]));
+      footer.close();
+    });
+  it('a good refresh after a failure resumes its own pace (live: the next read)', () => {
+    const { footer, procs, spawn } = failing('live');
+    const n = spawn.mock.calls.length;
+    procs[n - 1]?.stdout.write(live('⚽ back')); procs[n - 1]?.emit('close', 0);
+    vi.advanceTimersByTime(500);
+    expect(footer.read()).toBe('⚽ back');
     vi.advanceTimersByTime(0);
-    expect(spawn).toHaveBeenCalledTimes(3);
+    expect(spawn).toHaveBeenCalledTimes(n + 1);
+    footer.close();
+  });
+  it('the demo retries a failed refresh on the next read (no pace)', () => {
+    vi.useFakeTimers();
+    const procs: ReturnType<typeof child>[] = [];
+    const spawn = vi.fn(() => { const p = child(); procs.push(p); return p; });
+    const footer = createFooter({ spawn, demo: true });
+    footer.read(); vi.advanceTimersByTime(0);
+    procs[0]?.emit('close', 3);
+    vi.advanceTimersByTime(1000);
+    expect(footer.read()).toBe(`[DEMO] ${NEUTRAL}`);
+    vi.advanceTimersByTime(0);
+    expect(spawn).toHaveBeenCalledTimes(2);
     footer.close();
   });
 

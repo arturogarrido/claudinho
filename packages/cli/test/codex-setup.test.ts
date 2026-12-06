@@ -100,6 +100,29 @@ describe('env_vars: every entry the user wrote is kept', () => {
   });
 });
 
+describe("our entry's tool filters: the picker lists Claudinho only when its tool is allowed", () => {
+  const withFilters = (extra: Record<string, unknown>) => read({ mcp_servers: { 'claudinho-footer': { ...registration, ...extra } }, features: { tui_extensions_statusline: true } });
+  it.each([
+    ['disabled_tools naming football_footer', { disabled_tools: ['football_footer'] }, /disabled_tools/],
+    ['enabled_tools without football_footer', { enabled_tools: ['other'] }, /enabled_tools/],
+    ['an empty enabled_tools', { enabled_tools: [] }, /enabled_tools/],
+    ['disabled_tools not a list', { disabled_tools: 'football_footer' }, /disabled_tools/],
+    ['enabled_tools not a list', { enabled_tools: 'football_footer' }, /enabled_tools/],
+  ])('install refuses %s, naming the key and writing nothing', (_label, extra, key) => {
+    expect(() => planCodexSetup(withFilters(extra), registration)).toThrow(key);
+  });
+  it.each([
+    ['disabled_tools naming another tool', { disabled_tools: ['other'] }],
+    ['enabled_tools naming football_footer', { enabled_tools: ['football_footer', 'other'] }],
+  ])('install accepts %s and keeps it', (_label, extra) => {
+    expect(planCodexSetup(withFilters(extra), registration).edits).toEqual([]);
+  });
+  it('removal is not blocked by either filter', () => {
+    const reply = withFilters({ disabled_tools: ['football_footer'], enabled_tools: [] });
+    expect(planCodexSetup(reply, registration, true).edits).toEqual([{ keyPath: 'mcp_servers.claudinho-footer', value: null, mergeStrategy: 'replace' }]);
+  });
+});
+
 describe('other layers and the tables setup reads', () => {
   const layer = (config: unknown, extra: Record<string, unknown> = {}) => ({ name: { type: 'project', dotCodexFolder: '/p/.codex' }, version: 'v', config, ...extra });
   it('a layer that turns the statusline feature off refuses install, never removal', () => {
@@ -163,6 +186,16 @@ describe('what setup asks Codex, and what it checks after writing', () => {
     const request = vi.fn().mockResolvedValueOnce(read()).mockResolvedValueOnce(ok).mockResolvedValueOnce(back);
     await expect(configureCodex({}, registration, request)).rejects.toThrow(/another setup may have run at the same time/);
   });
+  it.each([
+    ['our entry disabled', read({ mcp_servers: { 'claudinho-footer': { ...registration, enabled: false } }, features: { tui_extensions_statusline: true } })],
+    ['env_vars missing a name', read({ mcp_servers: { 'claudinho-footer': { ...registration, env_vars: CODEX_ENV.slice(1) } }, features: { tui_extensions_statusline: true } })],
+    ['a new layer that defines the provider', { layers: [...installed.layers, { name: { type: 'project', dotCodexFolder: '/p/.codex' }, version: 'v', config: { mcp_servers: { 'claudinho-footer': { command: 'x' } } } }] }],
+    ['a new layer that turns the feature off', { layers: [...installed.layers, { name: { type: 'project', dotCodexFolder: '/p/.codex' }, version: 'v', config: { features: { tui_extensions_statusline: false } } }] }],
+    ['our entry hiding its tool', read({ mcp_servers: { 'claudinho-footer': { ...registration, disabled_tools: ['football_footer'] } }, features: { tui_extensions_statusline: true } })],
+  ])('install: a read-back the next run would repair or refuse (%s) is the uncertain error', async (_label, back) => {
+    const request = vi.fn().mockResolvedValueOnce(read()).mockResolvedValueOnce(ok).mockResolvedValueOnce(back);
+    await expect(configureCodex({}, registration, request)).rejects.toThrow(/another setup may have run at the same time/);
+  });
   it('install: a read-back that fails is the uncertain error', async () => {
     const request = vi.fn().mockResolvedValueOnce(read()).mockResolvedValueOnce(ok).mockRejectedValueOnce(new Error('Codex exited'));
     await expect(configureCodex({}, registration, request)).rejects.toThrow(/another setup may have run at the same time/);
@@ -187,6 +220,21 @@ describe('what setup asks Codex, and what it checks after writing', () => {
     expect(check).toBeGreaterThanOrEqual(0);
     expect(result.message.indexOf('codex mcp remove claudinho-footer')).toBeGreaterThan(check);
   });
+  it('print --remove shows the args as a list and names the ownership-checked removal first', async () => {
+    const spaced = { ...registration, args: ['/opt/My Tools/codex-footer.js'] };
+    const result = await configureCodex({ print: true, remove: true }, spaced, vi.fn());
+    expect(result.message).toContain(JSON.stringify(spaced.args));
+    const checked = result.message.indexOf('claudinho init codex --remove');
+    expect(checked).toBeGreaterThanOrEqual(0);
+    expect(checked).toBeLessThan(result.message.indexOf('codex mcp remove claudinho-footer'));
+  });
+  it('removal never says the feature remains enabled: it leaves the setting as it was', async () => {
+    const off = read({ mcp_servers: { 'claudinho-footer': registration }, features: { tui_extensions_statusline: false } });
+    const request = vi.fn().mockResolvedValueOnce(off).mockResolvedValueOnce(ok).mockResolvedValueOnce(read({ features: { tui_extensions_statusline: false } }));
+    const result = await configureCodex({ remove: true }, registration, request);
+    expect(result.message).not.toMatch(/remains enabled/);
+    expect(result.message).toMatch(/feature setting/);
+  });
 });
 
 describe('initCodex: the Codex it talks to, and when it talks to none', () => {
@@ -203,6 +251,7 @@ describe('initCodex: the Codex it talks to, and when it talks to none', () => {
     'codex_cli_rs/0.171.0 (Mac OS 27.2.0; arm64) xterm (claudinho-setup; 0.15.0)',
     'codex_cli_rs/0.174.0 (Mac OS 27.2.0; arm64)',
     'codex_cli_rs/1.0.0',
+    'codex_cli_rs/0.172.0-alpha.1 (Mac OS 27.2.0; arm64)',
   ])('installs with %j', async (userAgent) => {
     const s = session(userAgent); rpc.open.mockResolvedValue(s);
     expect(await initCodex({})).toMatchObject({ action: 'already' });
@@ -211,6 +260,7 @@ describe('initCodex: the Codex it talks to, and when it talks to none', () => {
   it.each([
     'codex_cli_rs/0.170.9 (Mac OS 27.2.0; arm64)',
     'codex_cli_rs/0.99.0',
+    'codex_cli_rs/0.171.0-alpha.2 (Mac OS 27.2.0; arm64)',
   ])('refuses an older Codex (%j), naming 0.171.0, and asks it nothing', async (userAgent) => {
     const s = session(userAgent); rpc.open.mockResolvedValue(s);
     await expect(initCodex({})).rejects.toThrow(/0\.171\.0/);

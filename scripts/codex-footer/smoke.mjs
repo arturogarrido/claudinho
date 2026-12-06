@@ -1,5 +1,6 @@
 /** Real stdio + real built ambient acceptance run. No network, no normal profile. */
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -64,6 +65,25 @@ try {
     console.log(`ok ${state}: ${line}`);
   }
   console.log(`ok same connection, no reselection; maximum resources/read ${maximum.toFixed(2)} ms`);
+  // A signal ends the provider: it closes the footer and its input, exits 0 and says nothing (POSIX signals only).
+  if (process.platform !== 'win32') {
+    for (const signal of ['SIGTERM', 'SIGINT']) {
+      const provider = spawn(process.execPath, [PROVIDER, '--demo', '--', process.execPath, fileURLToPath(new URL('demo-cli.mjs', import.meta.url)), dir], { stdio: ['pipe', 'pipe', 'pipe'] });
+      let stderr = '';
+      provider.stderr.on('data', (chunk) => { stderr += chunk; });
+      const replied = new Promise((resolve) => provider.stdout.once('data', resolve));
+      provider.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'signal', version: '1' } } })}\n`);
+      await replied;
+      const exited = new Promise((resolve) => provider.once('exit', (code, sig) => resolve({ code, sig })));
+      const start = performance.now();
+      provider.kill(signal);
+      const result = await Promise.race([exited, delay(2000).then(() => 'timeout')]);
+      if (result === 'timeout') provider.kill('SIGKILL');
+      assert.deepEqual(result, { code: 0, sig: null }, `${signal}: the provider did not exit 0 within 2 s`);
+      assert.equal(stderr, '', `${signal}: stderr`);
+      console.log(`ok ${signal}: exit 0 in ${(performance.now() - start).toFixed(0)} ms, empty stderr`);
+    }
+  }
 } finally {
   await client.close();
   rmSync(dir, { recursive: true, force: true });

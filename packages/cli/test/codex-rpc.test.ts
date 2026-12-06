@@ -82,6 +82,33 @@ describe('the transport bounds, each with its own answer', () => {
     await rejected;
     expect(child.kill).toHaveBeenCalledTimes(1);
   });
+  it('bounds each reply, not the session: two config reads of 1.5 MiB each both resolve', async () => {
+    const child = processDouble(); launch.mockReturnValue(child);
+    const big = { layers: [{ blob: 'x'.repeat(1.5 * 1024 * 1024) }] };
+    child.stdin.on('data', (chunk) => {
+      const message = JSON.parse(chunk.toString());
+      if (message.method === 'initialize') child.stdout.write(`${JSON.stringify({ id: message.id, result: {} })}\n`);
+      if (message.method === 'config/read') child.stdout.write(`${JSON.stringify({ id: message.id, result: big })}\n`);
+    });
+    child.stdin.on('end', () => { child.exitCode = 0; child.emit('close', 0); });
+    const rpc = await openCodexRpc();
+    expect(await rpc.request('config/read', {})).toEqual(big);
+    expect(await rpc.request('config/read', {})).toEqual(big);
+    expect(child.kill).not.toHaveBeenCalled();
+    const closing = rpc.close(); await vi.advanceTimersByTimeAsync(0); await closing;
+  });
+  it('still refuses one reply over 2 MiB after a smaller one', async () => {
+    const child = processDouble(); launch.mockReturnValue(child);
+    child.stdin.on('data', (chunk) => {
+      const message = JSON.parse(chunk.toString());
+      if (message.method === 'initialize') child.stdout.write(`${JSON.stringify({ id: message.id, result: {} })}\n`);
+      if (message.method === 'config/read') child.stdout.write(`${JSON.stringify({ id: message.id, result: 'x'.repeat(2 * 1024 * 1024) })}\n`);
+    });
+    const rpc = await openCodexRpc();
+    const rejected = expect(rpc.request('config/read', {})).rejects.toThrow(/exceeded the setup limit/);
+    await vi.advanceTimersByTimeAsync(10);
+    await rejected;
+  });
   it('returns the initialize result as info', async () => {
     const child = processDouble(); launch.mockReturnValue(child);
     const result = { userAgent: 'codex_cli_rs/0.174.0 (Mac OS 27.2.0; arm64)', codexHome: '/isolated/codex' };
