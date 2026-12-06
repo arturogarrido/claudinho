@@ -34,12 +34,15 @@ the footer or, for install, turns the custom statusline off. Install also refuse
 allowed tools), leaving that setting as written. Entries you added to its `env_vars` are kept; when setup repairs its
 entry, Codex's editor rewrites it and drops comments inside its lists (`--remove` also drops a comment directly above
 the entry). Install refuses, writing nothing, when the config Codex returns is within 256 KiB of setup's 2 MiB read
-limit, so that the read-back fits. A `--profile` chosen when Codex starts is not a layer setup sees.
+limit, so that the read-back fits. Codex's own edit can still grow a config past it (for example when it rewrites
+stored hook approvals): setup then says the config is too large to read back and names `--print` and
+`--print --remove`. A `--profile` chosen when Codex starts is not a layer setup sees.
 It does not alter the nine football MCP tools, register that server, or change the selected status line.
 `claudinho init codex --print` prints TOML to review and merge manually, without starting Codex or writing files;
 `--print --remove` names `claudinho init codex --remove` (it checks ownership), then prints the owned command, its
-args as a JSON list and the check to run before removing by hand (`codex mcp get claudinho-footer --json`: compare
-its `args` with that list; the plain display joins them with spaces).
+args as a list, and the check to run before removing by hand: the `[mcp_servers.claudinho-footer]` table in
+`$CODEX_HOME/config.toml` (by default `~/.codex/config.toml`), the file `codex mcp remove` edits, must hold that
+command and those args (`codex mcp get` shows the merged entry, which a trusted project can supply).
 
 To switch back, select **Default status line** in `/statusline`. To unregister the footer too:
 
@@ -48,7 +51,7 @@ claudinho init codex --remove
 ```
 
 Removal leaves the shared experimental feature setting as it was, for other providers. The registration uses absolute Node
-and CLI paths: if an upgrade moves either installation, inspect `codex mcp get claudinho-footer --json`, then use
+and CLI paths: if an upgrade moves either installation, check the `[mcp_servers.claudinho-footer]` table in `$CODEX_HOME/config.toml`, then use
 `codex mcp remove claudinho-footer` if you intend to replace that old registration, and rerun setup.
 If setup reports a config/version error, fix the configuration in Codex and retry. A write timeout is uncertain:
 inspect the registration and rerun setup to confirm. Setup never retries a conflicting write automatically.

@@ -119,9 +119,11 @@ with a different command is refused, and so is another config Codex reads from t
 refuses when the footer's own `disabled_tools` lists `football_footer` or its `enabled_tools` leaves it out (the
 picker lists providers from the allowed tools); setup leaves that setting as you wrote it. Entries you added to its
 `env_vars` are kept. When setup repairs its entry (a name appended, the entry re-enabled), Codex's editor rewrites the
-whole entry: it keeps each list's formatting but drops comments inside the entry's lists, and `--remove` also drops a
+whole entry in its own style (each list on one line, without the comments inside it), and `--remove` also drops a
 comment written directly above the entry. Install refuses, writing nothing, when the config Codex returns is within
-256 KiB of setup's 2 MiB read limit, so that its read-back fits; `--print` then gives the entry to add by hand. `--print` prints TOML without starting Codex or editing files. `--remove` removes only this installation’s
+256 KiB of setup's 2 MiB read limit, so that its read-back fits; `--print` then gives the entry to add by hand.
+Codex's own edit can still grow a config past that limit (for example when it rewrites stored hook approvals): setup
+then says the config is too large to read back, and `--print` or `--print --remove` gives the manual steps. `--print` prints TOML without starting Codex or editing files. `--remove` removes only this installation’s
 provider, leaving the shared feature setting as it was. First choose **Default status line** in Codex to restore the stock footer.
 Setup respects `CODEX_HOME` for an isolated profile.
 
@@ -132,7 +134,8 @@ too.
 
 This is separate from the nine football MCP tools in `@claudinho/mcp`. Codex’s custom statusline API is
 experimental; setup needs Codex **0.171.0** or later and was verified on **0.174.0**. If Node or the CLI installation moves,
-inspect `codex mcp get claudinho-footer`, remove the old registration if intended, and rerun setup.
+check the `[mcp_servers.claudinho-footer]` table in `$CODEX_HOME/config.toml` (by default `~/.codex/config.toml`, the
+file `codex mcp remove` edits), remove the old registration if intended, and rerun setup.
 [Repeatable offline demo and troubleshooting](https://github.com/arturogarrido/claudinho/tree/main/scripts/codex-footer)
 use a temporary cache and disposable Codex profile.
 
