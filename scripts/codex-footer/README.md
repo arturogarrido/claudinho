@@ -33,8 +33,9 @@ the footer or, for install, turns the custom statusline off. Install also refuse
 `disabled_tools` lists `football_footer` or its `enabled_tools` leaves it out (the picker lists providers from the
 allowed tools), leaving that setting as written. Entries you added to its `env_vars` are kept; when setup repairs its
 entry, Codex's editor rewrites it and drops comments inside its lists (`--remove` also drops a comment directly above
-the entry). Install refuses, writing nothing, when the config Codex returns is within 256 KiB of setup's 2 MiB read
-limit, so that the read-back fits. Codex's own edit can still grow a config past it (for example when it rewrites
+the entry). When install has to write, it refuses, writing nothing, if the config Codex returns leaves less than
+256 KiB under setup's 2 MiB read limit, so that the read-back fits (a config already as setup leaves it needs no write).
+Codex's own edit can still grow a config past it (for example when it rewrites
 stored hook approvals): setup then says the config is too large to read back and names `--print` and
 `--print --remove`. A `--profile` chosen when Codex starts is not a layer setup sees.
 It does not alter the nine football MCP tools, register that server, or change the selected status line.

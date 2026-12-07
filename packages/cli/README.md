@@ -120,8 +120,9 @@ refuses when the footer's own `disabled_tools` lists `football_footer` or its `e
 picker lists providers from the allowed tools); setup leaves that setting as you wrote it. Entries you added to its
 `env_vars` are kept. When setup repairs its entry (a name appended, the entry re-enabled), Codex's editor rewrites the
 whole entry in its own style (each list on one line, without the comments inside it), and `--remove` also drops a
-comment written directly above the entry. Install refuses, writing nothing, when the config Codex returns is within
-256 KiB of setup's 2 MiB read limit, so that its read-back fits; `--print` then gives the entry to add by hand.
+comment written directly above the entry. When install has to write, it refuses, writing nothing, if the config Codex
+returns leaves less than 256 KiB under setup's 2 MiB read limit, so that its read-back fits (a config already as setup
+leaves it needs no write); `--print` then gives the entry to add by hand.
 Codex's own edit can still grow a config past that limit (for example when it rewrites stored hook approvals): setup
 then says the config is too large to read back, and `--print` or `--print --remove` gives the manual steps. The hand
 steps of `--print --remove` look for the `[mcp_servers.claudinho-footer]` table, the form setup writes: an entry
