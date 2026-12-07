@@ -105,10 +105,12 @@ try {
     ['a result beside an error', { ...valid, error: { code: -32603, message: 'control' } }, 'rejected'],
     ['a result without protocolVersion', { ...valid, result: { capabilities: {}, serverInfo: result.serverInfo } }, 'rejected'],
     ['a result whose capabilities are null', { ...valid, result: { ...result, capabilities: null } }, 'rejected'],
+    ['a result whose capabilities are a list', { ...valid, result: { ...result, capabilities: [] } }, 'rejected'],
     ['a result whose serverInfo is null', { ...valid, result: { ...result, serverInfo: null } }, 'rejected'],
     ['a serverInfo without a name', { ...valid, result: { ...result, serverInfo: { version: '1' } } }, 'rejected'],
     ['a serverInfo without a version', { ...valid, result: { ...result, serverInfo: { name: 'control' } } }, 'rejected'],
     ['an empty result (a ping reply)', { jsonrpc: '2.0', id: 1, result: {} }, 'rejected'],
+    ['a null result', { ...valid, result: null }, 'rejected'],
   ];
   for (const [label, reply, expected] of controls) {
     const line = `${JSON.stringify(reply)}\n`;
@@ -117,8 +119,10 @@ try {
     const answer = await initializeReply(control, 5000, { first: true });
     const gone = new Promise((resolve) => { if (control.exitCode !== null || control.signalCode !== null) resolve(); else control.once('exit', resolve); });
     control.stdin.end();
-    if (await Promise.race([gone.then(() => 'exited'), delay(2000, 'still running')]) !== 'exited') control.kill('SIGKILL');
+    const ended = await Promise.race([gone.then(() => 'exited'), delay(2000, 'still running 2 s after its input ended')]);
+    if (ended !== 'exited') control.kill('SIGKILL');
     assert.equal(answer, expected, `control, ${label}: ${answer}`);
+    assert.equal(ended, 'exited', `control, ${label}: ${ended}`);
     console.log(`ok control, ${label}: ${answer}`);
   }
   // A signal ends the provider: it closes the footer and its input, exits 0 and says nothing (POSIX signals only).

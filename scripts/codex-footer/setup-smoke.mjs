@@ -62,10 +62,13 @@ try {
   const printedRemove = ok('--print', '--remove');
   // Every printed line is a comment, so nothing runs if the steps are pasted into a shell; no Codex command is named
   // outside the two value lines (a path may hold any text: Codex reads those two back below).
-  // A line a shell skips holds nothing but ASCII spaces, tabs and a CR: a no-break space alone is a command to /bin/sh.
-  const blank = (line) => /^[ \t\r]*$/.test(line);
-  assert.ok(blank('') && blank(' \t\r') && !blank('\u00a0') && !blank('#'), 'the blank-line rule');
-  for (const line of printedRemove.split('\n')) if (!blank(line)) assert.match(line, /^#/, printedRemove);
+  // A shell skips a line only when it starts with `#` or holds nothing but ASCII spaces and tabs: a carriage return or a
+  // no-break space alone is a command to /bin/sh. The rule is checked on the printed text with each fixture appended.
+  const inert = (text) => text.split('\n').every((line) => line.startsWith('#') || /^[ \t]*$/.test(line));
+  assert.ok(inert(printedRemove), printedRemove);
+  for (const [fixture, want] of [[' \t', true], ['\r \t', false], ['\r', false], ['\u00a0', false], ['hello', false]]) {
+    assert.equal(inert(`${printedRemove}\n${fixture}\n`), want, `the shell-inert rule on ${JSON.stringify(fixture)}`);
+  }
   const prose = printedRemove.split('\n').filter((line) => !/^#\s*(command|args) = /.test(line)).join('\n');
   assert.ok(!prose.includes('codex mcp'), printedRemove);
   assert.ok(printedRemove.indexOf('[mcp_servers.claudinho-footer]') >= 0 && printedRemove.indexOf('[mcp_servers.claudinho-footer]') < printedRemove.indexOf('delete that table'), printedRemove);
