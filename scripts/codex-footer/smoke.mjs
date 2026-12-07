@@ -65,32 +65,51 @@ try {
     console.log(`ok ${state}: ${line}`);
   }
   console.log(`ok same connection, no reselection; maximum resources/read ${maximum.toFixed(2)} ms`);
+  // The reply to an initialize request, bounded: 'replied' only for an initialize RESULT (id 1, no error, the three
+  // fields a server states), else why not. A child that exits, fails to start or stays silent fails it, never hangs it.
+  const initializeReply = (child, ms) => {
+    const replied = new Promise((resolve) => {
+      // Read a line at a time: a notification, a ping's empty result or an error envelope is not the reply.
+      let pending = '';
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', (chunk) => {
+        pending += chunk;
+        for (let end = pending.indexOf('\n'); end >= 0; end = pending.indexOf('\n')) {
+          const line = pending.slice(0, end);
+          pending = pending.slice(end + 1);
+          let message;
+          try { message = JSON.parse(line); } catch { continue; }
+          const result = message?.result;
+          const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+          if (message?.id === 1 && !Object.hasOwn(message, 'error') && object(result) && typeof result.protocolVersion === 'string'
+            && object(result.capabilities) && object(result.serverInfo)) resolve('replied');
+        }
+      });
+      child.once('exit', (code, sig) => resolve(`it exited (${code ?? sig}) before answering initialize`));
+      child.once('error', (error) => resolve(`it did not start: ${error.message}`));
+    });
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'signal', version: '1' } } })}\n`);
+    return Promise.race([replied, delay(ms, `no initialize reply within ${ms / 1000} s`, { ref: false })]);
+  };
+  // Controls: a child that answers id 1 with something other than an initialize result, and stays alive, fails the wait.
+  const result = { protocolVersion: '2025-11-25', capabilities: {}, serverInfo: { name: 'control', version: '1' } };
+  for (const [label, reply] of [['an empty result (a ping reply)', { result: {} }], ['a result beside an error', { result, error: { code: -32603, message: 'control' } }]]) {
+    const line = `${JSON.stringify({ jsonrpc: '2.0', id: 1, ...reply })}\n`;
+    const control = spawn(process.execPath, ['-e', `process.stdin.once('data', () => process.stdout.write(${JSON.stringify(line)})); setInterval(() => {}, 1000);`], { stdio: ['pipe', 'pipe', 'ignore'] });
+    const answer = await initializeReply(control, 1000);
+    control.kill('SIGKILL');
+    assert.equal(answer, 'no initialize reply within 1 s', `control, ${label}: ${answer}`);
+    console.log(`ok control, ${label}: not taken as the initialize reply`);
+  }
   // A signal ends the provider: it closes the footer and its input, exits 0 and says nothing (POSIX signals only).
   if (process.platform !== 'win32') {
     for (const signal of ['SIGTERM', 'SIGINT']) {
       const provider = spawn(process.execPath, [PROVIDER, '--demo', '--', process.execPath, fileURLToPath(new URL('demo-cli.mjs', import.meta.url)), dir], { stdio: ['pipe', 'pipe', 'pipe'] });
       let stderr = '';
       provider.stderr.on('data', (chunk) => { stderr += chunk; });
-      // The initialize reply, bounded: a provider that exits, fails to start or stays silent fails the smoke, never hangs it.
-      const replied = new Promise((resolve) => {
-        // The reply to request 1 with a result, read a line at a time: a notification or any other line is not it.
-        let pending = '';
-        provider.stdout.setEncoding('utf8');
-        provider.stdout.on('data', (chunk) => {
-          pending += chunk;
-          for (let end = pending.indexOf('\n'); end >= 0; end = pending.indexOf('\n')) {
-            const line = pending.slice(0, end);
-            pending = pending.slice(end + 1);
-            try { const message = JSON.parse(line); if (message?.id === 1 && message.result) resolve('replied'); } catch {}
-          }
-        });
-        provider.once('exit', (code, sig) => resolve(`the provider exited (${code ?? sig}) before answering initialize`));
-        provider.once('error', (error) => resolve(`the provider did not start: ${error.message}`));
-      });
-      provider.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'signal', version: '1' } } })}\n`);
-      const answer = await Promise.race([replied, delay(5000, 'no initialize reply within 5 s', { ref: false })]);
+      const answer = await initializeReply(provider, 5000);
       if (answer !== 'replied') provider.kill('SIGKILL');
-      assert.equal(answer, 'replied', `${signal}: ${answer}`);
+      assert.equal(answer, 'replied', `${signal}: the provider: ${answer}`);
       const exited = new Promise((resolve) => provider.once('exit', (code, sig) => resolve({ code, sig })));
       const start = performance.now();
       provider.kill(signal);

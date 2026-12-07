@@ -137,6 +137,29 @@ describe('the transport bounds, each with its own answer', () => {
     expect(JSON.parse(JSON.stringify(result))).toEqual({ layers: [], ratio: 0, weights: [1.5, 2] });
     const closing = rpc.close(); await vi.advanceTimersByTimeAsync(0); await closing;
   });
+  it('counts a reply that arrives in several chunks, one split inside a character, as its whole line', async () => {
+    const child = processDouble(); launch.mockReturnValue(child);
+    let line = '';
+    let pieces = 0;
+    child.stdin.on('data', (chunk) => {
+      const message = JSON.parse(chunk.toString());
+      if (message.method === 'initialize') child.stdout.write(`${JSON.stringify({ id: message.id, result: {} })}\n`);
+      if (message.method === 'config/read') {
+        line = `{"id":${message.id},"result":{"layers":[],"note":"\u26bd ${'x'.repeat(4096)} \u26bd"}}`;
+        const bytes = Buffer.from(`${line}\n`);
+        const ball = bytes.lastIndexOf(Buffer.from('\u26bd'));
+        // Three writes: the line's head, its middle up to the second byte of the last ball, and the rest.
+        for (const piece of [bytes.subarray(0, 64), bytes.subarray(64, ball + 2), bytes.subarray(ball + 2)]) { child.stdout.write(piece); pieces++; }
+      }
+    });
+    child.stdin.on('end', () => { child.exitCode = 0; child.emit('close', 0); });
+    const rpc = await openCodexRpc();
+    const result = await rpc.request('config/read', {}) as Record<PropertyKey, unknown>;
+    expect(pieces).toBe(3);
+    expect(result[REPLY_BYTES]).toBe(Buffer.byteLength(line));
+    expect(result.note).toBe(`\u26bd ${'x'.repeat(4096)} \u26bd`);
+    const closing = rpc.close(); await vi.advanceTimersByTimeAsync(0); await closing;
+  });
   it('rejects a reply over the limit with its own error type', async () => {
     const child = processDouble(); launch.mockReturnValue(child);
     const opened = openCodexRpc();

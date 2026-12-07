@@ -325,6 +325,28 @@ describe('the reply bound holds after a write: install writes only with headroom
     expect(String(error)).toMatch(/[Nn]othing was changed|[Nn]o changes were (made|requested)/);
     expect(String(error)).not.toMatch(/another setup may have run|exceeded the setup limit/);
   });
+  /** The refusal states the rule it applied: the reply's size, the headroom setup keeps and the limit it keeps it under. */
+  const statesTheRule = (error: unknown, bytes: number) => {
+    const message = error instanceof Error ? error.message : String(error);
+    expect(message).toMatch(/^Nothing was changed: /);
+    expect(message).toContain(`the config Codex returned is ${Math.ceil(bytes / 1024)} KiB`);
+    expect(message).toContain(`setup keeps ${WRITE_HEADROOM / 1024} KiB free under its ${REPLY_LIMIT / 1024 / 1024} MiB read limit`);
+    expect(message).toContain('claudinho init codex --print prints the entry to write by hand');
+    expect(message).not.toMatch(/too large/);
+  };
+  it('names the headroom rule it applied, with the reply\'s size (the README\'s rule, not "too large to read back")', async () => {
+    const bytes = threshold() + 1;
+    const request = vi.fn().mockResolvedValueOnce(sized(bytes));
+    statesTheRule(await configureCodex({}, registration, request).catch((e: Error) => e), bytes);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+  it('refuses a repair over the threshold with the same rule, though re-enabling the entry would not grow the config', async () => {
+    const bytes = threshold() + 1;
+    const off = sized(bytes, 'x', { mcp_servers: { 'claudinho-footer': { ...registration, enabled: false } }, features: { tui_extensions_statusline: true } });
+    const request = vi.fn().mockResolvedValueOnce(off);
+    statesTheRule(await configureCodex({}, registration, request).catch((e: Error) => e), bytes);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
   it('asks nothing of a large config already installed: there is nothing to write', async () => {
     const big = sized(threshold() + 1, 'x', { mcp_servers: { 'claudinho-footer': registration }, features: { tui_extensions_statusline: true } });
     const request = vi.fn().mockResolvedValueOnce(big);
