@@ -65,11 +65,16 @@ try {
     console.log(`ok ${state}: ${line}`);
   }
   console.log(`ok same connection, no reselection; maximum resources/read ${maximum.toFixed(2)} ms`);
-  // The reply to an initialize request, bounded: 'replied' only for an initialize RESULT (id 1, no error, the three
-  // fields a server states), else why not. A child that exits, fails to start or stays silent fails it, never hangs it.
-  const initializeReply = (child, ms) => {
+  /** An initialize reply: JSON-RPC 2.0, id 1, no error, and a result with the fields a server states (MCP's `Implementation`). */
+  const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const isInitializeReply = (message) => message?.jsonrpc === '2.0' && message.id === 1 && !Object.hasOwn(message, 'error')
+    && object(message.result) && typeof message.result.protocolVersion === 'string' && object(message.result.capabilities)
+    && object(message.result.serverInfo) && typeof message.result.serverInfo.name === 'string'
+    && typeof message.result.serverInfo.version === 'string';
+  // The reply to an initialize request, bounded: 'replied' for an initialize reply, else why not. A child that exits,
+  // fails to start or stays silent fails it, never hangs it. With `first`, the first line read decides ('rejected').
+  const initializeReply = (child, ms, { first = false } = {}) => {
     const replied = new Promise((resolve) => {
-      // Read a line at a time: a notification, a ping's empty result or an error envelope is not the reply.
       let pending = '';
       child.stdout.setEncoding('utf8');
       child.stdout.on('data', (chunk) => {
@@ -78,11 +83,9 @@ try {
           const line = pending.slice(0, end);
           pending = pending.slice(end + 1);
           let message;
-          try { message = JSON.parse(line); } catch { continue; }
-          const result = message?.result;
-          const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
-          if (message?.id === 1 && !Object.hasOwn(message, 'error') && object(result) && typeof result.protocolVersion === 'string'
-            && object(result.capabilities) && object(result.serverInfo)) resolve('replied');
+          try { message = JSON.parse(line); } catch { message = undefined; }
+          if (isInitializeReply(message)) resolve('replied');
+          else if (first) resolve('rejected');
         }
       });
       child.once('exit', (code, sig) => resolve(`it exited (${code ?? sig}) before answering initialize`));
@@ -91,15 +94,32 @@ try {
     child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'signal', version: '1' } } })}\n`);
     return Promise.race([replied, delay(ms, `no initialize reply within ${ms / 1000} s`, { ref: false })]);
   };
-  // Controls: a child that answers id 1 with something other than an initialize result, and stays alive, fails the wait.
-  const result = { protocolVersion: '2025-11-25', capabilities: {}, serverInfo: { name: 'control', version: '1' } };
-  for (const [label, reply] of [['an empty result (a ping reply)', { result: {} }], ['a result beside an error', { result, error: { code: -32603, message: 'control' } }]]) {
-    const line = `${JSON.stringify({ jsonrpc: '2.0', id: 1, ...reply })}\n`;
-    const control = spawn(process.execPath, ['-e', `process.stdin.once('data', () => process.stdout.write(${JSON.stringify(line)})); setInterval(() => {}, 1000);`], { stdio: ['pipe', 'pipe', 'ignore'] });
-    const answer = await initializeReply(control, 1000);
-    control.kill('SIGKILL');
-    assert.equal(answer, 'no initialize reply within 1 s', `control, ${label}: ${answer}`);
-    console.log(`ok control, ${label}: not taken as the initialize reply`);
+  // Controls: a child that answers once and lives on its open input (it exits when the input ends, so it never outlives
+  // this script). Each reply that is not an initialize reply must be READ and refused; the full reply must be taken.
+  const valid = { jsonrpc: '2.0', id: 1, result: { protocolVersion: '2025-11-25', capabilities: {}, serverInfo: { name: 'control', version: '1' } } };
+  const result = valid.result;
+  const controls = [
+    ['the full reply', valid, 'replied'],
+    ['the full reply under another id', { ...valid, id: 2 }, 'rejected'],
+    ['a reply that is not JSON-RPC 2.0', { ...valid, jsonrpc: '1.0' }, 'rejected'],
+    ['a result beside an error', { ...valid, error: { code: -32603, message: 'control' } }, 'rejected'],
+    ['a result without protocolVersion', { ...valid, result: { capabilities: {}, serverInfo: result.serverInfo } }, 'rejected'],
+    ['a result whose capabilities are null', { ...valid, result: { ...result, capabilities: null } }, 'rejected'],
+    ['a result whose serverInfo is null', { ...valid, result: { ...result, serverInfo: null } }, 'rejected'],
+    ['a serverInfo without a name', { ...valid, result: { ...result, serverInfo: { version: '1' } } }, 'rejected'],
+    ['a serverInfo without a version', { ...valid, result: { ...result, serverInfo: { name: 'control' } } }, 'rejected'],
+    ['an empty result (a ping reply)', { jsonrpc: '2.0', id: 1, result: {} }, 'rejected'],
+  ];
+  for (const [label, reply, expected] of controls) {
+    const line = `${JSON.stringify(reply)}\n`;
+    const body = `let sent = false; process.stdin.on('data', () => { if (!sent) { sent = true; process.stdout.write(${JSON.stringify(line)}); } }); process.stdin.on('end', () => process.exit(0));`;
+    const control = spawn(process.execPath, ['-e', body], { stdio: ['pipe', 'pipe', 'ignore'] });
+    const answer = await initializeReply(control, 5000, { first: true });
+    const gone = new Promise((resolve) => { if (control.exitCode !== null || control.signalCode !== null) resolve(); else control.once('exit', resolve); });
+    control.stdin.end();
+    if (await Promise.race([gone.then(() => 'exited'), delay(2000, 'still running')]) !== 'exited') control.kill('SIGKILL');
+    assert.equal(answer, expected, `control, ${label}: ${answer}`);
+    console.log(`ok control, ${label}: ${answer}`);
   }
   // A signal ends the provider: it closes the footer and its input, exits 0 and says nothing (POSIX signals only).
   if (process.platform !== 'win32') {

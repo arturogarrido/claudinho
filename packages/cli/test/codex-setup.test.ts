@@ -287,6 +287,16 @@ describe('what setup asks Codex, and what it checks after writing', () => {
   });
 });
 
+/** The refusal states the rule it applied: the reply's size, the headroom setup keeps and the limit it keeps it under. */
+const statesTheRule = (error: unknown, bytes: number) => {
+  const message = error instanceof Error ? error.message : String(error);
+  expect(message).toMatch(/^Nothing was changed: /);
+  expect(message).toContain(`the config Codex returned is ${Math.ceil(bytes / 1024)} KiB`);
+  expect(message).toContain(`setup keeps ${WRITE_HEADROOM / 1024} KiB free under its ${REPLY_LIMIT / 1024 / 1024} MiB read limit`);
+  expect(message).toContain('claudinho init codex --print prints the entry to write by hand');
+  expect(message).not.toMatch(/too large/);
+};
+
 describe('the reply bound holds after a write: install writes only with headroom under it', () => {
   const ok = { status: 'ok', overriddenMetadata: null };
   /** A read whose JSON text (UTF-8 bytes) is exactly `bytes`, padded with `unit` in an unrelated user key. */
@@ -325,15 +335,6 @@ describe('the reply bound holds after a write: install writes only with headroom
     expect(String(error)).toMatch(/[Nn]othing was changed|[Nn]o changes were (made|requested)/);
     expect(String(error)).not.toMatch(/another setup may have run|exceeded the setup limit/);
   });
-  /** The refusal states the rule it applied: the reply's size, the headroom setup keeps and the limit it keeps it under. */
-  const statesTheRule = (error: unknown, bytes: number) => {
-    const message = error instanceof Error ? error.message : String(error);
-    expect(message).toMatch(/^Nothing was changed: /);
-    expect(message).toContain(`the config Codex returned is ${Math.ceil(bytes / 1024)} KiB`);
-    expect(message).toContain(`setup keeps ${WRITE_HEADROOM / 1024} KiB free under its ${REPLY_LIMIT / 1024 / 1024} MiB read limit`);
-    expect(message).toContain('claudinho init codex --print prints the entry to write by hand');
-    expect(message).not.toMatch(/too large/);
-  };
   it('names the headroom rule it applied, with the reply\'s size (the README\'s rule, not "too large to read back")', async () => {
     const bytes = threshold() + 1;
     const request = vi.fn().mockResolvedValueOnce(sized(bytes));
@@ -369,6 +370,15 @@ describe('the reply bound, measured as Codex sent it, and what a write that cros
   it('refuses before writing when the line Codex sent is over the threshold, however small its re-encoding (0.0 becomes 0)', async () => {
     const request = vi.fn().mockResolvedValueOnce(wire(read(), threshold() + 1));
     await expect(configureCodex({}, registration, request)).rejects.toThrow(/claudinho init codex --print/);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+  it('states the size of the line Codex sent, as the transport counted it, never a re-encoding of the result', async () => {
+    // Another KiB than the threshold's first refused size, and a result whose re-encoding is under 1 KiB.
+    const bytes = threshold() + 10_000;
+    const reply = wire(read(), bytes);
+    expect(Buffer.byteLength(JSON.stringify(reply))).toBeLessThan(1024);
+    const request = vi.fn().mockResolvedValueOnce(reply);
+    statesTheRule(await configureCodex({}, registration, request).catch((e: Error) => e), bytes);
     expect(request).toHaveBeenCalledTimes(1);
   });
   it('writes when the line Codex sent is at the threshold, whatever its re-encoding measures', async () => {

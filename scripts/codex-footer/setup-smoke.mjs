@@ -62,7 +62,10 @@ try {
   const printedRemove = ok('--print', '--remove');
   // Every printed line is a comment, so nothing runs if the steps are pasted into a shell; no Codex command is named
   // outside the two value lines (a path may hold any text: Codex reads those two back below).
-  for (const line of printedRemove.split('\n')) if (line.trim()) assert.match(line, /^#/, printedRemove);
+  // A line a shell skips holds nothing but ASCII spaces, tabs and a CR: a no-break space alone is a command to /bin/sh.
+  const blank = (line) => /^[ \t\r]*$/.test(line);
+  assert.ok(blank('') && blank(' \t\r') && !blank('\u00a0') && !blank('#'), 'the blank-line rule');
+  for (const line of printedRemove.split('\n')) if (!blank(line)) assert.match(line, /^#/, printedRemove);
   const prose = printedRemove.split('\n').filter((line) => !/^#\s*(command|args) = /.test(line)).join('\n');
   assert.ok(!prose.includes('codex mcp'), printedRemove);
   assert.ok(printedRemove.indexOf('[mcp_servers.claudinho-footer]') >= 0 && printedRemove.indexOf('[mcp_servers.claudinho-footer]') < printedRemove.indexOf('delete that table'), printedRemove);
