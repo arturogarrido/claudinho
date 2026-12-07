@@ -267,9 +267,8 @@ Co-Authored-By: Claude Code (Opus 5.5) <noreply@anthropic.com>
   not pending: it does not withhold a confirmation.
 - Do not treat a previous review, memory, or local branch name as current truth. Re-check the PR
   SHA, merge state, CI status and the head's open code-scanning alerts at the end of the review: a passing CodeQL
-  check can sit beside a new open alert. Read them once both of the head's analyses are listed
-  (`gh api 'repos/arturogarrido/claudinho/code-scanning/analyses?pr=<n>&per_page=2' --jq '.[].commit_sha'` prints
-  the head twice), with `gh api --paginate 'repos/arturogarrido/claudinho/code-scanning/alerts?pr=<n>&state=open'`.
+  check can sit beside a new open alert. Read them once `gh pr checks <n>` shows the head's Analyze checks and its
+  CodeQL check completed, with `gh api --paginate 'repos/arturogarrido/claudinho/code-scanning/alerts?pr=<n>&state=open'`.
 - State the review's threat model in the PR description before the first round, and give it to every
   reviewer. (This is the review's model, not the product's security model in `SECURITY.md`.) The default model: the programs a change runs beside (the coding client that loads the plugin
   or the MCP server, the operating system, the user's shell) behave as they ship; they are not
