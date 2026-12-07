@@ -96,6 +96,8 @@ try {
   };
   // Controls: a child that answers once and lives on its open input (it exits when the input ends, so it never outlives
   // this script). Each reply that is not an initialize reply must be READ and refused; the full reply must be taken.
+  // The child's code is one constant; the reply it sends travels as data, its first argument (no code is built).
+  const CONTROL = "let sent = false; process.stdin.on('data', () => { if (!sent) { sent = true; process.stdout.write(process.argv[1] + '\\n'); } }); process.stdin.on('end', () => process.exit(0));";
   const valid = { jsonrpc: '2.0', id: 1, result: { protocolVersion: '2025-11-25', capabilities: {}, serverInfo: { name: 'control', version: '1' } } };
   const result = valid.result;
   const controls = [
@@ -113,9 +115,7 @@ try {
     ['a null result', { ...valid, result: null }, 'rejected'],
   ];
   for (const [label, reply, expected] of controls) {
-    const line = `${JSON.stringify(reply)}\n`;
-    const body = `let sent = false; process.stdin.on('data', () => { if (!sent) { sent = true; process.stdout.write(${JSON.stringify(line)}); } }); process.stdin.on('end', () => process.exit(0));`;
-    const control = spawn(process.execPath, ['-e', body], { stdio: ['pipe', 'pipe', 'ignore'] });
+    const control = spawn(process.execPath, ['-e', CONTROL, JSON.stringify(reply)], { stdio: ['pipe', 'pipe', 'ignore'] });
     const answer = await initializeReply(control, 5000, { first: true });
     const gone = new Promise((resolve) => { if (control.exitCode !== null || control.signalCode !== null) resolve(); else control.once('exit', resolve); });
     control.stdin.end();

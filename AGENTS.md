@@ -266,7 +266,9 @@ Co-Authored-By: Claude Code (Opus 5.5) <noreply@anthropic.com>
   review's threat model, next bullet) is reported under Notes, never as a P1, P2 or P3. A note is
   not pending: it does not withhold a confirmation.
 - Do not treat a previous review, memory, or local branch name as current truth. Re-check the PR
-  SHA, merge state, and CI status at the end of the review.
+  SHA, merge state, CI status and the head's open code-scanning alerts at the end of the review: a passing CodeQL
+  check can sit beside a new open alert, and the alerts are read once the head's CodeQL run has completed
+  (`gh api 'repos/arturogarrido/claudinho/code-scanning/alerts?ref=refs/pull/<n>/head&state=open'`).
 - State the review's threat model in the PR description before the first round, and give it to every
   reviewer. (This is the review's model, not the product's security model in `SECURITY.md`.) The default model: the programs a change runs beside (the coding client that loads the plugin
   or the MCP server, the operating system, the user's shell) behave as they ship; they are not
