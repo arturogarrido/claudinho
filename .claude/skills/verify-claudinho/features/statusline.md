@@ -45,3 +45,10 @@ text surfaces, carries the disclaimer and the selection, and triggers the refres
   choice (offline: proven).
 - A stale cache spawns exactly one refresher, recorded and never started here (offline: proven on the empty cache).
 - A seeded line holds within the display window: the seed is stamped now.
+
+## Experimental Codex footer
+
+The installed provider in `packages/cli/src/codex/footer.ts` (opt-in via `claudinho init codex`) relays the built ambient line. Run
+`node scripts/codex-footer/smoke.mjs` after a build for the real stdio countdown/live/goal/failure/recovery sequence;
+`scripts/codex-footer/README.md` has the disposable profile and manual terminal UI steps. This is a separate provider,
+with no changes to the nine football MCP tools. Protocol success is not evidence of on-screen rendering.

@@ -5,7 +5,7 @@
 # @claudinho/cli ⚽
 
 **Live football scores, fixtures and standings in your terminal, for the competition you follow: the World Cup, the Premier League, LALIGA, the Champions League and 12 more.**
-The `claudinho` command also puts the live score in your Claude Code or Cursor CLI statusline. It
+The `claudinho` command also puts the live score in your Claude Code or Cursor CLI statusline, or in Codex CLI’s footer. It
 speaks English, Spanish, Portuguese and French, follows your timezone, and prints JSON for scripts.
 No API key, no signup, no account.
 
@@ -91,6 +91,7 @@ claudinho markets [target]  # World Cup prediction-market odds: today | <DATE> |
 claudinho team <query>      # a World Cup nation's name or code to its FIFA code, flag and group (team "DR Congo")
 claudinho prompt            # one compact status line (for a statusline, tmux or Starship)
 claudinho init claude       # Claude Code: statusline + score-aware hook, then the MCP line to run
+claudinho init codex        # Codex CLI: opt-in football footer (--print to preview, --remove to unregister)
 claudinho init cursor       # Cursor CLI: statusline, then the MCP config to paste (--print for the snippets)
 claudinho init plugin       # remove the Claudinho statusline and hook from Claude Code (for the Claude Code plugin)
 claudinho init-statusline   # just the Claude Code statusline
@@ -101,6 +102,45 @@ claudinho ambient --json    # the statusline and the hook as one JSON object, fo
 claudinho vibe              # a matchday-coder one-liner
 claudinho star              # how to support the project
 ```
+
+### Codex CLI footer
+
+Run `claudinho init codex` with Codex on PATH, then restart Codex and select **Claudinho** under
+`/statusline` → **Choose a status line provider**. Choose a competition with `claudinho follow` as usual.
+The footer relays the `line` from this installation’s `claudinho --no-color ambient --json`, including its
+team preference, language and cache behavior. No competition selected shows `⚽ claudinho follow`.
+A cold start shows `⚽ —` until its first refresh, which the first read starts. A failed CLI refresh shows `⚽ —` too;
+the next refresh starts a minute later and recovers without reselection.
+
+Setup uses Codex’s native versioned config editor to add `mcp_servers.claudinho-footer` and enable
+`features.tui_extensions_statusline`, then reads the config back. Other settings remain in place; an existing entry
+with a different command is refused, and so is another config Codex reads from the directory you run setup in
+(a trusted project’s `.codex/config.toml`) that defines the footer or turns the custom statusline off. Install also
+refuses when the footer's own `disabled_tools` lists `football_footer` or its `enabled_tools` leaves it out (the
+picker lists providers from the allowed tools); setup leaves that setting as you wrote it. Entries you added to its
+`env_vars` are kept. When setup repairs its entry (a name appended, the entry re-enabled), Codex's editor rewrites the
+whole entry in its own style (each list on one line, without the comments inside it), and `--remove` also drops a
+comment written directly above the entry. Install refuses, writing nothing, when the config Codex returns is within
+256 KiB of setup's 2 MiB read limit, so that its read-back fits; `--print` then gives the entry to add by hand.
+Codex's own edit can still grow a config past that limit (for example when it rewrites stored hook approvals): setup
+then says the config is too large to read back, and `--print` or `--print --remove` gives the manual steps. The hand
+steps of `--print --remove` look for the `[mcp_servers.claudinho-footer]` table, the form setup writes: an entry
+rewritten as an inline table or dotted keys is not found there (`--remove` removes any form), and deleting up to the
+next table header can also take a comment that introduces that table. `--print` prints TOML without starting Codex or editing files. `--remove` removes only this installation’s
+provider, leaving the shared feature setting as it was. First choose **Default status line** in Codex to restore the stock footer.
+Setup respects `CODEX_HOME` for an isolated profile.
+
+Codex reads the footer about once a second. During a match (live, finished in the last ten minutes, syncing, or
+from two minutes before a kickoff) a read can start one `claudinho ambient --json` process; otherwise one starts a minute,
+so a countdown can lag by up to a minute. After a refresh that fails, the next one starts a minute later, in a match
+too.
+
+This is separate from the nine football MCP tools in `@claudinho/mcp`. Codex’s custom statusline API is
+experimental; setup needs Codex **0.171.0** or later and was verified on **0.174.0**. If Node or the CLI installation moves,
+check the `[mcp_servers.claudinho-footer]` table in `$CODEX_HOME/config.toml` (by default `~/.codex/config.toml`); if
+you intend to replace that old registration, delete the table by hand, then rerun setup.
+[Repeatable offline demo and troubleshooting](https://github.com/arturogarrido/claudinho/tree/main/scripts/codex-footer)
+use a temporary cache and disposable Codex profile.
 
 ### Examples
 
@@ -363,8 +403,9 @@ No accounts, no telemetry, no analytics, no tracking, and no Claudinho server. T
 (and Polymarket, for World Cup odds) for public data with nothing about you attached; those services
 still see standard request metadata, such as your IP address, like any web request. It keeps your
 choice and a cache of public match data on your machine (see [Where it is saved](#where-it-is-saved)).
-The `init` commands edit only the settings file they name, after a
-one-time `.claudinho.bak` backup. Nothing is uploaded. Full policy:
+`init claude` and `init cursor` edit only the settings file they name, after a
+one-time `.claudinho.bak` backup; `init codex` asks Codex to make its own edit to Codex’s user config.
+Nothing is uploaded. Full policy:
 [PRIVACY.md](https://github.com/arturogarrido/claudinho/blob/main/PRIVACY.md).
 
 ## License

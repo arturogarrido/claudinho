@@ -1,3 +1,4 @@
+import { relayThroughFooter } from './codex-relay';
 /**
  * CROSS-SURFACE COVERAGE GUARD — the structural defense against Claudinho's most
  * recurring bug class: a team-facing surface reading the resultless static
@@ -154,6 +155,10 @@ describe('statusline hot-path contract — live-resolve from cache, else fail cl
     const cache = baseCache({ fixtures: [r32MexEcu()], fixturesUpdatedAt: KNOCKOUT_NOW.toISOString() });
     const v = ambientView(cache, { pick: { code: 'MEX' }, now: KNOCKOUT_NOW });
     expect(v.next?.home.name).toBe('Mexico');
+    // The opt-in Codex footer runs `ambient --json` and serves its line, with no football formatter.
+    const relayed = relayThroughFooter(JSON.stringify({ api: 1, ...v }));
+    expect(relayed.args).toEqual(['--no-color', 'ambient', '--json']);
+    expect(relayed.line).toBe(v.line);
     expect(v.next?.away.name).toBe('Ecuador');
     expect(JSON.stringify(v)).not.toContain(PLACEHOLDER_FLAG);
     expect(ambientView(baseCache(), { pick: { code: 'MEX' }, now: KNOCKOUT_NOW }).next).toBeNull();

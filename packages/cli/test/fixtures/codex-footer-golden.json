@@ -1,0 +1,932 @@
+{
+ "_comment": "Replies of the footer's first server (the MCP SDK 1.32.2 McpServer, PR #270 head ea5415f) over raw stdio, one transcript per script: demo and production main, initialize versions, requests before initialize. The hand-rolled server is held to them by id.",
+ "demo": [
+  {
+   "label": "initialize",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+     "protocolVersion": "2025-06-18",
+     "capabilities": {},
+     "clientInfo": {
+      "name": "codex-mcp-client",
+      "version": "0.174.0"
+     }
+    }
+   },
+   "responses": []
+  },
+  {
+   "label": "initialized",
+   "request": {
+    "jsonrpc": "2.0",
+    "method": "notifications/initialized"
+   },
+   "responses": [
+    {
+     "result": {
+      "protocolVersion": "2025-06-18",
+      "capabilities": {
+       "tools": {
+        "listChanged": true
+       },
+       "resources": {
+        "listChanged": true
+       }
+      },
+      "serverInfo": {
+       "name": "claudinho-footer",
+       "version": "0.15.0"
+      }
+     },
+     "jsonrpc": "2.0",
+     "id": 1
+    }
+   ]
+  },
+  {
+   "label": "ping",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "method": "ping"
+   },
+   "responses": [
+    {
+     "result": {},
+     "jsonrpc": "2.0",
+     "id": 2
+    }
+   ]
+  },
+  {
+   "label": "tools/list",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 3,
+    "method": "tools/list",
+    "params": {}
+   },
+   "responses": [
+    {
+     "result": {
+      "tools": [
+       {
+        "name": "football_footer",
+        "title": "Claudinho (DEMO)",
+        "description": "Football countdown and live score from the local Claudinho ambient line.",
+        "inputSchema": {
+         "$schema": "http://json-schema.org/draft-07/schema#",
+         "type": "object",
+         "properties": {}
+        },
+        "annotations": {
+         "readOnlyHint": true,
+         "destructiveHint": false,
+         "openWorldHint": false
+        },
+        "execution": {
+         "taskSupport": "forbidden"
+        },
+        "_meta": {
+         "openai/ui": {
+          "entrypoints": [
+           {
+            "type": "statusline",
+            "resourceUri": "ui://claudinho/footer"
+           }
+          ]
+         }
+        },
+        "outputSchema": {
+         "$schema": "http://json-schema.org/draft-07/schema#",
+         "type": "object",
+         "properties": {
+          "line": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "line"
+         ],
+         "additionalProperties": false
+        }
+       }
+      ]
+     },
+     "jsonrpc": "2.0",
+     "id": 3
+    }
+   ]
+  },
+  {
+   "label": "resources/list",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 4,
+    "method": "resources/list",
+    "params": {}
+   },
+   "responses": [
+    {
+     "result": {
+      "resources": [
+       {
+        "uri": "ui://claudinho/footer",
+        "name": "footer",
+        "mimeType": "application/json"
+       }
+      ]
+     },
+     "jsonrpc": "2.0",
+     "id": 4
+    }
+   ]
+  },
+  {
+   "label": "resources/templates/list",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 5,
+    "method": "resources/templates/list",
+    "params": {}
+   },
+   "responses": [
+    {
+     "result": {
+      "resourceTemplates": []
+     },
+     "jsonrpc": "2.0",
+     "id": 5
+    }
+   ]
+  },
+  {
+   "label": "resources/read first",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 6,
+    "method": "resources/read",
+    "params": {
+     "uri": "ui://claudinho/footer"
+    }
+   },
+   "responses": [
+    {
+     "result": {
+      "contents": [
+       {
+        "uri": "ui://claudinho/footer",
+        "mimeType": "application/json",
+        "text": "\"[DEMO] ⚽ —\""
+       }
+      ]
+     },
+     "jsonrpc": "2.0",
+     "id": 6
+    }
+   ]
+  },
+  {
+   "label": "resources/read second",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "resources/read",
+    "params": {
+     "uri": "ui://claudinho/footer"
+    }
+   },
+   "responses": [
+    {
+     "result": {
+      "contents": [
+       {
+        "uri": "ui://claudinho/footer",
+        "mimeType": "application/json",
+        "text": "\"[DEMO] ⚽ ARS 2–1 CHE 50'\""
+       }
+      ]
+     },
+     "jsonrpc": "2.0",
+     "id": 7
+    }
+   ]
+  },
+  {
+   "label": "resources/read unknown uri",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 8,
+    "method": "resources/read",
+    "params": {
+     "uri": "ui://other"
+    }
+   },
+   "responses": [
+    {
+     "jsonrpc": "2.0",
+     "id": 8,
+     "error": {
+      "code": -32602,
+      "message": "MCP error -32602: Resource ui://other not found"
+     }
+    }
+   ]
+  },
+  {
+   "label": "tools/call",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 9,
+    "method": "tools/call",
+    "params": {
+     "name": "football_footer",
+     "arguments": {}
+    }
+   },
+   "responses": [
+    {
+     "result": {
+      "content": [
+       {
+        "type": "text",
+        "text": "[DEMO] ⚽ ARS 2–1 CHE 50'"
+       }
+      ],
+      "structuredContent": {
+       "line": "[DEMO] ⚽ ARS 2–1 CHE 50'"
+      }
+     },
+     "jsonrpc": "2.0",
+     "id": 9
+    }
+   ]
+  },
+  {
+   "label": "tools/call unknown",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 10,
+    "method": "tools/call",
+    "params": {
+     "name": "nope",
+     "arguments": {}
+    }
+   },
+   "responses": [
+    {
+     "result": {
+      "content": [
+       {
+        "type": "text",
+        "text": "MCP error -32602: Tool nope not found"
+       }
+      ],
+      "isError": true
+     },
+     "jsonrpc": "2.0",
+     "id": 10
+    }
+   ]
+  },
+  {
+   "label": "prompts/list",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 11,
+    "method": "prompts/list",
+    "params": {}
+   },
+   "responses": [
+    {
+     "jsonrpc": "2.0",
+     "id": 11,
+     "error": {
+      "code": -32601,
+      "message": "Method not found"
+     }
+    }
+   ]
+  },
+  {
+   "label": "unknown method",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 12,
+    "method": "nope/nope",
+    "params": {}
+   },
+   "responses": [
+    {
+     "jsonrpc": "2.0",
+     "id": 12,
+     "error": {
+      "code": -32601,
+      "message": "Method not found"
+     }
+    }
+   ]
+  },
+  {
+   "label": "unknown notification",
+   "request": {
+    "jsonrpc": "2.0",
+    "method": "notifications/nope"
+   },
+   "responses": []
+  },
+  {
+   "label": "malformed json",
+   "request": "{not json",
+   "responses": []
+  },
+  {
+   "label": "string id",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": "abc",
+    "method": "ping"
+   },
+   "responses": [
+    {
+     "result": {},
+     "jsonrpc": "2.0",
+     "id": "abc"
+    }
+   ]
+  },
+  {
+   "label": "resources/read missing params",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 13,
+    "method": "resources/read"
+   },
+   "responses": [
+    {
+     "jsonrpc": "2.0",
+     "id": 13,
+     "error": {
+      "code": -32603,
+      "message": "[\n  {\n    \"expected\": \"object\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"params\"\n    ],\n    \"message\": \"Invalid input: expected object, received undefined\"\n  }\n]"
+     }
+    }
+   ]
+  },
+  {
+   "label": "notifications/cancelled",
+   "request": {
+    "jsonrpc": "2.0",
+    "method": "notifications/cancelled",
+    "params": {
+     "requestId": 99
+    }
+   },
+   "responses": []
+  }
+ ],
+ "prod": [
+  {
+   "label": "initialize",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+     "protocolVersion": "2025-06-18",
+     "capabilities": {},
+     "clientInfo": {
+      "name": "codex-mcp-client",
+      "version": "0.174.0"
+     }
+    }
+   },
+   "responses": [
+    {
+     "result": {
+      "protocolVersion": "2025-06-18",
+      "capabilities": {
+       "tools": {
+        "listChanged": true
+       },
+       "resources": {
+        "listChanged": true
+       }
+      },
+      "serverInfo": {
+       "name": "claudinho-footer",
+       "version": "0.15.0"
+      }
+     },
+     "jsonrpc": "2.0",
+     "id": 1
+    }
+   ]
+  },
+  {
+   "label": "initialized",
+   "request": {
+    "jsonrpc": "2.0",
+    "method": "notifications/initialized"
+   },
+   "responses": []
+  },
+  {
+   "label": "ping",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "method": "ping"
+   },
+   "responses": [
+    {
+     "result": {},
+     "jsonrpc": "2.0",
+     "id": 2
+    }
+   ]
+  },
+  {
+   "label": "tools/list",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 3,
+    "method": "tools/list",
+    "params": {}
+   },
+   "responses": [
+    {
+     "result": {
+      "tools": [
+       {
+        "name": "football_footer",
+        "title": "Claudinho",
+        "description": "Football countdown and live score from the local Claudinho ambient line.",
+        "inputSchema": {
+         "$schema": "http://json-schema.org/draft-07/schema#",
+         "type": "object",
+         "properties": {}
+        },
+        "annotations": {
+         "readOnlyHint": true,
+         "destructiveHint": false,
+         "openWorldHint": true
+        },
+        "execution": {
+         "taskSupport": "forbidden"
+        },
+        "_meta": {
+         "openai/ui": {
+          "entrypoints": [
+           {
+            "type": "statusline",
+            "resourceUri": "ui://claudinho/footer"
+           }
+          ]
+         }
+        },
+        "outputSchema": {
+         "$schema": "http://json-schema.org/draft-07/schema#",
+         "type": "object",
+         "properties": {
+          "line": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "line"
+         ],
+         "additionalProperties": false
+        }
+       }
+      ]
+     },
+     "jsonrpc": "2.0",
+     "id": 3
+    }
+   ]
+  },
+  {
+   "label": "resources/list",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 4,
+    "method": "resources/list",
+    "params": {}
+   },
+   "responses": [
+    {
+     "result": {
+      "resources": [
+       {
+        "uri": "ui://claudinho/footer",
+        "name": "footer",
+        "mimeType": "application/json"
+       }
+      ]
+     },
+     "jsonrpc": "2.0",
+     "id": 4
+    }
+   ]
+  },
+  {
+   "label": "resources/templates/list",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 5,
+    "method": "resources/templates/list",
+    "params": {}
+   },
+   "responses": [
+    {
+     "result": {
+      "resourceTemplates": []
+     },
+     "jsonrpc": "2.0",
+     "id": 5
+    }
+   ]
+  },
+  {
+   "label": "resources/read first",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 6,
+    "method": "resources/read",
+    "params": {
+     "uri": "ui://claudinho/footer"
+    }
+   },
+   "responses": [
+    {
+     "result": {
+      "contents": [
+       {
+        "uri": "ui://claudinho/footer",
+        "mimeType": "application/json",
+        "text": "\"⚽ —\""
+       }
+      ]
+     },
+     "jsonrpc": "2.0",
+     "id": 6
+    }
+   ]
+  },
+  {
+   "label": "resources/read second",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "resources/read",
+    "params": {
+     "uri": "ui://claudinho/footer"
+    }
+   },
+   "responses": [
+    {
+     "result": {
+      "contents": [
+       {
+        "uri": "ui://claudinho/footer",
+        "mimeType": "application/json",
+        "text": "\"⚽ claudinho follow\""
+       }
+      ]
+     },
+     "jsonrpc": "2.0",
+     "id": 7
+    }
+   ]
+  },
+  {
+   "label": "resources/read unknown uri",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 8,
+    "method": "resources/read",
+    "params": {
+     "uri": "ui://other"
+    }
+   },
+   "responses": [
+    {
+     "jsonrpc": "2.0",
+     "id": 8,
+     "error": {
+      "code": -32602,
+      "message": "MCP error -32602: Resource ui://other not found"
+     }
+    }
+   ]
+  },
+  {
+   "label": "tools/call",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 9,
+    "method": "tools/call",
+    "params": {
+     "name": "football_footer",
+     "arguments": {}
+    }
+   },
+   "responses": [
+    {
+     "result": {
+      "content": [
+       {
+        "type": "text",
+        "text": "⚽ claudinho follow"
+       }
+      ],
+      "structuredContent": {
+       "line": "⚽ claudinho follow"
+      }
+     },
+     "jsonrpc": "2.0",
+     "id": 9
+    }
+   ]
+  },
+  {
+   "label": "tools/call unknown",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 10,
+    "method": "tools/call",
+    "params": {
+     "name": "nope",
+     "arguments": {}
+    }
+   },
+   "responses": [
+    {
+     "result": {
+      "content": [
+       {
+        "type": "text",
+        "text": "MCP error -32602: Tool nope not found"
+       }
+      ],
+      "isError": true
+     },
+     "jsonrpc": "2.0",
+     "id": 10
+    }
+   ]
+  },
+  {
+   "label": "prompts/list",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 11,
+    "method": "prompts/list",
+    "params": {}
+   },
+   "responses": [
+    {
+     "jsonrpc": "2.0",
+     "id": 11,
+     "error": {
+      "code": -32601,
+      "message": "Method not found"
+     }
+    }
+   ]
+  },
+  {
+   "label": "unknown method",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 12,
+    "method": "nope/nope",
+    "params": {}
+   },
+   "responses": [
+    {
+     "jsonrpc": "2.0",
+     "id": 12,
+     "error": {
+      "code": -32601,
+      "message": "Method not found"
+     }
+    }
+   ]
+  },
+  {
+   "label": "unknown notification",
+   "request": {
+    "jsonrpc": "2.0",
+    "method": "notifications/nope"
+   },
+   "responses": []
+  },
+  {
+   "label": "malformed json",
+   "request": "{not json",
+   "responses": []
+  },
+  {
+   "label": "string id",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": "abc",
+    "method": "ping"
+   },
+   "responses": [
+    {
+     "result": {},
+     "jsonrpc": "2.0",
+     "id": "abc"
+    }
+   ]
+  },
+  {
+   "label": "resources/read missing params",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 13,
+    "method": "resources/read"
+   },
+   "responses": [
+    {
+     "jsonrpc": "2.0",
+     "id": 13,
+     "error": {
+      "code": -32603,
+      "message": "[\n  {\n    \"expected\": \"object\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"params\"\n    ],\n    \"message\": \"Invalid input: expected object, received undefined\"\n  }\n]"
+     }
+    }
+   ]
+  },
+  {
+   "label": "notifications/cancelled",
+   "request": {
+    "jsonrpc": "2.0",
+    "method": "notifications/cancelled",
+    "params": {
+     "requestId": 99
+    }
+   },
+   "responses": []
+  }
+ ],
+ "version": [
+  {
+   "label": "initialize unsupported version",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+     "protocolVersion": "1999-01-01",
+     "capabilities": {},
+     "clientInfo": {
+      "name": "c",
+      "version": "1"
+     }
+    }
+   },
+   "responses": [
+    {
+     "result": {
+      "protocolVersion": "2025-11-25",
+      "capabilities": {
+       "tools": {
+        "listChanged": true
+       },
+       "resources": {
+        "listChanged": true
+       }
+      },
+      "serverInfo": {
+       "name": "claudinho-footer",
+       "version": "0.15.0"
+      }
+     },
+     "jsonrpc": "2.0",
+     "id": 1
+    }
+   ]
+  },
+  {
+   "label": "initialize newest",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "method": "initialize",
+    "params": {
+     "protocolVersion": "2025-11-25",
+     "capabilities": {},
+     "clientInfo": {
+      "name": "c",
+      "version": "1"
+     }
+    }
+   },
+   "responses": [
+    {
+     "result": {
+      "protocolVersion": "2025-11-25",
+      "capabilities": {
+       "tools": {
+        "listChanged": true
+       },
+       "resources": {
+        "listChanged": true
+       }
+      },
+      "serverInfo": {
+       "name": "claudinho-footer",
+       "version": "0.15.0"
+      }
+     },
+     "jsonrpc": "2.0",
+     "id": 2
+    }
+   ]
+  }
+ ],
+ "preinit": [
+  {
+   "label": "tools/list before initialize",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "tools/list",
+    "params": {}
+   },
+   "responses": [
+    {
+     "result": {
+      "tools": [
+       {
+        "name": "football_footer",
+        "title": "Claudinho (DEMO)",
+        "description": "Football countdown and live score from the local Claudinho ambient line.",
+        "inputSchema": {
+         "$schema": "http://json-schema.org/draft-07/schema#",
+         "type": "object",
+         "properties": {}
+        },
+        "annotations": {
+         "readOnlyHint": true,
+         "destructiveHint": false,
+         "openWorldHint": false
+        },
+        "execution": {
+         "taskSupport": "forbidden"
+        },
+        "_meta": {
+         "openai/ui": {
+          "entrypoints": [
+           {
+            "type": "statusline",
+            "resourceUri": "ui://claudinho/footer"
+           }
+          ]
+         }
+        },
+        "outputSchema": {
+         "$schema": "http://json-schema.org/draft-07/schema#",
+         "type": "object",
+         "properties": {
+          "line": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "line"
+         ],
+         "additionalProperties": false
+        }
+       }
+      ]
+     },
+     "jsonrpc": "2.0",
+     "id": 1
+    }
+   ]
+  },
+  {
+   "label": "ping before initialize",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "method": "ping"
+   },
+   "responses": [
+    {
+     "result": {},
+     "jsonrpc": "2.0",
+     "id": 2
+    }
+   ]
+  }
+ ]
+}

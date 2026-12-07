@@ -1,3 +1,4 @@
+import { relayThroughFooter } from './codex-relay';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -173,6 +174,10 @@ describe('statusline off the bundle', () => {
     };
     const v = ambientView(cache, { defaultCompetition: false, teamKind: 'club', flags: false, now: NOW });
     expect(v.line).toBe("⚽ BOU 2–1 BRE 50'");
+    // The opt-in Codex footer runs `ambient --json` and serves its line, with no football formatter.
+    const relayed = relayThroughFooter(JSON.stringify({ api: 1, ...v }));
+    expect(relayed.args).toEqual(['--no-color', 'ambient', '--json']);
+    expect(relayed.line).toBe(v.line);
     expect(v.live.items).toHaveLength(1);
     expect(v.live.items[0]?.home).toEqual({ code: 'BOU', name: 'Bournemouth', id: 'espn:349' });
     expect('flag' in (v.live.items[0]?.home ?? {})).toBe(false);

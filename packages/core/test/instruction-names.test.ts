@@ -111,7 +111,6 @@ const OUTSIDE: Record<string, string> = {
   EXTENDED_GLOB: 'a zsh option the release guide tells the maintainer about',
   CLAUDE_CODE_PLUGIN_DIRS: "an environment variable of Claude Code, the plugin's host",
   NPM_TOKEN: 'the secret the release does NOT use: named to say so',
-  additionalProperties: 'a JSON Schema keyword',
   headBranch: 'a field of the GitHub CLI output',
   // paths
   './node_modules/@biomejs/biome/configuration_schema.json': "a file of Biome's installed package",

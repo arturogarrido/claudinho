@@ -57,6 +57,9 @@ jobs:
       - name: MCP server stdio smoke
         run: pnpm -F @claudinho/mcp smoke:stdio
 
+      - name: Codex footer stdio smoke (offline)
+        run: node scripts/codex-footer/smoke.mjs
+
       # Tarball contents: nothing ships beyond dist/README/LICENSE, never a
       # .mcpb or anything under docs/ (and git must track nothing under docs/).
       - name: Pack contents guard

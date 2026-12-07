@@ -99,6 +99,7 @@ the plugin or those two rows, not both.
 | The live score under your Claude Code prompt | Claude Code's statusline | `claudinho init-statusline` |
 | The live score above your Claude Code prompt, a toast and a celebration on a goal, and a match pane | installs a Claude Code plugin | [Claude Code plugin](#claude-code-plugin) |
 | Claude Code to know the live score when you ask it something | adds a prompt hook (the plugin does this too) | `claudinho init-hook` |
+| The countdown and live score in Codex CLI | Codex CLI’s custom footer | `claudinho init codex` |
 | The live score in Cursor's terminal agent (Cursor CLI) | Cursor CLI's statusline | `claudinho init cursor` |
 | To ask your agent about football | adds an MCP server (a set of tools your agent can call) | [MCP server](#mcp-server-any-agent) |
 
@@ -284,6 +285,34 @@ model and the context in use. Prefer to paste the config yourself? `claudinho in
 prints it. To remove it: delete the `statusLine` block from `~/.cursor/cli-config.json` (the original
 is kept as `cli-config.json.claudinho.bak`). Cursor's prompt hook cannot pass the score to the model
 yet, so the score-aware hook is Claude Code only.
+
+### Codex CLI footer
+
+Claudinho includes an opt-in countdown and live-score footer for Codex CLI’s experimental custom statusline API
+(Codex 0.171.0 or later; validated on 0.174.0). With Codex on PATH:
+
+```bash
+claudinho follow premier-league --team Arsenal
+claudinho init codex
+```
+
+Restart Codex, open `/statusline` → **Choose a status line provider**, and select **Claudinho**. The footer uses the
+same competition, team, language and cache as `claudinho ambient --json`. Choose **Default status line** to restore
+Codex’s stock footer; `claudinho init codex --remove` removes the registration. `--print` previews the config.
+
+Setup asks Codex to edit its own user config (`config.toml` in `CODEX_HOME`, default `~/.codex`) through Codex’s
+versioned config API, then reads it back. It refuses when another config Codex reads from the directory you run it
+in (a trusted project’s `.codex/config.toml`, a system config) already defines the footer or turns the custom
+statusline off, and when the footer's own `disabled_tools` or `enabled_tools` hides its tool from the picker; a
+`--profile` chosen when Codex starts is not one setup sees. It never selects the footer for you.
+The nine football MCP tools remain a separate, unchanged server.
+
+While the footer is selected, Codex reads it about once a second. During a match (one listed live or finished in the
+last ten minutes, the syncing line, or from two minutes before a kickoff) a read can start one `claudinho ambient --json`
+process, about an eighth of one CPU core at that pace; otherwise one starts a minute, so a countdown can lag by up to
+a minute. After a refresh that fails, the footer shows `⚽ —` and the next one starts a minute later, in a match too.
+See the [setup details and repeatable offline demo](scripts/codex-footer/README.md) for a disposable Codex
+profile, synthetic match states, failure recovery and troubleshooting.
 
 ### MCP server (any agent)
 

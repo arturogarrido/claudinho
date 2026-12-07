@@ -33,8 +33,8 @@ a reporter time. Every statement below is checkable against the source in this r
 
 **No server, no listener.** The MCP server speaks **stdio only**: it binds no port and starts
 no HTTP server. The published bundle imports exactly `sdk/server/mcp.js`, `sdk/server/stdio.js`
-and `zod`; the SDK's HTTP transports are never loaded. The CLI and statusline likewise listen
-on nothing.
+and `zod`; the SDK's HTTP transports are never loaded. The CLI, the statusline and the Codex footer
+(a stdio provider in the CLI, written without the MCP SDK) likewise listen on nothing.
 
 **No credentials.** Claudinho requires no API key, token, or account, and handles none at
 runtime. Beyond its own `CLAUDINHO_*` options it reads only environment used for display and
@@ -93,7 +93,10 @@ on Windows), written only by `claudinho follow`: atomically, with mode 0600 set 
 replacing (never writing through) a symbolic link at its path; the MCP server reads it and writes
 nothing. The optional `init` commands modify your editor's own config
 (`~/.claude/settings.json` or `~/.cursor/cli-config.json`) after saving a one-time `.claudinho.bak`
-backup. Nothing is uploaded. See [PRIVACY.md](PRIVACY.md) for the full data-handling picture.
+backup. `claudinho init codex` instead asks Codex to edit its own user config (`config.toml` in `CODEX_HOME`,
+default `~/.codex`) through `codex app-server`'s versioned config API: one entry, `mcp_servers.claudinho-footer`,
+and the `features.tui_extensions_statusline` flag; Codex writes the file, and `--remove` takes the entry out.
+Nothing is uploaded. See [PRIVACY.md](PRIVACY.md) for the full data-handling picture.
 
 **Untrusted input is treated as untrusted.** Feed responses and local cache files enter through
 one trust boundary (`packages/core/src/trust/`) and leave as domain types or as a stated reason
@@ -192,8 +195,8 @@ Each property names the negative control that should make it fail. A property te
 been made to fail is pinning nothing, so every one of them was verified to go red with its rule
 reverted.
 
-**Subprocesses.** Two kinds, each started from an argument array; Claudinho writes no shell
-command line. (1) The statusline spawns a detached background refresher via
+**Subprocesses.** Four kinds, each started from an argument array; Claudinho writes no shell
+command line but the one in (4). (1) The statusline spawns a detached background refresher via
 `spawn(process.execPath, [entry, '_refresh', '--source', source])` (`packages/cli/src/refresh.ts`),
 never with `shell: true`. (2) The Claude Code plugin (`packages/plugin/hooks/register.tsx`) runs the installed
 CLI through Claude Code's process API (`$.process.run`) at three sites: `claudinho ambient --json`
@@ -208,6 +211,11 @@ global-bin folders of Volta, pnpm, Bun, npm and `~/.local/bin`), then `/opt/home
 environment applies. `PATH`-resolved execution is worth knowing about: on a machine whose `PATH`, home folder or
 one of the folders above an attacker already controls, `claudinho`
 could resolve to their binary, though such an attacker can generally run code anyway.
+(3) The Codex footer, once selected in Codex, runs `claudinho --no-color ambient --json` with its own Node executable
+and the CLI's own entry file (`packages/cli/src/codex/footer.ts`): one at a time, killed after 700 ms, its output read
+up to 1 MiB, with the environment Codex hands its MCP servers. (4) `claudinho init codex` runs `codex app-server`
+(`packages/cli/src/codex/rpc.ts`) for at most 15 seconds, its replies read up to 2 MiB; on Windows it starts it
+through the shell, with the constant text `codex app-server` (npm installs Codex as `codex.cmd`).
 
 ### Things genuinely worth reporting
 
