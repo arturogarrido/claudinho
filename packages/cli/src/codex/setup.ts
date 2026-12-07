@@ -31,7 +31,9 @@ const MIN_CODEX: readonly [number, number, number] = [0, 171, 0];
  * entry; the headroom covers paths up to Linux's PATH_MAX.
  */
 export const WRITE_HEADROOM = 256 * 1024;
-const TOO_LARGE = 'Nothing was changed: the Codex config is too large for setup to read back a write within its limit. claudinho init codex --print prints the entry to add by hand.';
+/** The install refusal: the rule it applied, from the reply's counted bytes (rounded up to KiB) and the two bounds. */
+const tooLarge = (bytes: number): string =>
+  `Nothing was changed: the config Codex returned is ${Math.ceil(bytes / 1024)} KiB, and setup keeps ${WRITE_HEADROOM / 1024} KiB free under its ${REPLY_LIMIT / 1024 / 1024} MiB read limit so it can read its own write back. claudinho init codex --print prints the entry to write by hand.`;
 const UNCERTAIN = 'Codex accepted the change, but the configuration read back does not confirm it: another setup may have run at the same time. Inspect it with codex mcp get claudinho-footer, then rerun the same claudinho init codex command.';
 const READ_BACK_TOO_LARGE = 'Codex accepted the change, but its config is now too large for setup to read back within its limit, so setup cannot confirm it. claudinho init codex --print (or --print --remove) prints the manual steps.';
 
@@ -185,7 +187,7 @@ export async function configureCodex(opts: CodexSetupOptions, registration: Regi
   const plan = planCodexSetup(read, registration, remove);
   if (plan.edits.length) {
     // An install grows the reply; one planned from a reply without the headroom could not read its own write back.
-    if (!remove && replyBytes(read) > REPLY_LIMIT - WRITE_HEADROOM) throw new Error(TOO_LARGE);
+    if (!remove && replyBytes(read) > REPLY_LIMIT - WRITE_HEADROOM) throw new Error(tooLarge(replyBytes(read)));
     const result = obj(await request('config/batchWrite', { ...plan, reloadUserConfig: false }));
     if (result.status !== 'ok' || result.overriddenMetadata != null) {
       throw new Error('Codex did not confirm an effective config update. Settings may have been saved but overridden; inspect Codex configuration before retrying.');

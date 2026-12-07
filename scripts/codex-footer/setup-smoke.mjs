@@ -60,9 +60,18 @@ try {
   // print --remove names the check before the removal, and the command it owns. The check is the user config file and
   // the removal a hand edit of it: no Codex command (0.171 to 0.173 rewrite every server on `codex mcp remove`).
   const printedRemove = ok('--print', '--remove');
-  assert.ok(!printedRemove.includes('codex mcp'), printedRemove);
+  // Every printed line is a comment, so nothing runs if the steps are pasted into a shell; no Codex command is named
+  // outside the two value lines (a path may hold any text: Codex reads those two back below).
+  // A shell skips a line only when it starts with `#` or holds nothing but ASCII spaces and tabs: a carriage return or a
+  // no-break space alone is a command to /bin/sh. The rule is checked on the printed text with each fixture appended.
+  const inert = (text) => text.split('\n').every((line) => line.startsWith('#') || /^[ \t]*$/.test(line));
+  assert.ok(inert(printedRemove), printedRemove);
+  for (const [fixture, want] of [[' \t', true], ['\r \t', false], ['\r', false], ['\u00a0', false], ['hello', false]]) {
+    assert.equal(inert(`${printedRemove}\n${fixture}\n`), want, `the shell-inert rule on ${JSON.stringify(fixture)}`);
+  }
+  const prose = printedRemove.split('\n').filter((line) => !/^#\s*(command|args) = /.test(line)).join('\n');
+  assert.ok(!prose.includes('codex mcp'), printedRemove);
   assert.ok(printedRemove.indexOf('[mcp_servers.claudinho-footer]') >= 0 && printedRemove.indexOf('[mcp_servers.claudinho-footer]') < printedRemove.indexOf('delete that table'), printedRemove);
-  assert.ok(printedRemove.includes(provider), printedRemove);
   // The printed values, judged by Codex's own TOML reader: the two lines in a fresh profile read back as this
   // installation's command and args.
   const lines = printedRemove.split('\n').map((line) => line.replace(/^#\s*/, '')).filter((line) => /^(command|args) = /.test(line));
