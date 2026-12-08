@@ -10,6 +10,7 @@
  * the everyday pool.
  */
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { DISCLAIMER, type GroupStandings, type ProviderAdapter, SUPPORTED } from '@claudinho/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,6 +18,7 @@ import { cmdStar, cmdTable, cmdVibe } from '../src/commands';
 import type { CliConfig } from '../src/config';
 import { makeT } from '../src/i18n';
 import { TOURNAMENT_COMPLETE_LINE } from '../src/statusline';
+import { TAGLINE } from '../src/tagline';
 import { described } from './config-of';
 
 const REST = SUPPORTED.length - 4;
@@ -55,6 +57,23 @@ describe('--help (the built CLI)', () => {
     // The help's footer line, spelled out (not built from the constants it is made of).
     expect(help).toContain('Claudinho is an independent fan project. Not affiliated with FIFA, any confederation, league or club, or Anthropic.');
     expect(help).not.toMatch(/—/);
+  });
+});
+
+describe('the tagline is the package sentence', () => {
+  // One sentence, three copies: `--help` and `star` say `TAGLINE`, npm lists the cli package's description, and the
+  // root package.json says it whole. Only the framing clause was pinned before, so the place list could go stale.
+  const description = (rel: string) => {
+    const pkg = JSON.parse(readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8')) as { description?: unknown };
+    return String(pkg.description);
+  };
+
+  it('the cli package.json description starts with it', () => {
+    expect(description('../package.json').startsWith(`${TAGLINE} `)).toBe(true);
+  });
+
+  it('the root package.json description is it', () => {
+    expect(description('../../../package.json')).toBe(TAGLINE);
   });
 });
 
