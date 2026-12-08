@@ -48,10 +48,11 @@ function cfg(over: Partial<CliConfig> = {}): CliConfig {
 }
 
 describe('--help (the built CLI)', () => {
-  it('says the framing with the count the table gives, carries the one disclaimer, and has no em-dash', () => {
-    // Commander wraps the description at the help width (80 columns when stdout is not a terminal), so the
-    // sentence is looked for on collapsed whitespace, as the Markdown guards look for theirs.
+  it('says the tagline whole, with the count the table gives, carries the one disclaimer, and has no em-dash', () => {
+    // The root help wraps the description at the help width (`HELP_WIDTH`, 79 columns), so the sentence is looked
+    // for on collapsed whitespace, as the Markdown guards look for theirs.
     const help = execFileSync(process.execPath, [CLI, '--help'], { encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } }).replace(/\s+/g, ' ');
+    expect(help).toContain(TAGLINE);
     expect(help).toContain(FRAMING);
     expect(help).toContain(DISCLAIMER);
     // The help's footer line, spelled out (not built from the constants it is made of).
@@ -62,10 +63,12 @@ describe('--help (the built CLI)', () => {
 
 describe('the tagline is the package sentence', () => {
   // One sentence, three copies: `--help` and `star` say `TAGLINE`, npm lists the cli package's description, and the
-  // root package.json says it whole. Only the framing clause was pinned before, so the place list could go stale.
+  // root package.json says it whole. These tests hold the copies to one another, so changing one alone fails; they
+  // do not check that the sentence names every place the CLI goes (all three stale together pass).
   const description = (rel: string) => {
     const pkg = JSON.parse(readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8')) as { description?: unknown };
-    return String(pkg.description);
+    expect(typeof pkg.description, rel).toBe('string');
+    return pkg.description as string;
   };
 
   it('the cli package.json description starts with it', () => {
@@ -78,9 +81,15 @@ describe('the tagline is the package sentence', () => {
 });
 
 describe('star', () => {
-  it('says the framing and has no em-dash', () => {
+  it('says the tagline whole, then the one disclaimer, and has no em-dash', () => {
     cmdStar({ cfg: cfg(), t: makeT('en') } as never);
+    expect(text()).toContain(TAGLINE);
     expect(text()).toContain(FRAMING);
+    const lines = text()
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+    expect(lines.at(-1)).toBe(DISCLAIMER);
     expect(text()).not.toMatch(/—/);
   });
 });
