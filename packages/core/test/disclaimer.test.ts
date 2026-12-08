@@ -49,10 +49,19 @@ describe('the disclaimer constant', () => {
   });
 });
 
+/**
+ * npm keeps the first 255 characters of a description (the packument, `npm view` and the search API, measured on
+ * Dec 7, 2026): a longer one is listed cut, before the disclaimer that ends it.
+ */
+const NPM_DESCRIPTION_MAX = 255;
+
 describe('the static copies carry the constant', () => {
-  it('the three npm descriptions end with it', () => {
+  it('the three npm descriptions end with it, inside the 255 characters npm keeps', () => {
     for (const rel of ['packages/cli/package.json', 'packages/mcp/package.json', 'packages/core/package.json']) {
-      expect(String(json(rel).description), rel).toMatch(new RegExp(`${escapeRe(disclaimerLine())}$`));
+      const description = json(rel).description;
+      expect(typeof description, rel).toBe('string');
+      expect(String(description), rel).toMatch(new RegExp(`${escapeRe(disclaimerLine())}$`));
+      expect(String(description).length, rel).toBeLessThanOrEqual(NPM_DESCRIPTION_MAX);
     }
   });
 
