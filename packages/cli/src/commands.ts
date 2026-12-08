@@ -2661,6 +2661,7 @@ export function cmdStar(ctx: Ctx): void {
   out();
   out('  ' + c.dim('Built for devs & fans · #VibingLaVidaLoca ⚽'));
   out('  ' + c.dim(TAGLINE));
+  out('  ' + disclaimer(ctx.t, c));
   out();
 }
 

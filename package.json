@@ -2,7 +2,7 @@
   "name": "claudinho-monorepo",
   "version": "0.0.0",
   "private": true,
-  "description": "Live football scores, fixtures and standings in your terminal and your Claude Code and Cursor CLI statusline, for the competition you follow: the World Cup, the Premier League, LALIGA, the Champions League and 12 more.",
+  "description": "Live football scores, fixtures and standings in your terminal, and the score in your Claude Code or Cursor CLI statusline and Codex CLI footer, for the competition you follow: the World Cup, the Premier League, LALIGA, the Champions League and 12 more.",
   "type": "module",
   "license": "MIT",
   "author": "Arturo Garrido",

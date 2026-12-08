@@ -10,6 +10,7 @@
  * the everyday pool.
  */
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { DISCLAIMER, type GroupStandings, type ProviderAdapter, SUPPORTED } from '@claudinho/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,6 +18,7 @@ import { cmdStar, cmdTable, cmdVibe } from '../src/commands';
 import type { CliConfig } from '../src/config';
 import { makeT } from '../src/i18n';
 import { TOURNAMENT_COMPLETE_LINE } from '../src/statusline';
+import { TAGLINE } from '../src/tagline';
 import { described } from './config-of';
 
 const REST = SUPPORTED.length - 4;
@@ -46,10 +48,11 @@ function cfg(over: Partial<CliConfig> = {}): CliConfig {
 }
 
 describe('--help (the built CLI)', () => {
-  it('says the framing with the count the table gives, carries the one disclaimer, and has no em-dash', () => {
-    // Commander wraps the description at the help width (80 columns when stdout is not a terminal), so the
-    // sentence is looked for on collapsed whitespace, as the Markdown guards look for theirs.
+  it('says the tagline whole, with the count the table gives, carries the one disclaimer, and has no em-dash', () => {
+    // The root help wraps the description at the help width (`HELP_WIDTH`, 79 columns), so the sentence is looked
+    // for on collapsed whitespace, as the Markdown guards look for theirs.
     const help = execFileSync(process.execPath, [CLI, '--help'], { encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } }).replace(/\s+/g, ' ');
+    expect(help).toContain(TAGLINE);
     expect(help).toContain(FRAMING);
     expect(help).toContain(DISCLAIMER);
     // The help's footer line, spelled out (not built from the constants it is made of).
@@ -58,12 +61,52 @@ describe('--help (the built CLI)', () => {
   });
 });
 
+describe('the tagline and the npm listing', () => {
+  // `--help` and `star` say `TAGLINE`, and the root package.json says it whole. The cli package's npm description is a
+  // shorter form: npm keeps 255 characters of a description (the packument, `npm view`, the search API), and core's
+  // disclaimer test requires the disclaimer to end it, so the whole description must fit for the listing to show it.
+  const description = (rel: string) => {
+    const pkg = JSON.parse(readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8')) as { description?: unknown };
+    expect(typeof pkg.description, rel).toBe('string');
+    return pkg.description as string;
+  };
+
+  it('the cli package.json description fits the 255 characters npm keeps, so its closing disclaimer is listed', () => {
+    const listing = description('../package.json');
+    expect(listing.length).toBeLessThanOrEqual(255);
+    expect(listing.endsWith(DISCLAIMER)).toBe(true);
+    expect(listing).toContain('Codex CLI');
+  });
+
+  it('the root package.json description is the tagline', () => {
+    expect(description('../../../package.json')).toBe(TAGLINE);
+  });
+});
+
 describe('star', () => {
-  it('says the framing and has no em-dash', () => {
+  it('says the tagline whole, then the one disclaimer, and has no em-dash', () => {
     cmdStar({ cfg: cfg(), t: makeT('en') } as never);
+    expect(text()).toContain(TAGLINE);
     expect(text()).toContain(FRAMING);
+    const lines = text()
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+    expect(lines.at(-1)).toBe(DISCLAIMER);
     expect(text()).not.toMatch(/—/);
   });
+
+  for (const lang of ['es', 'pt', 'fr'] as const) {
+    it(`${lang}: ends with the disclaimer in that language`, () => {
+      cmdStar({ cfg: cfg({ lang }), t: makeT(lang) } as never);
+      const lines = text()
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean);
+      expect(lines.at(-1)).toBe(makeT(lang)('disclaimer'));
+      expect(lines.at(-1)).not.toBe(DISCLAIMER);
+    });
+  }
 });
 
 describe('the sign-off and the statusline line', () => {
