@@ -75,6 +75,7 @@ describe('the tagline and the npm listing', () => {
     const listing = description('../package.json');
     expect(listing.length).toBeLessThanOrEqual(255);
     expect(listing.endsWith(DISCLAIMER)).toBe(true);
+    expect(listing).toContain('Codex CLI');
   });
 
   it('the root package.json description is the tagline', () => {
