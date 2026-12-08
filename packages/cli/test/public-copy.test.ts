@@ -61,21 +61,23 @@ describe('--help (the built CLI)', () => {
   });
 });
 
-describe('the tagline is the package sentence', () => {
-  // One sentence, three copies: `--help` and `star` say `TAGLINE`, npm lists the cli package's description, and the
-  // root package.json says it whole. These tests hold the copies to one another, so changing one alone fails; they
-  // do not check that the sentence names every place the CLI goes (all three stale together pass).
+describe('the tagline and the npm listing', () => {
+  // `--help` and `star` say `TAGLINE`, and the root package.json says it whole. The cli package's npm description is a
+  // shorter form: npm keeps 255 characters of a description (the packument, `npm view`, the search API), and core's
+  // disclaimer test requires the disclaimer to end it, so the whole description must fit for the listing to show it.
   const description = (rel: string) => {
     const pkg = JSON.parse(readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8')) as { description?: unknown };
     expect(typeof pkg.description, rel).toBe('string');
     return pkg.description as string;
   };
 
-  it('the cli package.json description starts with it', () => {
-    expect(description('../package.json').startsWith(`${TAGLINE} `)).toBe(true);
+  it('the cli package.json description fits the 255 characters npm keeps, so its closing disclaimer is listed', () => {
+    const listing = description('../package.json');
+    expect(listing.length).toBeLessThanOrEqual(255);
+    expect(listing.endsWith(DISCLAIMER)).toBe(true);
   });
 
-  it('the root package.json description is it', () => {
+  it('the root package.json description is the tagline', () => {
     expect(description('../../../package.json')).toBe(TAGLINE);
   });
 });
@@ -92,6 +94,18 @@ describe('star', () => {
     expect(lines.at(-1)).toBe(DISCLAIMER);
     expect(text()).not.toMatch(/—/);
   });
+
+  for (const lang of ['es', 'pt', 'fr'] as const) {
+    it(`${lang}: ends with the disclaimer in that language`, () => {
+      cmdStar({ cfg: cfg({ lang }), t: makeT(lang) } as never);
+      const lines = text()
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean);
+      expect(lines.at(-1)).toBe(makeT(lang)('disclaimer'));
+      expect(lines.at(-1)).not.toBe(DISCLAIMER);
+    });
+  }
 });
 
 describe('the sign-off and the statusline line', () => {

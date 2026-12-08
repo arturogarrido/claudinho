@@ -1,6 +1,6 @@
 /**
- * The root package.json (private: nobody's listing) says the cli package's
- * first sentence (0.11 · 2.7), and so carries the framing's count: it is pinned
+ * The root package.json (private: nobody's listing) says the CLI's one line,
+ * `TAGLINE` (0.11 · 2.7), and so carries the framing's count: it is pinned
  * to the supported table like every other static copy that carries it, so a
  * new row fails here too until the sentence is updated. The sentence itself is
  * pinned to the CLI's `TAGLINE` by the cli package's public-copy test; this
