@@ -296,6 +296,10 @@ claudinho follow premier-league --team Arsenal
 claudinho init codex
 ```
 
+<p align="center">
+  <img src=".github/assets/codex-footer.png" alt="Codex CLI with the Claudinho footer under its prompt: a countdown that reads GDL vs MTY in 3m" width="640">
+</p>
+
 Restart Codex, open `/statusline` → **Choose a status line provider**, and select **Claudinho**. The footer uses the
 same competition, team, language and cache as `claudinho ambient --json`. Choose **Default status line** to restore
 Codex’s stock footer; `claudinho init codex --remove` removes the registration. `--print` previews the config.
