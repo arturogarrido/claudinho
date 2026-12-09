@@ -65,18 +65,19 @@ describe('the framing', () => {
     const counting = /\b(\d{2}|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty) (?:(?:supported )?competitions\b|supported\b)/gi;
     const counts = /\b(?:\d{2}|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty) (?:supported )?competitions\b/i;
     // Every number is read in the whole file, whitespace collapsed: a stale count anywhere in it fails (`server.json`'s
-    // environment help included). A JSON file is read as its parsed strings, so an escaped space (`\u00a0`) is a
-    // space. The count a JSON listing must STATE is read in its description alone (one in its keywords is not listed).
+    // environment help included). A JSON file is read as its parsed strings, each on its own: an escaped space
+    // (`\u00a0`) is a space, and two separate strings ("node-22", "competitions") are not one count. The count a JSON
+    // listing must STATE is read in its description alone (one in its keywords is not listed).
     const strings = (v: unknown): string[] =>
       typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(strings) : [];
-    const whole = (rel: string) => collapsed(rel.endsWith('.json') ? strings(json(rel)).join(' ') : read(rel));
-    const listed = (rel: string) => (rel.endsWith('.json') ? collapsed(String(json(rel).description)) : whole(rel));
+    const texts = (rel: string) => (rel.endsWith('.json') ? strings(json(rel)) : [read(rel)]).map(collapsed);
+    const listed = (rel: string) => (rel.endsWith('.json') ? collapsed(String(json(rel).description)) : collapsed(read(rel)));
     // The guides (PR C) hold the conventions' moved narration, counts included: every file under guides/ counts the
     // table too (the framing and the dash rule stay on their own lists; a guide may carry em dashes as AGENTS.md does).
     const guides = walk('guides').filter((f) => f.endsWith('.md'));
     expect(guides.length, 'guides/ holds at least one markdown file').toBeGreaterThan(0);
     for (const rel of ['packages/mcp/server.json', 'packages/core/package.json', 'AGENTS.md', 'packages/cli/README.md', 'packages/core/README.md', ...guides]) {
-      const hits = [...whole(rel).matchAll(counting)].map((m) => String(m[1]).toLowerCase());
+      const hits = texts(rel).flatMap((t) => [...t.matchAll(counting)]).map((m) => String(m[1]).toLowerCase());
       if (!rel.startsWith('guides/')) expect(listed(rel), `${rel} counts the supported set`).toMatch(counts);
       for (const hit of hits) expect(hit === String(n) || hit === WORDS[n], `${rel}: "${hit} competitions"`).toBe(true);
     }
