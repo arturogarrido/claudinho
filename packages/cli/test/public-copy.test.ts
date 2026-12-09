@@ -63,19 +63,16 @@ describe('--help (the built CLI)', () => {
 
 describe('the tagline and the npm listing', () => {
   // `--help` and `star` say `TAGLINE`, and the root package.json says it whole. The cli package's npm description is a
-  // shorter form: npm keeps 255 characters of a description (the packument, `npm view`, the search API), and core's
-  // disclaimer test requires the disclaimer to end it, so the whole description must fit for the listing to show it.
+  // shorter form: npm keeps 255 characters of a description, and the disclaimer ends it; core's disclaimer test pins
+  // both for all three packages. This one pins what the cli's own listing names.
   const description = (rel: string) => {
     const pkg = JSON.parse(readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8')) as { description?: unknown };
     expect(typeof pkg.description, rel).toBe('string');
     return pkg.description as string;
   };
 
-  it('the cli package.json description fits the 255 characters npm keeps, so its closing disclaimer is listed', () => {
-    const listing = description('../package.json');
-    expect(listing.length).toBeLessThanOrEqual(255);
-    expect(listing.endsWith(DISCLAIMER)).toBe(true);
-    expect(listing).toContain('Codex CLI');
+  it('the cli package.json description names Codex CLI', () => {
+    expect(description('../package.json')).toContain('Codex CLI');
   });
 
   it('the root package.json description is the tagline', () => {
