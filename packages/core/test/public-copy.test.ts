@@ -14,7 +14,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { SUPPORTED } from '../src';
+import { capabilitiesOf, SUPPORTED } from '../src';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
@@ -81,6 +81,36 @@ describe('the framing', () => {
       if (!rel.startsWith('guides/')) expect(listed(rel), `${rel} counts the supported set`).toMatch(counts);
       for (const hit of hits) expect(hit === String(n) || hit === WORDS[n], `${rel}: "${hit} competitions"`).toBe(true);
     }
+  });
+});
+
+describe('the leads claim only what every competition offers', () => {
+  // A listing's lead speaks for the whole supported set, so it names standings only while every row has a table. One
+  // row has none (`standings: 'none'`, a knockout cup), so the leads say scores and fixtures, and a lead that names
+  // standings qualifies them ("standings where offered", core's). The day every row has a table this fails on purpose:
+  // the leads may name standings again, and the rule goes.
+  const LEADS = [
+    { rel: 'package.json', text: () => String(json('package.json').description) },
+    { rel: 'packages/cli/src/tagline.ts', text: () => collapsed(read('packages/cli/src/tagline.ts')) },
+    ...['packages/cli/package.json', 'packages/mcp/package.json', 'packages/core/package.json', 'packages/mcp/server.json', '.cursor-plugin/plugin.json'].map(
+      (rel) => ({ rel, text: () => collapsed(String(json(rel).description)) }),
+    ),
+    // A README's lead is its first bold run (the package's npm page opens with it).
+    ...['packages/cli/README.md', 'packages/mcp/README.md', 'packages/core/README.md', '.cursor-plugin/README.md'].map((rel) => ({
+      rel,
+      text: () => collapsed(read(rel)).match(/\*\*(.+?)\*\*/)?.[1] ?? '',
+    })),
+  ];
+  const claim = /\b(?:scores|fixtures),?(?: and)? standings\b(?! where offered)/i;
+
+  it('every lead is read', () => {
+    for (const { rel, text } of LEADS) expect(text().length, rel).toBeGreaterThan(40);
+  });
+
+  it('no lead claims standings for the whole set while a competition has none', () => {
+    const everyTable = SUPPORTED.every((row) => capabilitiesOf(row.slug).standings === 'offered');
+    expect(everyTable, 'a row has no table (once every row has one, the leads may name standings: drop this rule)').toBe(false);
+    for (const { rel, text } of LEADS) expect(text(), rel).not.toMatch(claim);
   });
 });
 

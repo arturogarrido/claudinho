@@ -4,8 +4,8 @@
 
 # @claudinho/mcp ⚽
 
-**An MCP server that lets your coding agent answer football questions: live scores, fixtures
-and standings for the competition you follow: the World Cup, the Premier
+**An MCP server that lets your coding agent answer football questions: live scores and
+fixtures for the competition you follow: the World Cup, the Premier
 League, LALIGA, the Champions League and 12 more.** It works in Claude Code, Cursor, Codex, Claude
 Desktop, Windsurf, Zed, VS Code and any MCP client that runs a local (stdio) server. No API key, no
 signup, no account.

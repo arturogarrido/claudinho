@@ -12,4 +12,4 @@ const NAMED = ['the World Cup', 'the Premier League', 'LALIGA', 'the Champions L
  * no edit here; the static copies of the same sentence (the listings, the
  * READMEs) are pinned to the table by core's public-copy test.
  */
-export const TAGLINE = `Live football scores, fixtures and standings in your terminal, and the score in your Claude Code or Cursor CLI statusline and Codex CLI footer, for the competition you follow: ${NAMED.join(', ')} and ${SUPPORTED.length - NAMED.length} more.`;
+export const TAGLINE = `Live football scores and fixtures in your terminal, and the score in your Claude Code or Cursor CLI statusline and Codex CLI footer, for the competition you follow: ${NAMED.join(', ')} and ${SUPPORTED.length - NAMED.length} more.`;
