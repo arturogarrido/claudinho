@@ -71,7 +71,7 @@ describe('the tagline and the npm listing', () => {
     return pkg.description as string;
   };
 
-  it('the cli package.json description names the Codex CLI footer', () => {
+  it('the cli package.json description names Codex CLI', () => {
     expect(description('../package.json')).toContain('Codex CLI');
   });
 
