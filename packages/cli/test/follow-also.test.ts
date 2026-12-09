@@ -480,6 +480,7 @@ describe('the program hands both options to the command', () => {
 const match = (over: Partial<Match>): Match => ({
   id: '800000001',
   stage: 'REGULAR',
+  venue: 'Emirates Stadium',
   kickoff: '2026-10-11T14:00:00.000Z',
   home: ARS,
   away: CHE,

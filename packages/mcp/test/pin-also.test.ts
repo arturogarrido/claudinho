@@ -20,6 +20,7 @@ const MEX = { id: 'espn:203', code: 'MEX', name: 'Mexico' };
 const fixture = (id: string, home: Match['home'], away: Match['away']): Match => ({
   id,
   stage: 'REGULAR',
+  venue: 'Emirates Stadium',
   kickoff: '2026-10-11T14:00:00.000Z',
   home,
   away,

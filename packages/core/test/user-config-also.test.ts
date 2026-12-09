@@ -11,7 +11,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { pinsElsewhere, pinUnder, readUserConfig, type UserConfig } from '../src';
+import { humanLabel, pinsElsewhere, pinUnder, readUserConfig, type UserConfig } from '../src';
 
 const tmp = mkdtempSync(join(tmpdir(), 'claudinho-also-'));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -119,6 +119,20 @@ describe('reading the extra entries', () => {
   it('only the known keys of an entry are kept, its code upper-cased as the main team\'s is', () => {
     const read = readBack({ ...PL, also: [{ competition: 'uefa.champions', pace: 5, team: { ...ARS, code: 'ars', crest: 'x' } }] });
     expect(read.also).toEqual([CL_ARS]);
+  });
+});
+
+describe('the read\'s bound holds every file `follow` can write', () => {
+  it('three teams whose labels fill their bounds with the largest characters a label may hold read back whole', () => {
+    // One column, four bytes, and three combining marks of four bytes each: the most bytes a label's bounds let through.
+    const wide = '\u{10400}\u{1E8D0}\u{1E8D1}\u{1E8D2}'.repeat(200);
+    const team = { id: `espn:${'9'.repeat(20)}`, code: humanLabel(wide, 8), name: humanLabel(wide) };
+    expect(Buffer.byteLength(team.name)).toBe(1600);
+    const file = { version: 1, competition: `aaa.${'a'.repeat(60)}`, team, also: ['b', 'c'].map((x) => ({ competition: `aaa.${x.repeat(60)}`, team })) };
+    const p = join(tmp, 'widest.json');
+    // As `follow` writes it.
+    writeFileSync(p, `${JSON.stringify(file, null, 2)}\n`);
+    expect(readUserConfig(p)).toEqual({ kind: 'read', config: file });
   });
 });
 

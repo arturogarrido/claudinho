@@ -65,8 +65,13 @@ export type NoConfigReason = 'absent' | 'symlink' | 'unreadable' | 'malformed' |
 /** What one read of the config file found. */
 export type UserConfigRead = { kind: 'read'; config: UserConfig } | { kind: 'none'; reason: NoConfigReason };
 
-/** The bound on the config file, in bytes: a real one, its extra entries included, is under 1024. */
-export const MAX_CONFIG_BYTES = 4096;
+/**
+ * The bound on the config file, in bytes. A real one, its extra entries
+ * included, is under 1024; this holds every file `follow` can write, three
+ * teams whose labels fill their bounds (columns and code points) with the
+ * largest characters included, so a file written is never one refused.
+ */
+export const MAX_CONFIG_BYTES = 8192;
 
 /** The environment a path rule reads: only the variables named below. */
 type PathEnv = Readonly<Record<string, string | undefined>>;
