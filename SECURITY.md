@@ -47,7 +47,8 @@ arguments), and when `claudinho table` draws in colour, cli-table3 loads `@color
 reads `FORCE_COLOR`, `CI` (then `TRAVIS`, `CIRCLECI`, `APPVEYOR`, `GITLAB_CI` and `CI_NAME`),
 `TEAMCITY_VERSION`, `TERM`, `TERM_PROGRAM` (then `TERM_PROGRAM_VERSION`) and `COLORTERM`. The MCP
 SDK modules the server loads, and zod, read none of their own. It reads one file of its own as input: the config file, `config.json` in the config directory,
-which holds the competition and team chosen with `claudinho follow`; it is read through the
+which holds the competition and team chosen with `claudinho follow`, and up to two more teams, each
+with its own competition; it is read through the
 same bounded, non-blocking reader as the cache, never through a symbolic link, and believed
 only field by field (a value that fails its grammar is no saved choice, never a guess).
 

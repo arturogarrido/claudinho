@@ -75,7 +75,8 @@ The behavior differs by component:
 - Your **choice** is a small **config file on your own machine**: `config.json` in your config
   directory (`$XDG_CONFIG_HOME/claudinho`, falling back to `%APPDATA%\claudinho` on Windows and
   `~/.config/claudinho` elsewhere). It holds the competition you chose and, if you pinned one, a
-  team (its provider id, code and name). It is written only by `claudinho follow` (readable by
+  team (its provider id, code and name), and up to two more teams, each with its own competition,
+  if you added them. It is written only by `claudinho follow` (readable by
   you alone), read locally by the CLI, the statusline, the hook and the MCP server, never sent
   anywhere, and `claudinho follow off` deletes it.
 - The **MCP server** keeps its cache **in memory only**: a short-lived in-process cache for

@@ -16,7 +16,12 @@ import { attachFetchMeta, EspnAdapter, type Match, type ProviderAdapter } from '
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { writeState } from '../src/cache';
 vi.mock('node:child_process', () => ({ spawn: vi.fn(() => ({ unref: vi.fn() })) }));
-import { cmdAmbient, cmdFollow, cmdNext, cmdPrompt, InputError } from '../src/commands';
+// Colours on wherever a context asks for them, whatever this process's terminal is (the contexts here do not, but one).
+vi.mock('picocolors', async () => {
+  const actual = (await vi.importActual('picocolors')) as { default: { createColors: (enabled?: boolean) => unknown } };
+  return { default: actual.default.createColors(true) };
+});
+import { cmdAmbient, cmdFollow, cmdHook, cmdNext, cmdPrompt, cmdVibe, InputError } from '../src/commands';
 import { resolveConfig } from '../src/config';
 import { makeT } from '../src/i18n';
 import { buildProgram } from '../src/program';
@@ -35,7 +40,7 @@ const PL_ARS = { version: 1, competition: 'eng.1', team: ARS };
 const STATS = ['gamesPlayed', 'wins', 'ties', 'losses', 'pointsFor', 'pointsAgainst', 'pointDifferential', 'points', 'rank'];
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
 /** A club competition whose one table holds Arsenal, Chelsea and two clubs coded CAR; every request recorded. */
-function feed(competition: string, name: string) {
+function feed(competition: string, name: string, during?: () => void) {
   const urls: string[] = [];
   const sides = [
     { id: '359', abbreviation: 'ARS', displayName: 'Arsenal' },
@@ -46,6 +51,7 @@ function feed(competition: string, name: string) {
   const fetchImpl = (async (input: unknown) => {
     const url = String(input);
     urls.push(url);
+    during?.();
     if (url.includes('/standings')) {
       return json({ children: [{ name, standings: { entries: sides.map((team, i) => ({ team, stats: STATS.map((s) => ({ name: s, value: s === 'rank' ? i + 1 : 0 })) })) } }] });
     }
@@ -173,7 +179,7 @@ describe('follow --also, refused: nothing written, nothing asked', () => {
     const { adapter, urls } = feed('eng.1', '2026-27 English Premier League');
     for (const team of ['Arsenal', undefined]) {
       expect(await refused(() => cmdFollow(undefined, { also: 'premier-league', ...(team ? { team } : {}) }, ctxOf(adapter)))).toBe(
-        'Premier League is the competition you follow: claudinho follow premier-league --team <name> pins a team there.',
+        'Premier League is your saved competition: claudinho follow premier-league --team <name> pins a team there.',
       );
     }
     expect(urls).toEqual([]);
@@ -183,13 +189,13 @@ describe('follow --also, refused: nothing written, nothing asked', () => {
     put({ ...PL_ARS, also: [CL_ARS, NL_MEX] });
     const { adapter, urls } = feed('esp.1', '2026-27 LALIGA');
     expect(await refused(() => cmdFollow(undefined, { also: 'laliga', team: 'Barcelona' }, ctxOf(adapter)))).toBe(
-      'You follow three already (Premier League, Champions League, Concacaf Nations League). Drop one first: claudinho follow --drop <competition>',
+      'You have three saved already (Premier League, Champions League, Concacaf Nations League). Drop one first: claudinho follow --drop <competition>',
     );
     expect(urls).toEqual([]);
   });
 
   it('with no competition followed yet', async () => {
-    expect(await refused(() => cmdFollow(undefined, { also: 'world-cup', team: 'Mexico' }, ctxOf()))).toBe('Choose the competition you follow first: claudinho follow <alias>. Then add this one.');
+    expect(await refused(() => cmdFollow(undefined, { also: 'world-cup', team: 'Mexico' }, ctxOf()))).toBe('Save a competition first: claudinho follow <alias>. Then add this one.');
     expect(existsSync(configFile)).toBe(false);
   });
 
@@ -219,6 +225,8 @@ describe('follow --also, refused: nothing written, nothing asked', () => {
       [undefined, { also: 'laliga', drop: 'world-cup', team: 'Mexico' }],
       [undefined, { also: '', team: 'Mexico' }],
       [undefined, { also: 'world-cup', team: '' }],
+      // The main one, whose own refusal would say something else.
+      [undefined, { also: 'epl', team: '' }],
       ['laliga', { drop: 'world-cup' }],
       ['off', { drop: 'world-cup' }],
       [undefined, { drop: 'world-cup', team: 'Mexico' }],
@@ -233,19 +241,57 @@ describe('follow --also, refused: nothing written, nothing asked', () => {
   });
 });
 
+describe('another `follow` that writes while this one resolves its team', () => {
+  // Two terminals, or an agent running two commands at once: the team's reads take seconds.
+  const meanwhile = (config: unknown) => feed('uefa.champions', '2026-27 UEFA Champions League', () => put(config)).adapter;
+
+  it('`--also` adds to the file as it is when it writes, so both teams stay', async () => {
+    put(PL_ARS);
+    await cmdFollow(undefined, { also: 'champions-league', team: 'Arsenal' }, ctxOf(meanwhile({ ...PL_ARS, also: [WC_MEX] })));
+    expect(file()).toEqual({ ...PL_ARS, also: [WC_MEX, CL_ARS] });
+  });
+
+  it('the main team another command pinned meanwhile stays', async () => {
+    put({ version: 1, competition: 'eng.1' });
+    await cmdFollow(undefined, { also: 'champions-league', team: 'Arsenal' }, ctxOf(meanwhile(PL_ARS)));
+    expect(file()).toEqual({ ...PL_ARS, also: [CL_ARS] });
+  });
+
+  it('`follow <competition> --team` keeps the extra entry written meanwhile', async () => {
+    put(PL_ARS);
+    await cmdFollow('champions-league', { team: 'Chelsea' }, ctxOf(meanwhile({ ...PL_ARS, also: [WC_MEX] })));
+    expect(file()).toEqual({ version: 1, competition: 'uefa.champions', team: CHE, also: [WC_MEX] });
+  });
+
+  it('the refusals are asked again of that file: the last place taken, the competition made the main one, the choice forgotten', async () => {
+    const t = makeT('en');
+    const run = async (now: unknown) => {
+      put(PL_ARS);
+      const adapter = feed('uefa.champions', '2026-27 UEFA Champions League', () => (now === undefined ? rmSync(configFile, { force: true }) : put(now))).adapter;
+      const err = await cmdFollow(undefined, { also: 'champions-league', team: 'Arsenal' }, ctxOf(adapter)).then(() => undefined, (e: unknown) => e);
+      expect(err).toBeInstanceOf(InputError);
+      expect(existsSync(configFile) ? file() : undefined).toEqual(now);
+      return (err as Error).message;
+    };
+    expect(await run({ ...PL_ARS, also: [WC_MEX, NL_MEX] })).toBe(t('follow.alsoFull', { list: 'Premier League, World Cup, Concacaf Nations League' }));
+    expect(await run({ version: 1, competition: 'uefa.champions' })).toBe(t('follow.alsoIsMain', { competition: 'Champions League', alias: 'champions-league' }));
+    expect(await run(undefined)).toBe(t('follow.alsoNoMain'));
+  });
+});
+
 describe('follow --drop', () => {
   it('removes one entry and prints the approved report, the other entry kept', async () => {
     put({ ...PL_ARS, also: [CL_ARS, WC_MEX] });
     const said = await printed(() => cmdFollow(undefined, { drop: 'champions-league' }, ctxOf()));
     expect(file()).toEqual({ ...PL_ARS, also: [WC_MEX] });
-    expect(said).toEqual(['  Following: Premier League', '  Team: Arsenal (ARS)', '  Also: Mexico (MEX) in World Cup', '  No longer following Arsenal in Champions League.']);
+    expect(said).toEqual(['  Following: Premier League', '  Team: Arsenal (ARS)', '  Also: Mexico (MEX) in World Cup', '  Removed from your saved teams: Arsenal in Champions League.']);
   });
 
   it('the last entry dropped leaves the file as it was before any was added: no `also` key', async () => {
     put({ ...PL_ARS, also: [CL_ARS] });
     const said = await printed(() => cmdFollow(undefined, { drop: 'ucl' }, ctxOf()));
     expect(file()).toEqual(PL_ARS);
-    expect(said).toEqual(['  Following: Premier League', '  Team: Arsenal (ARS)', '  No longer following Arsenal in Champions League.']);
+    expect(said).toEqual(['  Following: Premier League', '  Team: Arsenal (ARS)', '  Removed from your saved teams: Arsenal in Champions League.']);
   });
 
   it('--json names what was dropped', async () => {
@@ -262,7 +308,7 @@ describe('follow --drop', () => {
 
   it('the main competition, and one not followed, are refused, nothing written', async () => {
     put({ ...PL_ARS, also: [CL_ARS] });
-    expect(await refused(() => cmdFollow(undefined, { drop: 'epl' }, ctxOf()))).toBe('Premier League is the competition you follow: claudinho follow <alias> changes it, and claudinho follow off forgets it.');
+    expect(await refused(() => cmdFollow(undefined, { drop: 'epl' }, ctxOf()))).toBe('Premier League is your saved competition: claudinho follow <alias> changes it, and claudinho follow off forgets it.');
     expect(await refused(() => cmdFollow(undefined, { drop: 'laliga' }, ctxOf()))).toBe('You have no extra team in LALIGA: claudinho follow shows the ones you have.');
     rmSync(configFile);
     expect(await refused(() => cmdFollow(undefined, { drop: 'laliga' }, ctxOf()))).toBe('You have no extra team in LALIGA: claudinho follow shows the ones you have.');
@@ -404,12 +450,21 @@ describe('the report: which team is in effect, and which are only saved', () => 
     expect(said.join('\n')).not.toContain('Also:');
   });
 
+  it('a saved team that is not in effect is dimmed, an extra one like the main one', async () => {
+    put(CONFIG);
+    const ctx = ctxOf(undefined, { competition: 'laliga' });
+    const said = await printed(() => cmdFollow(undefined, {}, { ...ctx, cfg: { ...ctx.cfg, color: true } }));
+    for (const label of ['Saved team: Guadalajara', 'Saved extra team: Arsenal']) {
+      expect(said.find((l) => l.includes(label))?.startsWith('\u001b[2m'), label).toBe(true);
+    }
+  });
+
   it('the labels in the other three languages', async () => {
     put({ ...PL_ARS, also: [CL_ARS] });
     const want = {
-      es: ['  También: Arsenal (ARS) en Champions League', '  Equipo adicional guardado: Arsenal (ARS) en Champions League', '  Ya no sigues a Arsenal en Champions League.'],
-      pt: ['  Também: Arsenal (ARS) em Champions League', '  Time adicional salvo: Arsenal (ARS) em Champions League', '  Você não segue mais Arsenal em Champions League.'],
-      fr: ['  Aussi : Arsenal (ARS) en Champions League', '  Équipe supplémentaire enregistrée : Arsenal (ARS) en Champions League', '  Arsenal n\'est plus suivi en Champions League.'],
+      es: ['  También: Arsenal (ARS) en Champions League', '  Equipo adicional guardado: Arsenal (ARS) en Champions League', '  Quitado de tus equipos guardados: Arsenal en Champions League.'],
+      pt: ['  Também: Arsenal (ARS) em Champions League', '  Time adicional salvo: Arsenal (ARS) em Champions League', '  Removido dos seus times salvos: Arsenal em Champions League.'],
+      fr: ['  Aussi : Arsenal (ARS) en Champions League', '  Équipe supplémentaire enregistrée : Arsenal (ARS) en Champions League', '  Retiré de vos équipes enregistrées : Arsenal en Champions League.'],
     };
     for (const [lang, [also, kept, dropped]] of Object.entries(want)) {
       put({ ...PL_ARS, also: [CL_ARS] });
@@ -417,6 +472,11 @@ describe('the report: which team is in effect, and which are only saved', () => 
       expect(await show({ lang, competition: 'laliga' }), lang).toContain(kept);
       expect(await printed(() => cmdFollow(undefined, { drop: 'ucl' }, ctxOf(undefined, { lang }))), lang).toContain(dropped);
     }
+  });
+
+  it('a team\'s name is printed as it is, never read as part of the sentence', async () => {
+    put({ ...PL_ARS, also: [{ competition: 'uefa.champions', team: { ...ARS, name: 'Club {competition}' } }] });
+    expect(await show()).toContain('  Also: Club {competition} (ARS) in Champions League');
   });
 
   it('every new sentence is written in the other three languages, not left in English', () => {
@@ -453,6 +513,27 @@ describe('follow --list', () => {
     writes = [];
     await cmdFollow(undefined, { list: true }, ctxOf(undefined, { json: true }));
     expect(JSON.parse(writes.join('')).also).toEqual([CL_ARS]);
+  });
+
+  it('an extra entry in a competition outside the table has a row of its own, after the others', async () => {
+    const raw = { competition: 'esp.copa_del_rey', team: { id: 'espn:83', code: 'BAR', name: 'Barcelona' } };
+    put({ ...PL_ARS, also: [raw, CL_ARS] });
+    const said = await printed(() => cmdFollow(undefined, { list: true }, ctxOf()));
+    expect(said.filter((l) => /^ {2}\+ /.test(l))).toHaveLength(2);
+    expect(said.at(-1)).toMatch(/^ {2}\+ esp\.copa_del_rey +· experimental$/);
+  });
+
+  it('under CLAUDINHO_TEAM, readable or not, no extra team is in effect: the list is as it was', async () => {
+    put(PL_ARS);
+    const plain = await printed(() => cmdFollow(undefined, { list: true }, ctxOf()));
+    put({ ...PL_ARS, also: [CL_ARS] });
+    for (const team of ['CHE', '\u200B']) {
+      process.env.CLAUDINHO_TEAM = team;
+      expect(await printed(() => cmdFollow(undefined, { list: true }, ctxOf())), JSON.stringify(team)).toEqual(plain);
+      writes = [];
+      await cmdFollow(undefined, { list: true }, ctxOf(undefined, { json: true }));
+      expect(Object.hasOwn(JSON.parse(writes.join('')), 'also')).toBe(false);
+    }
   });
 
   it('with none, or under an override (the extra ones take no part), the list is as it was', async () => {
@@ -527,23 +608,34 @@ describe('a request for an extra entry\'s competition uses the team pinned there
     for (const competition of ['uefa.champions', 'mex.1']) {
       writeState({ updatedAt: NOW.toISOString(), live, degraded: false, source: 'espn', competition }, NOW.getTime());
     }
-    const ambient = () => {
-      writes = [];
-      cmdAmbient(ctxOf());
-      return writes.join('');
+    const surfaces = () => {
+      const said = (run: () => void) => {
+        writes = [];
+        run();
+        return writes.join('');
+      };
+      return {
+        prompt: said(() => cmdPrompt(ctxOf(), { cursor: undefined })),
+        hook: said(() => cmdHook(ctxOf())),
+        vibe: said(() => cmdVibe(ctxOf())),
+        ambient: said(() => cmdAmbient(ctxOf())),
+      };
     };
-    const prompt = () => {
-      writes = [];
-      cmdPrompt(ctxOf(), { cursor: undefined });
-      return writes.join('');
-    };
+    // `vibe` draws its line at random: the same draw each time.
+    const draw = vi.spyOn(Math, 'random').mockReturnValue(0);
     put({ version: 1, competition: 'mex.1', team: GDL });
-    const before = { ambient: ambient(), prompt: prompt() };
+    const before = surfaces();
+    for (const said of Object.values(before)) expect(said).toMatch(/BAR|Barcelona/);
     put({ version: 1, competition: 'mex.1', team: GDL, also: [CL_ARS] });
-    // Under the saved choice: byte for byte what it was with no extra entry.
-    expect({ ambient: ambient(), prompt: prompt() }).toEqual(before);
+    // Under the saved choice: byte for byte what they were with no extra entry.
+    expect(surfaces()).toEqual(before);
     process.env.CLAUDINHO_COMPETITION = 'champions-league';
-    expect(prompt()).toMatch(/^⚽ ARS 2–1 CHE 40'/);
-    expect(JSON.parse(ambient()).pick).toEqual(ARS);
+    const now = surfaces();
+    draw.mockRestore();
+    expect(now.prompt).toMatch(/^⚽ ARS 2–1 CHE 40'/);
+    expect(now.hook.indexOf('Arsenal')).toBeGreaterThan(-1);
+    expect(now.hook.indexOf('Arsenal')).toBeLessThan(now.hook.indexOf('Barcelona'));
+    expect(now.vibe).toContain('ARS');
+    expect(JSON.parse(now.ambient).pick).toEqual(ARS);
   });
 });
