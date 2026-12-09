@@ -1,8 +1,10 @@
 /**
- * The user's config file: the competition they chose and, optionally, the team
- * they pinned in it. ONE path rule and ONE read, here in core, so the CLI and
- * the MCP server read the same file the same way. Written only by
- * `claudinho follow` (the CLI); the MCP server reads it and writes none.
+ * The user's config file: the competition they chose (the main one) and,
+ * optionally, the team they pinned in it, and up to {@link MAX_ALSO} extra
+ * entries, each a team pinned in another competition. ONE path rule and ONE
+ * read, here in core, so the CLI and the MCP server read the same file the
+ * same way. Written only by `claudinho follow` (the CLI); the MCP server reads
+ * it and writes none.
  *
  * Core reads no environment: the edges hand in theirs (`process.env`,
  * `process.platform`, `os.homedir()`), like `resolveCompetition`'s sources.
@@ -11,7 +13,8 @@
  * malformed, of another version or naming no competition this product can
  * resolve is NO saved choice, and the read says which of those it was, for
  * `follow` to print. A pin that is not exactly a team is dropped, and the
- * competition stays.
+ * competition stays; an extra entry that is not exactly a competition and its
+ * team is dropped alone, and the rest of the file stays.
  */
 import { join, posix, win32 } from 'node:path';
 import { lookAtOwnFile } from './files';
@@ -20,8 +23,9 @@ import { TEAM_CODE_COLUMNS } from './trust/match';
 import { isHumanLabel, humanLabel, MAX_LABEL_COLUMNS, opaqueId, TEAM_ID } from './trust/roles';
 
 /**
- * A pinned team, as `follow --team` resolved it: the provider's id (every
- * club, and required for one: a pin is believed without an id on the bundled
+ * A pinned team, the main competition's or an extra entry's, as `follow
+ * --team` resolved it in its own competition: the provider's id (every club,
+ * and required for one: a pin is believed without an id on the bundled
  * competition alone, whose nations the bundle names by code), and its code and
  * name as labels.
  */
@@ -31,12 +35,28 @@ export interface Pin {
   readonly name: string;
 }
 
+/** A saved team and the competition it is pinned in, the competition as its SLUG. */
+export interface FollowedTeam {
+  readonly competition: string;
+  readonly team: Pin;
+}
+
+/** How many extra entries the file holds at most, beside the main competition. */
+export const MAX_ALSO = 2;
+
 /** The config file, as believed. */
 export interface UserConfig {
   readonly version: 1;
-  /** An alias, a slug in the table or a raw slug, AS WRITTEN: the resolver maps it. */
+  /** The main competition: an alias, a slug in the table or a raw slug, AS WRITTEN: the resolver maps it. */
   readonly competition: string;
+  /** The team pinned in the main competition. */
   readonly team?: Pin;
+  /**
+   * The extra entries, in the file's order: at most {@link MAX_ALSO}, each in
+   * a competition of its own, none of them the main one. Absent when there is
+   * none.
+   */
+  readonly also?: readonly FollowedTeam[];
 }
 
 /** Why there is no saved choice. */
@@ -45,7 +65,7 @@ export type NoConfigReason = 'absent' | 'symlink' | 'unreadable' | 'malformed' |
 /** What one read of the config file found. */
 export type UserConfigRead = { kind: 'read'; config: UserConfig } | { kind: 'none'; reason: NoConfigReason };
 
-/** The bound on the config file, in bytes: a real one is under 200. */
+/** The bound on the config file, in bytes: a real one, its extra entries included, is under 1024. */
 export const MAX_CONFIG_BYTES = 4096;
 
 /** The environment a path rule reads: only the variables named below. */
@@ -116,7 +136,8 @@ const NONE = (reason: NoConfigReason): UserConfigRead => ({ kind: 'none', reason
  * `TEAM_CODE_COLUMNS`, `name` at most `MAX_LABEL_COLUMNS`), because the writer
  * (`follow --team`) copies a resolved team's labels as they are: any tighter,
  * and a club `next` resolves would be written and then read back as no pin.
- * An id-less pin is the bundled competition's alone (`bundled`): its nations
+ * An id-less pin is the bundled competition's alone (`bundled`: the
+ * competition THIS pin is in, the main one or an extra entry's): its nations
  * carry no id, while every club a feed resolves has one, so off it a pin
  * without an id is not a team `follow` wrote. Anything else is no pin.
  */
@@ -135,6 +156,30 @@ function believedPin(raw: unknown, bundled: boolean): Pin | undefined {
 }
 
 /**
+ * The extra entries (`also`), believed one by one in the file's order: a plain
+ * object whose `competition` names one by the main competition's grammar (kept
+ * as its slug, a raw slug included), that is not the main competition's
+ * (`main`, a slug) nor an earlier kept entry's, and whose `team` is a pin in
+ * THAT competition ({@link believedPin}). Anything else is dropped alone and
+ * takes no place; the walk stops at {@link MAX_ALSO} kept. A value that is no
+ * list holds none.
+ */
+function believedAlso(raw: unknown, main: string | undefined): FollowedTeam[] {
+  const kept: FollowedTeam[] = [];
+  if (!Array.isArray(raw)) return kept;
+  for (const entry of raw as unknown[]) {
+    if (kept.length >= MAX_ALSO) break;
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const e = entry as Record<string, unknown>;
+    const competition = typeof e.competition === 'string' ? savedSlug(e.competition) : undefined;
+    if (competition === undefined || competition === main || kept.some((k) => k.competition === competition)) continue;
+    const team = believedPin(e.team, competition === BUNDLED_SLUG);
+    if (team) kept.push({ competition, team });
+  }
+  return kept;
+}
+
+/**
  * Read the config file at `path`, once: through the one bounded reader, NOT
  * following a symbolic link (`lookAtOwnFile`: a link is `symlink`, whatever it
  * points at), bounded at {@link MAX_CONFIG_BYTES} (a directory, a device, a
@@ -145,7 +190,9 @@ function believedPin(raw: unknown, bundled: boolean): Pin | undefined {
  * slug (the resolver's grammar) is `competition`. The `team` is believed only
  * as a team (see {@link believedPin}: without an id only when the competition
  * resolves to the bundled one, an alias through the table); otherwise it is
- * dropped and the competition kept. Never throws.
+ * dropped and the competition kept. Then the extra entries (`also`, see
+ * {@link believedAlso}): a bad one costs neither the file nor the main team.
+ * Any other key is ignored. Never throws.
  */
 export function readUserConfig(path: string): UserConfigRead {
   const file = lookAtOwnFile(path, MAX_CONFIG_BYTES);
@@ -165,8 +212,10 @@ export function readUserConfig(path: string): UserConfigRead {
   const competition = root.competition;
   // The resolver's grammar, asked of the value as written (an alias stays an alias).
   if (typeof competition !== 'string' || competitionValue(competition) === undefined) return NONE('competition');
-  const team = Object.hasOwn(root, 'team') ? believedPin(root.team, savedSlug(competition) === BUNDLED_SLUG) : undefined;
-  const config: UserConfig = team ? { version: 1, competition, team } : { version: 1, competition };
+  const main = savedSlug(competition);
+  const team = Object.hasOwn(root, 'team') ? believedPin(root.team, main === BUNDLED_SLUG) : undefined;
+  const also = believedAlso(root.also, main);
+  const config: UserConfig = { version: 1, competition, ...(team ? { team } : {}), ...(also.length > 0 ? { also } : {}) };
   return { kind: 'read', config };
 }
 
@@ -182,15 +231,34 @@ export function savedSlug(value: string): string | undefined {
 
 /**
  * The saved pin that applies to a request for `selected` (the slug the edge
- * resolved, undefined when nothing or a refused value was): the file's team
- * when the file's competition IS that competition (an alias and its slug are
- * one), whatever chose it: the flag, the environment or the file itself. A
- * pin belongs to its competition, not to the source that chose it; another
- * competition does not apply it (a club's id is the same in every
- * competition, so a pin never carries over by accident). The ONE rule both
- * edges ask.
+ * resolved, undefined when nothing or a refused value was): the main team when
+ * the file's main competition IS that competition (an alias and its slug are
+ * one; with no team pinned in it, none, never an entry's), else the team of
+ * the extra entry for that competition, else none; whatever chose the
+ * competition: the flag, the environment or the file itself. A pin belongs to
+ * its competition, not to the source that chose it; another competition does
+ * not apply it (a club's id is the same in every competition, so a pin never
+ * carries over by accident). The ONE rule both edges ask.
  */
 export function pinUnder(selected: string | undefined, config: UserConfig | undefined): Pin | undefined {
-  if (selected === undefined || !config?.team) return undefined;
-  return savedSlug(config.competition) === selected ? config.team : undefined;
+  if (selected === undefined || !config) return undefined;
+  if (savedSlug(config.competition) === selected) return config.team;
+  return config.also?.find((e) => e.competition === selected)?.team;
+}
+
+/**
+ * The saved teams that do NOT apply to a request for `selected` (every one
+ * when nothing is selected, or a refused value was), the main one first, then
+ * the extra entries in the file's order, each with its competition's slug: the
+ * rest of what {@link pinUnder} answers, for a surface to name, never to
+ * apply.
+ */
+export function pinsElsewhere(selected: string | undefined, config: UserConfig | undefined): FollowedTeam[] {
+  if (!config) return [];
+  const main = savedSlug(config.competition);
+  const saved: FollowedTeam[] = [
+    ...(config.team && main !== undefined ? [{ competition: main, team: config.team }] : []),
+    ...(config.also ?? []),
+  ];
+  return saved.filter((f) => f.competition !== selected);
 }

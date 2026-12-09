@@ -67,10 +67,12 @@ import {
   sealMarketSignal,
   configPath,
   nextFixtureForPin,
+  type FollowedTeam,
+  followedTeamsLabel,
   type Pin,
+  pinsElsewhere,
   pinUnder,
   readUserConfig,
-  savedSlug,
   competitionLabel,
   SUPPORTED,
   humanLabel,
@@ -313,10 +315,10 @@ interface RequestChoice {
   readonly selection: SelectedCompetition | { readonly kind: 'none' };
   /** The server's `CLAUDINHO_TEAM` (an empty one is absent): a query, before the pin. */
   readonly envTeam?: string;
-  /** The user's saved team, only when the request is for its competition (whoever chose it). */
+  /** The user's saved team in the request's competition, the main one or an extra entry's (whoever chose the competition). */
   readonly pin?: Pin;
-  /** The saved team when it is ANOTHER competition's: named by the no-team error, never applied. */
-  readonly elsewhere?: { readonly competition: string; readonly team: Pin };
+  /** When no saved team applies, the ones that are OTHER competitions', each with its slug: named by the no-team error, never applied. */
+  readonly elsewhere: readonly FollowedTeam[];
 }
 
 /** The choice already resolved for a request, keyed by that request's args object. */
@@ -346,20 +348,20 @@ function choiceOf(args: CommonOpts): RequestChoice {
   const config = saved.kind === 'read' ? saved.config : undefined;
   const selection = resolveCompetition(args.competition, process.env.CLAUDINHO_COMPETITION, config?.competition);
   if (selection.kind === 'refused') throw new Error(selectionRefusal(selection, args.lang));
-  // The pin belongs to its competition, not to the source that chose it: it
-  // applies to a request for the file's competition, however that request
-  // chose it (core `pinUnder`, the CLI's rule too).
+  // A pin belongs to its competition, not to the source that chose it: it
+  // applies to a request for the competition the file pins it in, the main
+  // one or an extra entry's, however that request chose it (core `pinUnder`,
+  // the CLI's rule too).
   const pin = pinUnder(selection.kind === 'selected' ? selection.slug : undefined, config);
   // The server's team, read here with its competition, once.
   const envTeam = process.env.CLAUDINHO_TEAM || undefined;
-  // A saved team that does not apply here, for the error to name truthfully.
-  const savedAt = config ? savedSlug(config.competition) : undefined;
-  const elsewhere = !pin && config?.team && savedAt !== undefined ? { competition: competitionLabel(savedAt), team: config.team } : undefined;
+  // The saved teams that do not apply here, for the error to name truthfully.
+  const elsewhere = pin ? [] : pinsElsewhere(selection.kind === 'selected' ? selection.slug : undefined, config);
   const choice: RequestChoice = {
     selection,
     ...(envTeam !== undefined ? { envTeam } : {}),
     ...(pin ? { pin } : {}),
-    ...(elsewhere ? { elsewhere } : {}),
+    elsewhere,
   };
   perRequestChoice.set(args, choice);
   return choice;
@@ -1117,16 +1119,18 @@ const NO_TEAM =
   'No team given and none pinned: pass `team`, or the user runs `claudinho follow <alias> --team <name>`.';
 
 /**
- * Why `get_next_fixture` has no team, TRUE in each state: a team pinned for
- * another competition is named as such (it is not "none pinned"); otherwise
- * none is pinned at all.
+ * Why `get_next_fixture` has no team, TRUE in each state: the teams pinned for
+ * other competitions are named as such, each with its competition (it is not
+ * "none pinned"); otherwise none is pinned at all.
  */
 function noTeamError(choice: RequestChoice): Error {
-  if (choice.elsewhere) {
-    const { competition, team } = choice.elsewhere;
-    return new Error(
-      `No team given, and the pinned team is ${competition}'s (${team.name}), not this competition's: pass \`team\`, or the user runs \`claudinho follow <alias> --team <name>\`.`,
-    );
+  const [first] = choice.elsewhere;
+  if (first) {
+    const pinned =
+      choice.elsewhere.length === 1
+        ? `the pinned team is ${competitionLabel(first.competition)}'s (${first.team.name}), not this competition's`
+        : `the pinned teams, ${followedTeamsLabel(choice.elsewhere)}, are not this competition's`;
+    return new Error(`No team given, and ${pinned}: pass \`team\`, or the user runs \`claudinho follow <alias> --team <name>\`.`);
   }
   return new Error(NO_TEAM);
 }
