@@ -10,11 +10,12 @@
  * Every en dash (U+2013: a score, a range, an alt text) stays: each file's count
  * is pinned to the count it had before the sweep.
  */
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { SUPPORTED } from '../src';
+import { capabilitiesOf, SUPPORTED } from '../src';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
@@ -80,6 +81,94 @@ describe('the framing', () => {
       const hits = texts(rel).flatMap((t) => [...t.matchAll(counting)]).map((m) => String(m[1]).toLowerCase());
       if (!rel.startsWith('guides/')) expect(listed(rel), `${rel} counts the supported set`).toMatch(counts);
       for (const hit of hits) expect(hit === String(n) || hit === WORDS[n], `${rel}: "${hit} competitions"`).toBe(true);
+    }
+  });
+});
+
+describe('the leads claim only what every competition offers', () => {
+  // A lead speaks for the whole supported set, so while one row has no table (`standings: 'none'`, a knockout cup) the
+  // listings' leads name no standings at all (the maintainer's pick, #278), and core's two leads keep them qualified,
+  // "standings where offered", the one phrasing allowed (add another here if a lead needs one). The day every row has
+  // a table this block fails on purpose: the leads may name standings again, and the block goes.
+  // A lead is a listing's description, `TAGLINE`'s source, or a tracked README's text before its first `##` heading
+  // (as rendered: fenced code and HTML comments removed, a link read as its text): every tracked README and
+  // package.json, so a new package is read without an edit here. "long-standing" is the one hyphenated form not read.
+  const tracked = (pattern: string) =>
+    execFileSync('git', ['ls-files', '-z', '--', pattern], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter(Boolean);
+  // Each HTML comment removed, from a "<!--" to the first "-->" after it (a "<!--" inside counts for nothing); an
+  // unclosed "<!--" stays as text (the over-read). It reads as `replace(/<!--[\s\S]*?-->/g, '')` does, written as a
+  // scan because CodeQL reads that replace as an incomplete sanitizer (alert 6); the cases below pin the reading.
+  const uncommented = (text: string) => {
+    let out = '';
+    let at = 0;
+    for (;;) {
+      const open = text.indexOf('<!--', at);
+      const close = open < 0 ? -1 : text.indexOf('-->', open + 4);
+      if (close < 0) return out + text.slice(at);
+      out += text.slice(at, open);
+      at = close + 3;
+    }
+  };
+  const opening = (rel: string) =>
+    collapsed(
+      uncommented(read(rel))
+        .replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[^\n]*$/gm, '')
+        .split(/^##\s/m)[0] ?? '',
+    ).replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
+  const descriptions = (rel: string): string[] => {
+    const j = json(rel);
+    const plugins = Array.isArray(j.plugins) ? (j.plugins as Record<string, unknown>[]) : [];
+    return [j.description, ...plugins.map((p) => p.description)].filter((d) => d !== undefined).map((d) => collapsed(String(d)));
+  };
+  const LEADS: { rel: string; text: string }[] = [
+    ...['**/README.md', 'README.md'].flatMap(tracked).map((rel) => ({ rel, text: opening(rel) })),
+    ...[...tracked('**/package.json'), ...tracked('package.json')].flatMap((rel) => descriptions(rel).map((text) => ({ rel, text }))),
+    ...['packages/mcp/server.json', '.cursor-plugin/plugin.json', 'packages/plugin/.claude-plugin/plugin.json', '.claude-plugin/marketplace.json'].flatMap(
+      (rel) => descriptions(rel).map((text) => ({ rel, text })),
+    ),
+    { rel: 'packages/cli/src/tagline.ts', text: collapsed(read('packages/cli/src/tagline.ts')) },
+  ];
+  const CORE = ['packages/core/package.json', 'packages/core/README.md'];
+  const QUALIFIED = 'standings where offered';
+  const named = /(?<!\blong-)\bstandings?\b/i;
+  const unqualified = /(?<!\blong-)\bstandings?\b(?! where offered)/i;
+  // The leads every listing must have; each is read (longer than 40 characters), so an extractor that reads nothing fails.
+  const REQUIRED = ['README.md', 'packages/cli/README.md', 'packages/mcp/README.md', '.cursor-plugin/README.md', 'package.json', 'packages/mcp/server.json', '.cursor-plugin/plugin.json', 'packages/plugin/.claude-plugin/plugin.json', '.claude-plugin/marketplace.json', 'packages/cli/src/tagline.ts', ...CORE];
+
+  it('removes an HTML comment from its "<!--" to the first "-->" after it, as the regex did', () => {
+    const cases: [string, string][] = [
+      ['a <!-- x --> b', 'a  b'],
+      ['a <!-- x <!-- y --> b', 'a  b'], // a second "<!--" before the close is inside the comment
+      ['a <!-- x <!--> y --> z', 'a  y --> z'], // "<!-->" closes the comment it is in
+      ['a <!-- x --><!-- y --> b', 'a  b'],
+      ['a <!-- x', 'a <!-- x'], // unclosed: kept as text
+      ['write `<!--` to hide; b', 'write `<!--` to hide; b'],
+      ['<!-->', '<!-->'],
+      ['<!--->', '<!--->'],
+      ['<!---->', ''],
+      ['a --> b', 'a --> b'],
+    ];
+    for (const [text, want] of cases) expect(uncommented(text), text).toBe(want);
+  });
+
+  it('every lead is read, the listings included', () => {
+    for (const rel of REQUIRED) {
+      const texts = LEADS.filter((l) => l.rel === rel);
+      expect(texts.length, rel).toBeGreaterThan(0);
+      for (const { text } of texts) expect(text.length, rel).toBeGreaterThan(40);
+    }
+  });
+
+  it('no lead claims standings for the whole set while a competition has none', () => {
+    const everyTable = SUPPORTED.every((row) => capabilitiesOf(row.slug).standings === 'offered');
+    expect(everyTable, 'every row has a table now: the leads may name standings again, so drop this block').toBe(false);
+    for (const { rel, text } of LEADS) {
+      if (CORE.includes(rel)) {
+        expect(text, `${rel} keeps "${QUALIFIED}"`).toContain(QUALIFIED);
+        expect(text, rel).not.toMatch(unqualified);
+      } else {
+        expect(text, rel).not.toMatch(named);
+      }
     }
   });
 });

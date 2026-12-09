@@ -4,7 +4,7 @@
 
 # @claudinho/cli ⚽
 
-**Live football scores, fixtures and standings in your terminal, for the competition you follow: the World Cup, the Premier League, LALIGA, the Champions League and 12 more.**
+**Live football scores and fixtures in your terminal, for the competition you follow: the World Cup, the Premier League, LALIGA, the Champions League and 12 more.**
 The `claudinho` command also puts the live score in your Claude Code or Cursor CLI statusline, or in Codex CLI’s footer. It
 speaks English, Spanish, Portuguese and French, follows your timezone, and prints JSON for scripts.
 No API key, no signup, no account.

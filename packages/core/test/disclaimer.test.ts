@@ -82,7 +82,7 @@ describe('the static copies carry the constant', () => {
   it("the MCP Registry's card is the stated exception: the fan line alone, within the schema's 100 characters, and it lists the selection settings", () => {
     const server = json('packages/mcp/server.json');
     expect(String(server.description)).toBe(
-      `Live football scores, fixtures and standings for ${SUPPORTED.length} supported competitions. Unofficial fan project.`,
+      `Live football scores and fixtures for ${SUPPORTED.length} supported competitions. Unofficial fan project.`,
     );
     expect(String(server.description).length).toBeLessThanOrEqual(100);
     if (typeof server.title === 'string') expect(server.title.length).toBeLessThanOrEqual(100);
