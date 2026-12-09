@@ -91,10 +91,17 @@ describe('the leads claim only what every competition offers', () => {
   // "standings where offered", the one phrasing allowed (add another here if a lead needs one). The day every row has
   // a table this block fails on purpose: the leads may name standings again, and the block goes.
   // A lead is a listing's description, `TAGLINE`'s source, or a tracked README's text before its first `##` heading
-  // (fenced code removed): every tracked README and package.json, so a new package is read without an edit here.
+  // (as rendered: fenced code and HTML comments removed, a link read as its text): every tracked README and
+  // package.json, so a new package is read without an edit here. "long-standing" is the one hyphenated form not read.
   const tracked = (pattern: string) =>
     execFileSync('git', ['ls-files', '-z', '--', pattern], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter(Boolean);
-  const opening = (rel: string) => collapsed(read(rel).replace(/^```[\s\S]*?^```/gm, '').split(/^#{2,}\s/m)[0] ?? '');
+  const opening = (rel: string) =>
+    collapsed(
+      read(rel)
+        .replace(/<!--[\s\S]*?-->/g, '')
+        .replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[^\n]*$/gm, '')
+        .split(/^##\s/m)[0] ?? '',
+    ).replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
   const descriptions = (rel: string): string[] => {
     const j = json(rel);
     const plugins = Array.isArray(j.plugins) ? (j.plugins as Record<string, unknown>[]) : [];
@@ -110,15 +117,17 @@ describe('the leads claim only what every competition offers', () => {
   ];
   const CORE = ['packages/core/package.json', 'packages/core/README.md'];
   const QUALIFIED = 'standings where offered';
-  const named = /(?<!-)\bstandings?\b/i;
-  const unqualified = /(?<!-)\bstandings?\b(?! where offered)/i;
+  const named = /(?<!\blong-)\bstandings?\b/i;
+  const unqualified = /(?<!\blong-)\bstandings?\b(?! where offered)/i;
+  // The leads every listing must have; each is read (longer than 40 characters), so an extractor that reads nothing fails.
+  const REQUIRED = ['README.md', 'packages/cli/README.md', 'packages/mcp/README.md', '.cursor-plugin/README.md', 'package.json', 'packages/mcp/server.json', '.cursor-plugin/plugin.json', 'packages/plugin/.claude-plugin/plugin.json', '.claude-plugin/marketplace.json', 'packages/cli/src/tagline.ts', ...CORE];
 
   it('every lead is read, the listings included', () => {
-    const files = new Set(LEADS.map((l) => l.rel));
-    for (const rel of ['README.md', 'packages/cli/README.md', 'packages/mcp/README.md', '.cursor-plugin/README.md', 'package.json', 'packages/mcp/server.json', '.claude-plugin/marketplace.json', ...CORE]) {
-      expect(files.has(rel), rel).toBe(true);
+    for (const rel of REQUIRED) {
+      const texts = LEADS.filter((l) => l.rel === rel);
+      expect(texts.length, rel).toBeGreaterThan(0);
+      for (const { text } of texts) expect(text.length, rel).toBeGreaterThan(40);
     }
-    for (const { rel, text } of LEADS) expect(text.length, rel).toBeGreaterThan(40);
   });
 
   it('no lead claims standings for the whole set while a competition has none', () => {
