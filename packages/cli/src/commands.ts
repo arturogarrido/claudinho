@@ -661,8 +661,9 @@ function resolveEnvTeam(raw: string | undefined, competition: string): string | 
 /**
  * Whose match the ambient surfaces (the statusline, the hook, `vibe`) prefer,
  * decided at the edge, offline. Three states of `CLAUDINHO_TEAM`:
- *   - absent (unset or empty): the saved pin (`cfg.pin`, only on the saved
- *     competition), or no preference;
+ *   - absent (unset or empty): the saved pin (`cfg.pin`: the one the file
+ *     holds for the SELECTED competition, the main team or an extra entry's),
+ *     or no preference;
  *   - present and readable (a code, through {@link resolveEnvTeam}): that code;
  *   - present and unreadable here (a name off the bundle, which the hot path
  *     cannot resolve without a roster): NO preference, never the pin. The
@@ -2177,6 +2178,22 @@ const NO_SAVED_REASON: Readonly<Record<Extract<UserConfigRead, { kind: 'none' }>
   competition: 'follow.reason.competition',
 };
 
+/** The config a read of the file believed; undefined when it is no saved choice. */
+function believedConfig(read: UserConfigRead): UserConfig | undefined {
+  return read.kind === 'read' ? read.config : undefined;
+}
+
+/**
+ * Whether the saved teams are IN EFFECT together, the extra ones beside the
+ * main one: the saved choice decided the competition `selection` is for, and
+ * `CLAUDINHO_TEAM` is unset (set, readable or not, it overrides every saved
+ * team). The ONE rule `follow`'s report (`Also:`) and `follow --list` (`+`)
+ * ask; under anything else the extra teams are only saved.
+ */
+function savedTeamsInEffect(selection: CompetitionSelection, team: TeamEnv): boolean {
+  return selection.kind === 'selected' && selection.chosenBy === 'saved' && team.kind === 'unset';
+}
+
 /** A pinned team as a person reads it. */
 function pinLabel(pin: Pin): string {
   return `${pin.name} (${pin.code})`;
@@ -2287,11 +2304,19 @@ function saveChoice(ctx: Ctx, path: string, file: UserConfig, facts: Pick<Follow
  *   follow                            the current choice and its source, or why
  *                                     there is none; the path.
  *   follow --list                     the supported competitions, the current one
- *                                     marked.
+ *                                     marked, and the extra ones while the saved
+ *                                     teams are in effect.
  *   follow off                        remove the file (no error when there is none).
  * A refusal (an argument, a competition, a team, a place) writes nothing, the
- * previous file stays, and only the team's own resolution, the last check,
- * asks the provider.
+ * file stays as it is, and only the team's own resolution, after every other
+ * check, asks the provider.
+ *
+ * That resolution can take seconds, so a write that resolved a team reads the
+ * file a SECOND time after it (`follow` alone does; every other command reads
+ * it once, at the edge), asks the same refusals of that file, and makes its
+ * one change to it: a `follow` that wrote meanwhile is not undone. A write
+ * that resolved none uses the file this invocation read. It is no lock: two
+ * writes in the same instant can still undo one another.
  */
 export async function cmdFollow(
   target: string | undefined,
@@ -2316,10 +2341,10 @@ export async function cmdFollow(
     throw new InputError(t('follow.usage'));
   }
   const saved = cfg.userConfig ?? readSavedChoice();
-  const config = saved.read.kind === 'read' ? saved.read.config : undefined;
+  const config = believedConfig(saved.read);
   if (opts.list) return followList(ctx, saved.path, config);
   if (target === 'off') return followOff(ctx, saved);
-  if (also !== undefined) return followAlso(ctx, saved.path, config, also, team);
+  if (also !== undefined) return followAlso(ctx, config, also, team);
   if (drop !== undefined) return followDrop(ctx, saved.path, config, drop);
   if (target === undefined && team === undefined) {
     followReport(ctx, 'show', {
@@ -2334,23 +2359,32 @@ export async function cmdFollow(
   const value = target ?? config?.competition;
   if (value === undefined) throw new InputError(t('follow.teamUsage'));
   const { slug } = competitionNamed(ctx, value);
-  const extras = config?.also ?? [];
+  const resolved = team !== undefined ? await pinFor(ctx, slug, team) : undefined;
+  // After a resolution, the file as it is now: its extra entries are the ones
+  // kept (none when it is no saved choice any more), beside the competition
+  // the team was resolved in.
+  const now = resolved ? readSavedChoice() : saved;
+  const extras = believedConfig(now.read)?.also ?? [];
   // The team named; with none, the one an extra entry pinned in this very competition.
-  const pin = team !== undefined ? await pinFor(ctx, slug, team) : extras.find((e) => e.competition === slug)?.team;
+  const pin = resolved ?? extras.find((e) => e.competition === slug)?.team;
   const file = choiceFile(slug, pin, extras.filter((e) => e.competition !== slug));
-  saveChoice(ctx, saved.path, file, target !== undefined ? { typed: target } : {});
+  saveChoice(ctx, now.path, file, target !== undefined ? { typed: target } : {});
 }
 
 /**
- * `follow --also <competition> --team <query>`: a team in another competition
- * beside the main choice, which stays as it is. Refused, in this order: no
- * main competition saved; the main one itself; no team named; no free place
- * (a competition already extra needs none: its team changes, in its place).
- * Only then is the team resolved ({@link pinFor}), which may ask the provider.
+ * What `follow --also` may do to ONE file, asked of the file this invocation
+ * read and again of the file it writes over. Refused, in this order: no main
+ * competition saved; the main one itself; no team named; no free place (a
+ * competition already extra needs none). Allowed: the team to resolve, and
+ * the file with that team in it, the rest as it was: the entry's team changed
+ * in its place, or a new entry after the others.
  */
-async function followAlso(ctx: Ctx, path: string, config: UserConfig | undefined, value: string, team: string | undefined): Promise<void> {
-  const { t } = ctx;
-  const named = competitionNamed(ctx, value);
+function alsoIn(
+  { t }: Ctx,
+  config: UserConfig | undefined,
+  named: SelectedCompetition,
+  team: string | undefined,
+): { readonly query: string; readonly withTeam: (pin: Pin) => UserConfig } {
   const alias = named.alias ?? named.slug;
   const main = config ? savedSlug(config.competition) : undefined;
   if (!config || main === undefined) throw new InputError(t('follow.alsoNoMain'));
@@ -2362,9 +2396,26 @@ async function followAlso(ctx: Ctx, path: string, config: UserConfig | undefined
     const list = [main, ...extras.map((e) => e.competition)].map((slug) => competitionLabel(slug)).join(', ');
     throw new InputError(t('follow.alsoFull', { list }));
   }
-  const entry: FollowedTeam = { competition: named.slug, team: await pinFor(ctx, named.slug, team) };
-  const also = there ? extras.map((e) => (e.competition === entry.competition ? entry : e)) : [...extras, entry];
-  saveChoice(ctx, path, choiceFile(main, config.team, also));
+  const withTeam = (pin: Pin): UserConfig => {
+    const entry: FollowedTeam = { competition: named.slug, team: pin };
+    return choiceFile(main, config.team, there ? extras.map((e) => (e.competition === entry.competition ? entry : e)) : [...extras, entry]);
+  };
+  return { query: team, withTeam };
+}
+
+/**
+ * `follow --also <competition> --team <query>`: a team in another competition
+ * beside the main choice, which stays as it is. The refusals ({@link alsoIn})
+ * on the file this invocation read, then the team ({@link pinFor}, which may
+ * ask the provider), then the same refusals on the file as it is now, and the
+ * change made to that one.
+ */
+async function followAlso(ctx: Ctx, config: UserConfig | undefined, value: string, team: string | undefined): Promise<void> {
+  const named = competitionNamed(ctx, value);
+  const { query } = alsoIn(ctx, config, named, team);
+  const pin = await pinFor(ctx, named.slug, query);
+  const now = readSavedChoice();
+  saveChoice(ctx, now.path, alsoIn(ctx, believedConfig(now.read), named, team).withTeam(pin));
 }
 
 /** `follow --drop <competition>`: the extra entry for it removed; the main competition, and one with no entry, are refused. */
@@ -2461,8 +2512,9 @@ interface FollowFacts {
  *     or an extra entry's when its competition is reported), while no
  *     `CLAUDINHO_TEAM` overrides it;
  *   - the extra teams (`Also:`, one line per entry, each with its
- *     competition), only while the saved choice decided the competition
- *     reported and `CLAUDINHO_TEAM` is unset;
+ *     competition), only while the saved teams are in effect
+ *     ({@link savedTeamsInEffect}: the saved choice decided the competition
+ *     reported and `CLAUDINHO_TEAM` is unset);
  *   - the saved choice (`saved`, the file whole in the JSON, its `team` and
  *     its `also` in it), its line when another competition (or a refused
  *     value) is reported;
@@ -2601,10 +2653,10 @@ function followReport(ctx: Ctx, mode: 'show' | 'write' | 'off', facts: FollowFac
     for (const line of refusalLines(envRefused, cfg.lang, process.stdout.columns, '  ')) out(c.dim(line));
   }
   if (pin) out(`  ${t('follow.team', { team: pinLabel(pin) })}`);
-  // The extra teams are followed beside it only while the saved choice decides
-  // and no CLAUDINHO_TEAM overrides the saved teams (the main competition is
-  // then the one reported, so the others are the extra entries, no more).
-  const alsoFollowed = savedDecided && teamEnv.kind === 'unset';
+  // The extra teams beside it, only while the saved teams are in effect (the
+  // main competition is then the one reported, so the others are the extra
+  // entries, no more).
+  const alsoFollowed = savedTeamsInEffect(effect, teamEnv);
   if (alsoFollowed) {
     for (const e of others) out(`  ${t('follow.also', { team: pinLabel(e.team), competition: competitionLabel(e.competition) })}`);
   }
@@ -2745,14 +2797,16 @@ function followOff(ctx: Ctx, saved: { path: string; read: UserConfigRead }): voi
 /**
  * `follow --list`: the supported competitions as `list_competitions` lists
  * them (core `listCompetitions`), one row each (alias · name · nations or
- * clubs · what it offers), the current one marked `›`; while the saved choice
- * is what decided it, the extra entries' marked `+`, the title saying what `+`
- * is, and the entries as `also` in the JSON (under an override they take no
- * part, and nothing names them).
+ * clubs · what it offers), the current one marked `›`. While the saved teams
+ * are in effect ({@link savedTeamsInEffect}), the extra entries' rows are
+ * marked `+`, an entry whose competition the table does not hold has a row of
+ * its own after the table's (its slug, said to be experimental), the title
+ * says what `+` is, and the entries are `also` in the JSON. Otherwise the list
+ * is what it is with no extra entry: nothing names them.
  */
 function followList(ctx: Ctx, path: string, config: UserConfig | undefined): void {
   const { cfg, t } = ctx;
-  const extras = cfg.selection.kind === 'selected' && cfg.selection.chosenBy === 'saved' ? (config?.also ?? []) : [];
+  const extras = savedTeamsInEffect(cfg.selection, teamEnvOf()) ? (config?.also ?? []) : [];
   const current = cfg.selection.kind === 'selected' ? cfg.selection.slug : undefined;
   const listed = listCompetitions(SUPPORTED, selectionExtras(cfg.selection).competition ?? null);
   if (cfg.json) {
@@ -2760,7 +2814,9 @@ function followList(ctx: Ctx, path: string, config: UserConfig | undefined): voi
     return;
   }
   const c = painterFor(cfg);
-  const width = Math.max(...listed.competitions.map((e) => e.alias.length));
+  // The extra entries the table holds no row for (a raw slug).
+  const outside = extras.map((e) => e.competition).filter((slug) => entryOf(slug) === undefined);
+  const width = Math.max(...[...listed.competitions.map((e) => e.alias), ...outside].map((label) => label.length));
   out();
   out(c.dim(`  ${t(extras.length > 0 ? 'follow.list.titleAlso' : 'follow.list.title')}`));
   for (const e of listed.competitions) {
@@ -2778,6 +2834,10 @@ function followList(ctx: Ctx, path: string, config: UserConfig | undefined): voi
     const short = entryOf(e.slug)?.shortForms ?? [];
     const name = short.length > 0 ? `${e.name} (${short.join(', ')})` : e.name;
     out(`  ${mark} ${e.alias.padEnd(width)} · ${name} · ${teams} · ${c.dim(parts.join('; '))}`);
+  }
+  // As the mode line names one: the slug, then that it is experimental.
+  for (const slug of outside) {
+    out(`  + ${slug.padEnd(width)}${modeLine(selectedCompetition(slug, 'saved'), cfg.lang).slice(slug.length)}`);
   }
   out();
 }
