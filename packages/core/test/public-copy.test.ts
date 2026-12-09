@@ -10,6 +10,7 @@
  * Every en dash (U+2013: a score, a range, an alt text) stays: each file's count
  * is pinned to the count it had before the sweep.
  */
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -85,32 +86,52 @@ describe('the framing', () => {
 });
 
 describe('the leads claim only what every competition offers', () => {
-  // A listing's lead speaks for the whole supported set, so it names standings only while every row has a table. One
-  // row has none (`standings: 'none'`, a knockout cup), so the leads say scores and fixtures, and a lead that names
-  // standings qualifies them ("standings where offered", core's). The day every row has a table this fails on purpose:
-  // the leads may name standings again, and the rule goes.
-  const LEADS = [
-    { rel: 'package.json', text: () => String(json('package.json').description) },
-    { rel: 'packages/cli/src/tagline.ts', text: () => collapsed(read('packages/cli/src/tagline.ts')) },
-    ...['packages/cli/package.json', 'packages/mcp/package.json', 'packages/core/package.json', 'packages/mcp/server.json', '.cursor-plugin/plugin.json'].map(
-      (rel) => ({ rel, text: () => collapsed(String(json(rel).description)) }),
+  // A lead speaks for the whole supported set, so while one row has no table (`standings: 'none'`, a knockout cup) the
+  // listings' leads name no standings at all (the maintainer's pick, #278), and core's two leads keep them qualified,
+  // "standings where offered", the one phrasing allowed (add another here if a lead needs one). The day every row has
+  // a table this block fails on purpose: the leads may name standings again, and the block goes.
+  // A lead is a listing's description, `TAGLINE`'s source, or a tracked README's text before its first `##` heading
+  // (fenced code removed): every tracked README and package.json, so a new package is read without an edit here.
+  const tracked = (pattern: string) =>
+    execFileSync('git', ['ls-files', '-z', '--', pattern], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter(Boolean);
+  const opening = (rel: string) => collapsed(read(rel).replace(/^```[\s\S]*?^```/gm, '').split(/^#{2,}\s/m)[0] ?? '');
+  const descriptions = (rel: string): string[] => {
+    const j = json(rel);
+    const plugins = Array.isArray(j.plugins) ? (j.plugins as Record<string, unknown>[]) : [];
+    return [j.description, ...plugins.map((p) => p.description)].filter((d) => d !== undefined).map((d) => collapsed(String(d)));
+  };
+  const LEADS: { rel: string; text: string }[] = [
+    ...['**/README.md', 'README.md'].flatMap(tracked).map((rel) => ({ rel, text: opening(rel) })),
+    ...[...tracked('**/package.json'), ...tracked('package.json')].flatMap((rel) => descriptions(rel).map((text) => ({ rel, text }))),
+    ...['packages/mcp/server.json', '.cursor-plugin/plugin.json', 'packages/plugin/.claude-plugin/plugin.json', '.claude-plugin/marketplace.json'].flatMap(
+      (rel) => descriptions(rel).map((text) => ({ rel, text })),
     ),
-    // A README's lead is its first bold run (the package's npm page opens with it).
-    ...['packages/cli/README.md', 'packages/mcp/README.md', 'packages/core/README.md', '.cursor-plugin/README.md'].map((rel) => ({
-      rel,
-      text: () => collapsed(read(rel)).match(/\*\*(.+?)\*\*/)?.[1] ?? '',
-    })),
+    { rel: 'packages/cli/src/tagline.ts', text: collapsed(read('packages/cli/src/tagline.ts')) },
   ];
-  const claim = /\b(?:scores|fixtures),?(?: and)? standings\b(?! where offered)/i;
+  const CORE = ['packages/core/package.json', 'packages/core/README.md'];
+  const QUALIFIED = 'standings where offered';
+  const named = /(?<!-)\bstandings?\b/i;
+  const unqualified = /(?<!-)\bstandings?\b(?! where offered)/i;
 
-  it('every lead is read', () => {
-    for (const { rel, text } of LEADS) expect(text().length, rel).toBeGreaterThan(40);
+  it('every lead is read, the listings included', () => {
+    const files = new Set(LEADS.map((l) => l.rel));
+    for (const rel of ['README.md', 'packages/cli/README.md', 'packages/mcp/README.md', '.cursor-plugin/README.md', 'package.json', 'packages/mcp/server.json', '.claude-plugin/marketplace.json', ...CORE]) {
+      expect(files.has(rel), rel).toBe(true);
+    }
+    for (const { rel, text } of LEADS) expect(text.length, rel).toBeGreaterThan(40);
   });
 
   it('no lead claims standings for the whole set while a competition has none', () => {
     const everyTable = SUPPORTED.every((row) => capabilitiesOf(row.slug).standings === 'offered');
-    expect(everyTable, 'a row has no table (once every row has one, the leads may name standings: drop this rule)').toBe(false);
-    for (const { rel, text } of LEADS) expect(text(), rel).not.toMatch(claim);
+    expect(everyTable, 'every row has a table now: the leads may name standings again, so drop this block').toBe(false);
+    for (const { rel, text } of LEADS) {
+      if (CORE.includes(rel)) {
+        expect(text, `${rel} keeps "${QUALIFIED}"`).toContain(QUALIFIED);
+        expect(text, rel).not.toMatch(unqualified);
+      } else {
+        expect(text, rel).not.toMatch(named);
+      }
+    }
   });
 });
 

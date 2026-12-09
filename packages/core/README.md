@@ -7,9 +7,8 @@
 **The engine behind Claudinho: the domain model, the provider adapters (ESPN), live scores
 and fixtures for the competition you follow (16 supported), standings where offered, the
 bundled 2026 World Cup schedule with its knockout bracket and read-only Polymarket
-sidecar.** Claudinho puts live
-football in your dev environment for the competition you follow: the World Cup, the Premier
-League, LALIGA, the Champions League and 12 more. This package powers
+sidecar.** Claudinho puts live football in your dev environment for the competition you
+follow: the World Cup, the Premier League, LALIGA, the Champions League and 12 more. This package powers
 [`@claudinho/cli`](https://www.npmjs.com/package/@claudinho/cli) and
 [`@claudinho/mcp`](https://www.npmjs.com/package/@claudinho/mcp).
 
