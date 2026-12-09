@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Effective date:** 2026-12-05
+**Effective date:** 2026-12-09
 
 Claudinho is an independent, open-source project: a CLI, a Claude Code / Cursor
 statusline, a Codex CLI footer, a score-aware hook, an MCP server, and a Claude Code plugin that show live
@@ -150,8 +150,9 @@ no file of its own.
 
 ## Data sharing and retention
 
-Claudinho does not sell or share your data, and does not transmit any **user-supplied** data.
-Its only third-party disclosures are the provider request parameters and the transport
+Claudinho does not sell your data or share it with a third party, and sends a third party no
+**user-supplied** data beyond the provider request parameters described above (the competition you
+chose is one). Its only third-party disclosures are those parameters and the transport
 metadata (such as IP address and HTTP headers) described above, inherent to any HTTP request.
 Beside those, the hook and the plugin's `context` option add a short note of public live scores
 beside your prompts, which Claude Code sends to the model with them; the note carries public
