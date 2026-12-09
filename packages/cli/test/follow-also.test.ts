@@ -218,6 +218,7 @@ describe('follow --also, refused: nothing written, nothing asked', () => {
       [undefined, { also: 'world-cup', team: 'Mexico', list: true }],
       [undefined, { also: 'laliga', drop: 'world-cup', team: 'Mexico' }],
       [undefined, { also: '', team: 'Mexico' }],
+      [undefined, { also: 'world-cup', team: '' }],
       ['laliga', { drop: 'world-cup' }],
       ['off', { drop: 'world-cup' }],
       [undefined, { drop: 'world-cup', team: 'Mexico' }],
@@ -363,7 +364,7 @@ describe('the report: which team is in effect, and which are only saved', () => 
 
   it('under CLAUDINHO_TEAM, readable or not, no saved team is in effect', async () => {
     put(CONFIG);
-    for (const team of ['ARS', '​']) {
+    for (const team of ['ARS', '\u200B']) {
       process.env.CLAUDINHO_TEAM = team;
       expect((await show()).slice(0, 4), JSON.stringify(team)).toEqual([
         '  Following: Liga MX',
