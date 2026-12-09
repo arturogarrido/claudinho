@@ -263,6 +263,26 @@ describe('another `follow` that writes while this one resolves its team', () => 
     expect(file()).toEqual({ version: 1, competition: 'uefa.champions', team: CHE, also: [WC_MEX] });
   });
 
+  it('an entry whose team changes keeps its place in the file as it is then', async () => {
+    put({ ...PL_ARS, also: [CL_ARS] });
+    await cmdFollow(undefined, { also: 'champions-league', team: 'Chelsea' }, ctxOf(meanwhile({ ...PL_ARS, also: [WC_MEX, CL_ARS] })));
+    expect(file()).toEqual({ ...PL_ARS, also: [WC_MEX, { competition: 'uefa.champions', team: CHE }] });
+  });
+
+  it('`follow --team` writes the team into the competition it resolved it in, with the extra entries as they are then', async () => {
+    const main = { version: 1, competition: 'uefa.champions' };
+    const done = { ...main, team: ARS };
+    for (const [now, want] of [
+      [{ ...main, also: [WC_MEX] }, { ...done, also: [WC_MEX] }],
+      [{ version: 1, competition: 'eng.1', also: [WC_MEX, CL_ARS] }, { ...done, also: [WC_MEX] }],
+      [{ version: 2 }, done],
+    ]) {
+      put(main);
+      await cmdFollow(undefined, { team: 'Arsenal' }, ctxOf(meanwhile(now)));
+      expect(file(), JSON.stringify(now)).toEqual(want);
+    }
+  });
+
   it('the refusals are asked again of that file: the last place taken, the competition made the main one, the choice forgotten', async () => {
     const t = makeT('en');
     const run = async (now: unknown) => {
