@@ -95,13 +95,20 @@ describe('the leads claim only what every competition offers', () => {
   // package.json, so a new package is read without an edit here. "long-standing" is the one hyphenated form not read.
   const tracked = (pattern: string) =>
     execFileSync('git', ['ls-files', '-z', '--', pattern], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter(Boolean);
-  // Each HTML comment removed: what follows a "<!--" is kept from its first "-->" on; an unclosed "<!--" stays as text
-  // (the over-read). A split, not a regex replace: CodeQL reads a replace of "<!--" as a sanitizer (alert 6).
-  const uncommented = (text: string) =>
-    text
-      .split('<!--')
-      .map((part, i) => (i === 0 ? part : part.includes('-->') ? part.slice(part.indexOf('-->') + 3) : `<!--${part}`))
-      .join('');
+  // Each HTML comment removed, from a "<!--" to the first "-->" after it (a "<!--" inside counts for nothing); an
+  // unclosed "<!--" stays as text (the over-read). It reads as `replace(/<!--[\s\S]*?-->/g, '')` does, written as a
+  // scan because CodeQL reads that replace as an incomplete sanitizer (alert 6); the cases below pin the reading.
+  const uncommented = (text: string) => {
+    let out = '';
+    let at = 0;
+    for (;;) {
+      const open = text.indexOf('<!--', at);
+      const close = open < 0 ? -1 : text.indexOf('-->', open + 4);
+      if (close < 0) return out + text.slice(at);
+      out += text.slice(at, open);
+      at = close + 3;
+    }
+  };
   const opening = (rel: string) =>
     collapsed(
       uncommented(read(rel))
@@ -127,6 +134,22 @@ describe('the leads claim only what every competition offers', () => {
   const unqualified = /(?<!\blong-)\bstandings?\b(?! where offered)/i;
   // The leads every listing must have; each is read (longer than 40 characters), so an extractor that reads nothing fails.
   const REQUIRED = ['README.md', 'packages/cli/README.md', 'packages/mcp/README.md', '.cursor-plugin/README.md', 'package.json', 'packages/mcp/server.json', '.cursor-plugin/plugin.json', 'packages/plugin/.claude-plugin/plugin.json', '.claude-plugin/marketplace.json', 'packages/cli/src/tagline.ts', ...CORE];
+
+  it('removes an HTML comment from its "<!--" to the first "-->" after it, as the regex did', () => {
+    const cases: [string, string][] = [
+      ['a <!-- x --> b', 'a  b'],
+      ['a <!-- x <!-- y --> b', 'a  b'], // a second "<!--" before the close is inside the comment
+      ['a <!-- x <!--> y --> z', 'a  y --> z'], // "<!-->" closes the comment it is in
+      ['a <!-- x --><!-- y --> b', 'a  b'],
+      ['a <!-- x', 'a <!-- x'], // unclosed: kept as text
+      ['write `<!--` to hide; b', 'write `<!--` to hide; b'],
+      ['<!-->', '<!-->'],
+      ['<!--->', '<!--->'],
+      ['<!---->', ''],
+      ['a --> b', 'a --> b'],
+    ];
+    for (const [text, want] of cases) expect(uncommented(text), text).toBe(want);
+  });
 
   it('every lead is read, the listings included', () => {
     for (const rel of REQUIRED) {
