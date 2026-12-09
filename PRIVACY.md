@@ -155,7 +155,10 @@ Its only third-party disclosures are the provider request parameters and the tra
 metadata (such as IP address and HTTP headers) described above, inherent to any HTTP request.
 Beside those, the hook and the plugin's `context` option add a short note of public live scores
 beside your prompts, which Claude Code sends to the model with them; the note carries public
-match data alone, though its order can put the team you picked first. It retains nothing on any
+match data alone, though its order can put the team you picked first. The MCP server's replies go
+to the coding client that asked, which may send them to its model: a reply names the competition it
+answers for, the one you saved included, and one to a request for the next match with no team can
+name the teams you saved. It retains nothing on any
 server (there is no server). The only data it retains is local and on your own device: the cache
 and the config file described above, the plugin's last readings in the state Claude Code holds
 for the session and, if you ran a setup command, the one-time settings backup, all under your

@@ -2313,10 +2313,13 @@ function saveChoice(ctx: Ctx, path: string, file: UserConfig, facts: Pick<Follow
  *
  * That resolution can take seconds, so a write that resolved a team reads the
  * file a SECOND time after it (`follow` alone does; every other command reads
- * it once, at the edge), asks the same refusals of that file, and makes its
- * one change to it: a `follow` that wrote meanwhile is not undone. A write
- * that resolved none uses the file this invocation read. It is no lock: two
- * writes in the same instant can still undo one another.
+ * it once, at the edge), asks the same refusals of that file, and changes
+ * there only what it names: `--also` its one entry, `--team` alone the saved
+ * competition's team (refused when another competition is saved by then, or
+ * none), `follow <competition> --team` the main choice. Whatever else a
+ * `follow` wrote meanwhile stays. A write that resolved none uses the file
+ * this invocation read. It is no lock: two writes in the same instant can
+ * still undo one another.
  */
 export async function cmdFollow(
   target: string | undefined,
@@ -2361,10 +2364,16 @@ export async function cmdFollow(
   const { slug } = competitionNamed(ctx, value);
   const resolved = team !== undefined ? await pinFor(ctx, slug, team) : undefined;
   // After a resolution, the file as it is now: its extra entries are the ones
-  // kept (none when it is no saved choice any more), beside the competition
-  // the team was resolved in.
+  // kept (none when it is no saved choice any more).
   const now = resolved ? readSavedChoice() : saved;
-  const extras = believedConfig(now.read)?.also ?? [];
+  const current = believedConfig(now.read);
+  // `--team` alone names no competition: the team is for the one saved, so it
+  // is pinned only while that one still is (a switch, or `off`, meanwhile stays).
+  if (target === undefined) {
+    if (!current) throw new InputError(t('follow.teamUsage'));
+    if (savedSlug(current.competition) !== slug) throw new InputError(t('follow.mainChanged'));
+  }
+  const extras = current?.also ?? [];
   // The team named; with none, the one an extra entry pinned in this very competition.
   const pin = resolved ?? extras.find((e) => e.competition === slug)?.team;
   const file = choiceFile(slug, pin, extras.filter((e) => e.competition !== slug));

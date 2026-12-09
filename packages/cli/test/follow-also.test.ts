@@ -269,30 +269,60 @@ describe('another `follow` that writes while this one resolves its team', () => 
     expect(file()).toEqual({ ...PL_ARS, also: [WC_MEX, { competition: 'uefa.champions', team: CHE }] });
   });
 
-  it('`follow --team` writes the team into the competition it resolved it in, with the extra entries as they are then', async () => {
+  // Run one command whose reads take time, with the file as another command leaves it meanwhile (undefined: removed).
+  const refused = async (before: unknown, now: unknown, target: string | undefined, opts: Record<string, string>, lang = 'en') => {
+    put(before);
+    const adapter = feed('uefa.champions', '2026-27 UEFA Champions League', () => (now === undefined ? rmSync(configFile, { force: true }) : put(now))).adapter;
+    const ctx = ctxOf(adapter);
+    const err = await cmdFollow(target, opts, { ...ctx, cfg: { ...ctx.cfg, lang }, t: makeT(lang) }).then(() => undefined, (e: unknown) => e);
+    expect(err, JSON.stringify(now)).toBeInstanceOf(InputError);
+    expect(existsSync(configFile) ? file() : undefined).toEqual(now);
+    return (err as Error).message;
+  };
+
+  it('an extra entry dropped meanwhile stays dropped, and none is brought back for a file that is no saved choice by then', async () => {
     const main = { version: 1, competition: 'uefa.champions' };
     const done = { ...main, team: ARS };
-    for (const [now, want] of [
-      [{ ...main, also: [WC_MEX] }, { ...done, also: [WC_MEX] }],
-      [{ version: 1, competition: 'eng.1', also: [WC_MEX, CL_ARS] }, { ...done, also: [WC_MEX] }],
-      [{ version: 2 }, done],
-    ]) {
-      put(main);
-      await cmdFollow(undefined, { team: 'Arsenal' }, ctxOf(meanwhile(now)));
-      expect(file(), JSON.stringify(now)).toEqual(want);
+    for (const [before, now, target, opts, want] of [
+      [{ ...PL_ARS, also: [WC_MEX] }, PL_ARS, undefined, { also: 'champions-league', team: 'Arsenal' }, { ...PL_ARS, also: [CL_ARS] }],
+      [{ ...PL_ARS, also: [WC_MEX] }, PL_ARS, 'champions-league', { team: 'Arsenal' }, done],
+      [{ ...main, also: [WC_MEX] }, main, undefined, { team: 'Arsenal' }, done],
+      [{ ...PL_ARS, also: [WC_MEX] }, { version: 2 }, 'champions-league', { team: 'Arsenal' }, done],
+    ] as const) {
+      put(before);
+      await cmdFollow(target, opts, ctxOf(meanwhile(now)));
+      expect(file(), JSON.stringify([now, target, opts])).toEqual(want);
+    }
+  });
+
+  it('`follow --team` pins it beside the extra entries as they are then', async () => {
+    put({ version: 1, competition: 'uefa.champions' });
+    await cmdFollow(undefined, { team: 'Arsenal' }, ctxOf(meanwhile({ version: 1, competition: 'champions-league', also: [WC_MEX] })));
+    expect(file()).toEqual({ version: 1, competition: 'uefa.champions', team: ARS, also: [WC_MEX] });
+  });
+
+  it('`follow --team`, which names no competition, undoes neither a switch nor `follow off`: it saves nothing and says so', async () => {
+    const before = { version: 1, competition: 'uefa.champions' };
+    const run = (now: unknown, lang?: string) => refused(before, now, undefined, { team: 'Arsenal' }, lang);
+    const switched = { version: 1, competition: 'eng.1', team: CHE, also: [WC_MEX] };
+    expect(await run(switched)).toBe('The saved competition changed while the team was being looked up, so nothing was saved. Run it again.');
+    expect(await run(switched, 'es')).toBe('La competición guardada cambió mientras se buscaba el equipo, así que no se guardó nada. Repite el comando.');
+    expect(await run(switched, 'pt')).toBe('A competição salva mudou enquanto o time era procurado, então nada foi salvo. Repita o comando.');
+    expect(await run(switched, 'fr')).toBe("La compétition enregistrée a changé pendant la recherche de l'équipe : rien n'a été enregistré. Relancez la commande.");
+    for (const gone of [undefined, { version: 2 }]) expect(await run(gone)).toBe(makeT('en')('follow.teamUsage'));
+  });
+
+  it('`follow <competition> --team`, which names one, saves it whatever the saved choice is by then', async () => {
+    for (const now of [{ version: 1, competition: 'eng.1', team: CHE }, { version: 2 }]) {
+      put({ version: 1, competition: 'mex.1' });
+      await cmdFollow('champions-league', { team: 'Arsenal' }, ctxOf(meanwhile(now)));
+      expect(file()).toEqual({ version: 1, competition: 'uefa.champions', team: ARS });
     }
   });
 
   it('the refusals are asked again of that file: the last place taken, the competition made the main one, the choice forgotten', async () => {
     const t = makeT('en');
-    const run = async (now: unknown) => {
-      put(PL_ARS);
-      const adapter = feed('uefa.champions', '2026-27 UEFA Champions League', () => (now === undefined ? rmSync(configFile, { force: true }) : put(now))).adapter;
-      const err = await cmdFollow(undefined, { also: 'champions-league', team: 'Arsenal' }, ctxOf(adapter)).then(() => undefined, (e: unknown) => e);
-      expect(err).toBeInstanceOf(InputError);
-      expect(existsSync(configFile) ? file() : undefined).toEqual(now);
-      return (err as Error).message;
-    };
+    const run = (now: unknown) => refused(PL_ARS, now, undefined, { also: 'champions-league', team: 'Arsenal' });
     expect(await run({ ...PL_ARS, also: [WC_MEX, NL_MEX] })).toBe(t('follow.alsoFull', { list: 'Premier League, World Cup, Concacaf Nations League' }));
     expect(await run({ version: 1, competition: 'uefa.champions' })).toBe(t('follow.alsoIsMain', { competition: 'Champions League', alias: 'champions-league' }));
     expect(await run(undefined)).toBe(t('follow.alsoNoMain'));
@@ -359,6 +389,11 @@ describe('what a change of the main competition does to the extra entries', () =
     const said = await printed(() => cmdFollow('world-cup', {}, ctxOf()));
     expect(file()).toEqual({ version: 1, competition: 'fifa.world', team: MEX, also: [CL_ARS] });
     expect(said).toEqual(['  Following: World Cup', '  Team: Mexico (MEX)', '  Also: Arsenal (ARS) in Champions League', `  Saved in ${configFile}`]);
+    // An id written by hand beside that nation's code goes with the entry, not into the main team.
+    put({ ...PL_ARS, also: [{ competition: 'fifa.world', team: { id: 'espn:206', ...MEX } }] });
+    await cmdFollow('world-cup', {}, ctxOf());
+    expect(file()).toEqual({ version: 1, competition: 'fifa.world', team: MEX });
+    put({ version: 1, competition: 'fifa.world', team: MEX, also: [CL_ARS] });
     // Followed again, now as the main one: today's rule, the team goes.
     await cmdFollow('world-cup', {}, ctxOf());
     expect(file()).toEqual({ version: 1, competition: 'fifa.world', also: [CL_ARS] });

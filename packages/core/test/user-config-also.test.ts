@@ -58,6 +58,15 @@ describe('reading the extra entries', () => {
     expect(readBack({ ...PL, also: [WC_MEX] }).also).toEqual([WC_MEX]);
   });
 
+  it('a World Cup entry is its code and name alone: an id written by hand, which no bundled nation carries, is not read', () => {
+    // Canada's id beside Mexico's code: the code answers `next`, and the id would have answered the live line.
+    for (const id of ['espn:206', 'espn:203']) {
+      const { also } = readBack({ ...PL, also: [{ competition: 'world-cup', team: { id, ...MEX } }] });
+      expect(also).toEqual([WC_MEX]);
+      expect(also?.[0]?.team).not.toHaveProperty('id');
+    }
+  });
+
   it('an id-less team is no entry off the World Cup, the main competition being the World Cup included', () => {
     expect(readBack({ version: 1, competition: 'fifa.world', team: MEX, also: [{ competition: 'uefa.champions', team: { code: 'ARS', name: 'Arsenal' } }] })).toEqual({
       version: 1,

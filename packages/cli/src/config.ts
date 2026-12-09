@@ -117,8 +117,8 @@ function pickMarkets(explicit?: boolean): boolean {
  * (core `configPath`, from this process's environment and home) and core's
  * one no-follow bounded read of it (`readUserConfig`). `follow` alone reads it
  * a second time, when it resolved a team: that can take seconds, and it makes
- * its change to the file as it is then, so a `follow` that wrote meanwhile is
- * not undone (`cmdFollow`). Never throws, never waits; the file is never
+ * its change to the file as it is then, so what it does not name stays as a
+ * `follow` wrote it meanwhile (`cmdFollow`). Never throws, never waits; the file is never
  * written here (only `follow` writes it).
  */
 export function readSavedChoice(): { path: string; read: UserConfigRead } {
