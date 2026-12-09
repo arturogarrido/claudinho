@@ -167,7 +167,7 @@ function believedPin(raw: unknown, bundled: boolean): Pin | undefined {
  * (`main`, a slug) nor an earlier kept entry's, and whose `team` is a pin in
  * THAT competition ({@link believedPin}). The bundled competition's is its
  * code and name alone: its nations carry no id and `follow` writes none, so
- * one written by hand could only contradict the code. Anything else is dropped alone and
+ * one written by hand is not read. Anything else is dropped alone and
  * takes no place; the walk stops at {@link MAX_ALSO} kept. A value that is no
  * list holds none.
  */
