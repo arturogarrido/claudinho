@@ -184,9 +184,9 @@ describe('the text: one block per saved team, the soonest first', () => {
     type Saved = { competition: string; team: { id?: string; code: string; name: string } };
     const usa = { competition: 'fifa.world', team: { code: 'USA', name: 'United States' } };
     const feedUsa = { competition: 'concacaf.nations.league', team: { id: 'espn:660', code: 'USA', name: 'United States of America' } };
-    const heads = async (main: Saved, extra: Saved) => {
-      put({ version: 1, ...main, also: [extra] });
-      const said = await run(ctxOf([serving(main.competition, []), serving(extra.competition, [])]));
+    const heads = async (main: Saved, ...also: Saved[]) => {
+      put({ version: 1, ...main, also });
+      const said = await run(ctxOf([main, ...also].map((e) => serving(e.competition, []))));
       return said.split('\n').filter((l) => l.startsWith('Next up for '));
     };
     expect(await heads(usa, feedUsa)).toEqual(['Next up for United States']);
@@ -194,8 +194,19 @@ describe('the text: one block per saved team, the soonest first', () => {
     // A club with the nation's code is another team, and so is a nation with another code.
     expect(await heads(usa, { competition: 'mex.1', team: { id: 'espn:9001', code: 'USA', name: 'Unión San Andrés' } })).toHaveLength(2);
     expect(await heads(usa, NL_MEX)).toHaveLength(2);
-    // Two ids decide, whatever the code.
-    expect(await heads(feedUsa, { competition: 'concacaf.gold', team: { id: 'espn:9002', code: 'USA', name: 'United States U-23' } })).toHaveLength(2);
+    // ...the nation's code AND its name included: a club is no nation.
+    const club = { competition: 'mex.1', team: { id: 'espn:9001', code: 'USA', name: 'United States' } };
+    expect(await heads(usa, club)).toHaveLength(2);
+    expect(await heads(club, usa)).toHaveLength(2);
+    // Two ids decide, whatever the code; and the id-less nation joins the senior side, never the one its name is not.
+    const young = { competition: 'concacaf.gold', team: { id: 'espn:9002', code: 'USA', name: 'United States U-23' } };
+    expect(await heads(feedUsa, young)).toHaveLength(2);
+    expect(await heads(young, usa, feedUsa)).toEqual(['Next up for United States U-23', 'Next up for United States']);
+    expect(await heads(feedUsa, usa, young)).toEqual(['Next up for United States of America', 'Next up for United States U-23']);
+    // Two teams with two ids never share a header, an id-less one between them or not.
+    const other = { competition: 'concacaf.gold', team: { id: 'espn:9003', code: 'USA', name: 'United States' } };
+    expect(await heads(other, usa, feedUsa)).toHaveLength(2);
+    expect(await heads(usa, feedUsa, other)).toHaveLength(2);
   });
 
   it('two clubs with one name and one code are two teams: their ids say so', async () => {
