@@ -72,7 +72,7 @@ export const HELP_OPTIONS: readonly HelpRow[] = [
 /** The examples, each a command a person can run as it is, and what it does. */
 export const HELP_EXAMPLES: readonly HelpRow[] = [
   ['claudinho follow premier-league --team Arsenal', 'follow a league, pin a team'],
-  ['claudinho next', "your team's next match"],
+  ['claudinho next', "your teams' next matches"],
   ['claudinho today sat', "Saturday's matches"],
 ];
 

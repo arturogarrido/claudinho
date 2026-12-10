@@ -175,7 +175,7 @@ import {
   initPlugin,
   initStatusline,
 } from './install';
-import { withPersistedBackoff } from './providerBackoff';
+import { type BackoffLook, lookAtBackoff, withPersistedBackoff } from './providerBackoff';
 import { writeFileAtomic } from './paths';
 import { wrapLines } from './wrap';
 import { rmSync } from 'node:fs';
@@ -214,14 +214,14 @@ function adapterFor(ctx: Ctx): ProviderAdapter {
  * {@link adapterFor} for a stated competition: the selection's for every
  * competition-answering command; for `next` across the saved teams, each
  * team's; for `follow --team`, the competition being followed (resolved
- * exactly as the flag would be). `followed` names the competitions a command
- * asks about together: a backoff in effect in any of them arms this adapter
- * too (see `withPersistedBackoff`).
+ * exactly as the flag would be). `look` is the one look a command that asks
+ * about several competitions together took at their backoffs (`lookAtBackoff`);
+ * without it the adapter's own competition is looked at.
  */
 function adapterServing(
   { cfg, adapter, adapters = [], now }: Ctx,
   competition: string,
-  followed?: readonly string[],
+  look?: BackoffLook,
 ): ProviderAdapter {
   const injected = adapter ? [adapter, ...adapters] : adapters;
   const serving = injected.find((a) => a.competition === competition);
@@ -233,7 +233,7 @@ function adapterServing(
       `The injected adapter serves ${injected.map((a) => a.competition).join(', ')}; the command selected ${competition}.`,
     );
   }
-  return withPersistedBackoff(serving ?? makeAdapter(cfg.source, { competition }), cfg.source, now, followed);
+  return withPersistedBackoff(serving ?? makeAdapter(cfg.source, { competition }), cfg.source, now, look);
 }
 
 /** Per-fetch budgets so optional market enrichment never blocks core output. */
@@ -1100,6 +1100,21 @@ function savedTeamConfig(cfg: CliConfig, { competition, team }: FollowedTeam): C
 }
 
 /**
+ * Are two saved teams one team, so that one header names both answers: core's
+ * `isTeam` (equal ids decide when both carry one), or, when one carries none
+ * (the World Cup's nation), two nations of one code: a feed's name for a nation
+ * need not be the bundle's ("United States of America"), and by the code is how
+ * an id-less pin is known everywhere (core `isPinnedSide`). A club never is a
+ * nation, whatever its code. It decides a header, never whose match is shown.
+ */
+function sameSavedTeam(a: FollowedTeam, b: FollowedTeam): boolean {
+  if (isTeam(a.team, b.team)) return true;
+  const ids = a.team.id !== undefined && b.team.id !== undefined;
+  const nations = [a, b].every((saved) => teamKind(saved.competition) === 'nation');
+  return !ids && nations && a.team.code === b.team.code;
+}
+
+/**
  * When an answer's match kicks off, for the order of the blocks: an answer
  * with no fixture after every one that has one.
  */
@@ -1113,9 +1128,9 @@ function nextKickoffMs({ next }: NextAnswer): number {
  * own competition exactly as `next` answers it alone.
  *
  * The reads: every adapter is built before any is asked (an injected one
- * missing is refused with nothing read), each armed with the latest deadline
- * in effect in ANY of the followed competitions, the main one included even
- * with no team pinned: one host. Then the teams are read at the same time, at
+ * missing is refused with nothing read), and ONE look at the backoffs of the
+ * followed competitions, the main one's included even with no team pinned,
+ * arms them all with the latest: one host. Then the teams are read at the same time, at
  * ONE clock (the one given, else the first adapter's read clock); an outage in
  * one is that answer's own `degraded`.
  *
@@ -1123,7 +1138,7 @@ function nextKickoffMs({ next }: NextAnswer): number {
  * kicked off before every one ahead; the World Cup's `next` never answers with
  * one), equal ones and those with no fixture in the file's order, the main one
  * first. The header names the saved team, and is printed when it is not the
- * previous block's. It ends with the star nudge alone: the World Cup's
+ * previous block's ({@link sameSavedTeam}). It ends with the star nudge alone: the World Cup's
  * sign-off would close an answer about other competitions too.
  *
  * `--json`: the main team's object as `next` gives it alone, and `also`, one
@@ -1135,13 +1150,13 @@ function nextKickoffMs({ next }: NextAnswer): number {
 async function nextAcross(ctx: Ctx, also: readonly FollowedTeam[]): Promise<void> {
   const { cfg } = ctx;
   const main = cfg.pin ? [{ competition: cfg.competition, team: cfg.pin }] : [];
-  const followed = [cfg.competition, ...also.map((e) => e.competition)];
-  const asked = [...main, ...also].map((saved) => ({ saved, adapter: adapterServing(ctx, saved.competition, followed) }));
+  const look = lookAtBackoff(cfg.source, [cfg.competition, ...also.map((e) => e.competition)], ctx.now ?? new Date());
+  const asked = [...main, ...also].map((saved) => ({ saved, adapter: adapterServing(ctx, saved.competition, look) }));
   // There is a first one: `also` is never empty.
   const now = requestClock(asked[0]!.adapter, ctx.now);
   const answers = await Promise.all(
     asked.map(async ({ saved, adapter }) => ({
-      pin: saved.team,
+      saved,
       answer: await pinnedAnswer(adapter, savedTeamConfig(cfg, saved), saved.team, now),
     })),
   );
@@ -1150,16 +1165,16 @@ async function nextAcross(ctx: Ctx, also: readonly FollowedTeam[]): Promise<void
     const mainAnswer = cfg.pin ? answers[0] : undefined;
     emitJson({
       ...(mainAnswer ? nextData(mainAnswer.answer) : { team: null, fixture: null, source: null, ...competitionKey(cfg) }),
-      also: answers.slice(main.length).map(({ pin, answer }) => ({ ...nextData(answer), team: answer.next.team ?? pin })),
+      also: answers.slice(main.length).map(({ saved, answer }) => ({ ...nextData(answer), team: answer.next.team ?? saved.team })),
     });
     return;
   }
 
   // A stable sort: the answers are in the file's order, the main one first.
   const soonest = [...answers].sort((a, b) => nextKickoffMs(a.answer) - nextKickoffMs(b.answer));
-  const blocks = soonest.map(({ pin, answer }, i): NextBlock => {
+  const blocks = soonest.map(({ saved, answer }, i): NextBlock => {
     const previous = soonest[i - 1];
-    return previous && isTeam(pin, previous.pin) ? { answer } : { team: pin.name, answer };
+    return previous && sameSavedTeam(saved, previous.saved) ? { answer } : { team: saved.team.name, answer };
   });
   printNext(blocks, ctx, now);
   maybeStarNudge(ctx);

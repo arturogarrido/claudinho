@@ -144,7 +144,10 @@ const NONE = (reason: NoConfigReason): UserConfigRead => ({ kind: 'none', reason
  * An id-less pin is the bundled competition's alone (`bundled`: the
  * competition THIS pin is in, the main one or an extra entry's): its nations
  * carry no id, while every club a feed resolves has one, so off it a pin
- * without an id is not a team `follow` wrote. Anything else is no pin.
+ * without an id is not a team `follow` wrote. On it the pin is its code and
+ * name alone: `follow` writes no id there, so a well-formed one written by hand
+ * is not read (it could name another team than the code does). Anything else,
+ * a malformed id on either included, is no pin.
  */
 function believedPin(raw: unknown, bundled: boolean): Pin | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
@@ -157,7 +160,7 @@ function believedPin(raw: unknown, bundled: boolean): Pin | undefined {
   if (id === undefined && !bundled) return undefined;
   const code = humanLabel(upper, TEAM_CODE_COLUMNS);
   const name = humanLabel(t.name, MAX_LABEL_COLUMNS);
-  return id !== undefined ? { id, code, name } : { code, name };
+  return bundled || id === undefined ? { code, name } : { id, code, name };
 }
 
 /**
@@ -165,10 +168,7 @@ function believedPin(raw: unknown, bundled: boolean): Pin | undefined {
  * object whose `competition` names one by the main competition's grammar (kept
  * as its slug, a raw slug included), that is not the main competition's
  * (`main`, a slug) nor an earlier kept entry's, and whose `team` is a pin in
- * THAT competition ({@link believedPin}). The bundled competition's is its
- * code and name alone: its nations carry no id and `follow` writes none, so a
- * well-formed one written by hand is not read (a malformed one is no pin, as
- * anywhere else, and drops the entry). Anything else is dropped alone and
+ * THAT competition ({@link believedPin}). Anything else is dropped alone and
  * takes no place; the walk stops at {@link MAX_ALSO} kept. A value that is no
  * list holds none.
  */
@@ -181,9 +181,8 @@ function believedAlso(raw: unknown, main: string | undefined): FollowedTeam[] {
     const e = entry as Record<string, unknown>;
     const competition = typeof e.competition === 'string' ? savedSlug(e.competition) : undefined;
     if (competition === undefined || competition === main || kept.some((k) => k.competition === competition)) continue;
-    const bundled = competition === BUNDLED_SLUG;
-    const team = believedPin(e.team, bundled);
-    if (team) kept.push({ competition, team: bundled ? { code: team.code, name: team.name } : team });
+    const team = believedPin(e.team, competition === BUNDLED_SLUG);
+    if (team) kept.push({ competition, team });
   }
   return kept;
 }

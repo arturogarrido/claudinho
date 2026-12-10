@@ -76,25 +76,39 @@ function persistBackoff(source: string, competition: string, until: number, nowM
   return ensureBackoffVisible(source, competition, until, nowMs);
 }
 
+/** The backoff one look at some scopes found in effect: the latest believed deadline of them all, if any. */
+export interface BackoffLook {
+  readonly until: number | undefined;
+}
+
+/**
+ * Look ONCE at the backoff in effect in each of these competitions' scopes
+ * (the later of a scope's snapshot's and its note's, each if believed). A
+ * command that asks about several competitions together (`next` across the
+ * saved teams) takes one look and hands it to every adapter: one host serves
+ * them all, and a deadline another process writes a moment later arms every
+ * one of them or none. Only reads, one small cache file or two per scope; not on the
+ * statusline/hook hot path (those read the cache directly).
+ */
+export function lookAtBackoff(source: string, competitions: readonly string[], now: Date): BackoffLook {
+  const nowMs = now.getTime();
+  const inEffect = competitions.flatMap((scope) => backoffInEffect(readCurrentState(source, scope), source, scope, nowMs) ?? []);
+  return { until: inEffect.length > 0 ? Math.max(...inEffect) : undefined };
+}
+
 /**
  * Wrap an adapter for one interactive command: arm it from the persisted
- * backoff, and persist any throttle it meets.
- *
- * `followed` names the competitions the command asks about together (`next`
- * across the saved teams): one host serves them all, so the latest deadline in
- * effect in any of their scopes, the adapter's own always among them, arms the
- * adapter. The other scopes are only READ: a throttle this adapter meets is
- * persisted in its own scope, and a deadline it was armed with from another
- * scope is written nowhere (that scope's files hold it).
- *
- * Reads each scope's small cache files; not on the statusline/hook hot path
- * (those read the cache directly).
+ * backoff, and persist any throttle it meets. `look` is what the command saw:
+ * the adapter's own scope's backoff unless it was handed one look at several
+ * ({@link lookAtBackoff}). A throttle this adapter meets is persisted in its
+ * OWN scope alone, and a deadline it was armed with from another scope is
+ * written nowhere (that scope's files hold it).
  */
 export function withPersistedBackoff(
   adapter: ProviderAdapter,
   source: string,
   now: Date = new Date(),
-  followed: readonly string[] = [],
+  look: BackoffLook = lookAtBackoff(source, [adapter.competition], now),
 ): ProviderAdapter {
   // The adapter states the competition it serves: the scope it persists to.
   const competition = adapter.competition;
@@ -102,13 +116,8 @@ export function withPersistedBackoff(
   // ONE validation decides both the pre-arm and what counts as already
   // persisted: a deadline that is not believed (past its bound, unparseable)
   // is neither armed nor trusted, so a real throttle can replace it (review
-  // round 2 on #128). A scope's backoff in effect is the later of its
-  // snapshot's and its note's; the adapter is armed with the latest of the
-  // scopes'.
-  const inEffect = [...new Set([competition, ...followed])].flatMap(
-    (scope) => backoffInEffect(readCurrentState(source, scope), source, scope, nowMs) ?? [],
-  );
-  const accepted = inEffect.length > 0 ? Math.max(...inEffect) : undefined;
+  // round 2 on #128).
+  const accepted = look.until;
   if (accepted !== undefined) adapter.armCooldown?.(accepted);
   // Persist from the adapter's RETAINED window, never from `lastError`: with
   // two concurrent requests a 500 can land after a 429 and become lastError

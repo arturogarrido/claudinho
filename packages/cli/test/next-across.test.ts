@@ -194,6 +194,8 @@ describe('the text: one block per saved team, the soonest first', () => {
     // A club with the nation's code is another team, and so is a nation with another code.
     expect(await heads(usa, { competition: 'mex.1', team: { id: 'espn:9001', code: 'USA', name: 'Unión San Andrés' } })).toHaveLength(2);
     expect(await heads(usa, NL_MEX)).toHaveLength(2);
+    // Two ids decide, whatever the code.
+    expect(await heads(feedUsa, { competition: 'concacaf.gold', team: { id: 'espn:9002', code: 'USA', name: 'United States U-23' } })).toHaveLength(2);
   });
 
   it('two clubs with one name and one code are two teams: their ids say so', async () => {
