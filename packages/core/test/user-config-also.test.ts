@@ -75,6 +75,15 @@ describe('reading the extra entries', () => {
     });
   });
 
+  it('the main World Cup team is its code and name too: a well-formed id written by hand is not read, a malformed one drops the team', () => {
+    for (const competition of ['fifa.world', 'world-cup', 'World Cup']) {
+      expect(readBack({ version: 1, competition, team: { ...MEX, id: 'espn:359' } }), competition).toEqual({ version: 1, competition, team: MEX });
+      expect(readBack({ version: 1, competition, team: { ...MEX, id: '359' } }), competition).toEqual({ version: 1, competition });
+    }
+    // Elsewhere the id is the team's identity.
+    expect(readBack(PL).team).toEqual(ARS);
+  });
+
   it('a World Cup entry is its code and name: a well-formed id written by hand is not read, a malformed one drops the entry', () => {
     const entry = (id: unknown) => ({ competition: 'fifa.world', team: { ...MEX, id } });
     expect(readBack({ ...PL, also: [entry('espn:203'), CL_ARS] }).also).toEqual([WC_MEX, CL_ARS]);

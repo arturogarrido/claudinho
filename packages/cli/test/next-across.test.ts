@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { attachFetchMeta, EspnAdapter, type Match, type ProviderAdapter } from '@claudinho/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { writeBackoffNote } from '../src/cache';
+import { backoffInEffect, readCurrentState, writeBackoffNote } from '../src/cache';
 import { cmdNext, InputError } from '../src/commands';
 import { resolveConfig } from '../src/config';
 import { makeT } from '../src/i18n';
@@ -62,7 +62,7 @@ function serving(competition: string, matches: Match[] | 'down' | 'cut'): Provid
 }
 
 let tmp: string;
-const ENV = ['XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'CLAUDINHO_COMPETITION', 'CLAUDINHO_TEAM', 'CLAUDINHO_LANG', 'LANG'] as const;
+const ENV = ['XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'CLAUDINHO_COMPETITION', 'CLAUDINHO_TEAM', 'CLAUDINHO_LANG', 'CLAUDINHO_NO_STAR', 'LANG'] as const;
 const saved: Record<string, string | undefined> = {};
 const outSpy = vi.spyOn(process.stdout, 'write');
 let writes: string[] = [];
@@ -180,6 +180,36 @@ describe('the text: one block per saved team, the soonest first', () => {
     expect(lines.filter((l) => l.startsWith('Next up for '))).toEqual(['Next up for Arsenal', 'Next up for Mexico', 'Next up for Arsenal']);
   });
 
+  it('one nation, named differently in its two competitions, is one team: one header, whichever is the main one', async () => {
+    type Saved = { competition: string; team: { id?: string; code: string; name: string } };
+    const usa = { competition: 'fifa.world', team: { code: 'USA', name: 'United States' } };
+    const feedUsa = { competition: 'concacaf.nations.league', team: { id: 'espn:660', code: 'USA', name: 'United States of America' } };
+    const heads = async (main: Saved, extra: Saved) => {
+      put({ version: 1, ...main, also: [extra] });
+      const said = await run(ctxOf([serving(main.competition, []), serving(extra.competition, [])]));
+      return said.split('\n').filter((l) => l.startsWith('Next up for '));
+    };
+    expect(await heads(usa, feedUsa)).toEqual(['Next up for United States']);
+    expect(await heads(feedUsa, usa)).toEqual(['Next up for United States of America']);
+    // A club with the nation's code is another team, and so is a nation with another code.
+    expect(await heads(usa, { competition: 'mex.1', team: { id: 'espn:9001', code: 'USA', name: 'Unión San Andrés' } })).toHaveLength(2);
+    expect(await heads(usa, NL_MEX)).toHaveLength(2);
+  });
+
+  it('two clubs with one name and one code are two teams: their ids say so', async () => {
+    const river = (competition: string, id: string) => ({ competition, team: { id, code: 'RIV', name: 'River Plate' } });
+    put({ version: 1, ...river('uru.1', 'espn:3449'), also: [river('conmebol.libertadores', 'espn:16')] });
+    const said = await run(ctxOf([serving('uru.1', []), serving('conmebol.libertadores', [])]));
+    expect(said.split('\n').filter((l) => l.startsWith('Next up for '))).toEqual(['Next up for River Plate', 'Next up for River Plate']);
+  });
+
+  it('a hand-written id on the World Cup\'s nation never files another team\'s answer under it', async () => {
+    put({ version: 1, competition: 'fifa.world', team: { ...MEX, id: ARS.id }, also: [{ competition: 'eng.1', team: ARS }] });
+    const said = await run(ctxOf([serving('fifa.world', []), epl([])]));
+    expect(said).toContain('Next up for Mexico\n  World Cup\n');
+    expect(said).toContain('Next up for Arsenal\n  Premier League\n');
+  });
+
   it('a block is, row for row, what `next` prints for that competition alone', async () => {
     const league = await blockOf(PL, epl());
     const cup = await blockOf({ version: 1, competition: 'uefa.champions', team: ARS }, ucl());
@@ -266,6 +296,20 @@ describe('the text: one block per saved team, the soonest first', () => {
     put({ ...PL, also: [{ competition: 'esp.copa_del_rey', team: RMA }] });
     const copa = match({ id: '800000009', stage: 'OTHER', home: RMA, away: BOU, kickoff: '2026-12-10T20:00:00.000Z' });
     expect(await run(ctxOf([epl(), serving('esp.copa_del_rey', [copa])]))).toContain('Next up for Real Madrid\n  esp.copa_del_rey · experimental\n');
+  });
+
+  it('it ends with the star nudge, on the runs any score command does', async () => {
+    const tty = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
+    put({ ...PL, also: [CL_ARS] });
+    const starred: number[] = [];
+    try {
+      Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true });
+      for (let i = 1; i <= 10; i++) if ((await run(ctxOf([epl(), ucl()]))).includes('claudinho star')) starred.push(i);
+    } finally {
+      if (tty) Object.defineProperty(process.stdout, 'isTTY', tty);
+      else delete (process.stdout as { isTTY?: boolean }).isTTY;
+    }
+    expect(starred).toEqual([5, 10]);
   });
 
   it('a raised World Cup sign-off never closes an answer about other competitions', async () => {
@@ -412,6 +456,73 @@ describe('the reads', () => {
     const arm = (a: ProviderAdapter): ProviderAdapter => ({ ...a, armCooldown: (at: number) => void armed.push(at) });
     await run(ctxOf([arm(epl()), arm(ucl()), arm(cnl())]));
     expect(armed).toEqual([until(20), until(20), until(20)]);
+  });
+
+  it('one look at the throttles arms them all: one written while the command sets up holds every team or none', async () => {
+    put({ ...PL, also: [CL_ARS, NL_MEX] });
+    const all = [counted('eng.1'), counted('uefa.champions'), counted('concacaf.nations.league')];
+    const first = all[0]!.adapter;
+    const listen = first.onCooldown!.bind(first);
+    // Another Claudinho process meets a throttle just after the first adapter is set up.
+    first.onCooldown = (listener) => {
+      mkdirSync(join(tmp, 'cache', 'claudinho'), { recursive: true });
+      expect(writeBackoffNote('espn', 'uefa.champions', NOW.getTime() + 600_000, NOW.getTime())).toBe(true);
+      return listen(listener);
+    };
+    await run(ctxOf(all.map((a) => a.adapter)));
+    expect(new Set(all.map((a) => a.urls.length > 0)).size).toBe(1);
+  });
+
+  it('a throttle one team\'s read meets is written in its own competition alone', async () => {
+    put({ ...PL, also: [CL_ARS, NL_MEX] });
+    const refusing = new EspnAdapter({
+      competition: 'uefa.champions',
+      fetchImpl: (async () => new Response('', { status: 429, headers: { 'retry-after': '600' } })) as unknown as typeof fetch,
+      now: () => NOW.getTime(),
+    }) as ProviderAdapter;
+    const said = await run(ctxOf([epl(), refusing, cnl()]));
+    expect(said).toContain('AFC Bournemouth');
+    expect(said).toContain("couldn't reach the data provider");
+    const held = (competition: string) => backoffInEffect(readCurrentState('espn', competition), 'espn', competition, NOW.getTime());
+    expect(held('uefa.champions')).toBe(NOW.getTime() + 600_000);
+    expect(held('eng.1')).toBeUndefined();
+    expect(held('concacaf.nations.league')).toBeUndefined();
+  });
+
+  it('the teams are read at the same time: no read waits for another\'s answer', async () => {
+    put({ ...PL, also: [CL_ARS] });
+    // Each competition answers only once the other has been asked: read one after the other, neither ever would.
+    const asked = new Set<string>();
+    let bothAsked = () => {};
+    const both = new Promise<void>((resolve) => {
+      bothAsked = resolve;
+    });
+    const together = (a: ProviderAdapter): ProviderAdapter => ({
+      ...a,
+      fetchWindow: async (from, to) => {
+        if (asked.add(a.competition).size === 2) bothAsked();
+        await both;
+        return a.fetchWindow!(from, to);
+      },
+    });
+    const said = await run(ctxOf([together(epl()), together(ucl())]));
+    expect(said).toContain('Real Madrid');
+    expect(said).toContain('AFC Bournemouth');
+  });
+
+  it('with no adapter injected, each team is asked of its own competition', async () => {
+    put({ ...PL, also: [CL_ARS, NL_MEX] });
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', async (input: unknown) => {
+      asked.push(/soccer\/([^/]+)\//.exec(String(input))?.[1] ?? String(input));
+      return new Response(JSON.stringify({ leagues: [], events: [] }), { status: 200 });
+    });
+    try {
+      await run(ctxOf([]));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(new Set(asked)).toEqual(new Set(['eng.1', 'uefa.champions', 'concacaf.nations.league']));
   });
 
   it('a throttle in a competition nobody follows here holds nothing', async () => {
