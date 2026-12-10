@@ -2,9 +2,10 @@
  * Which competition the hot path refreshes when several are followed ("your
  * teams, wherever they play"). One refresher per run, as ever: the followed
  * competition most overdue against its own pace (15 s for the main one, 30 s
- * for an extra one), counted for at most five minutes so one that can never be
- * read starves nobody, a tie to one ESPN did not refuse, then to the main one. An extra competition is polled
- * live only while YOUR team can be in play there: you follow a team, not the
+ * for an extra one), counted for at most four and a half minutes so one that
+ * can never be read starves nobody, a tie to one ESPN did not refuse, then to
+ * the main one. An extra competition's refresher is started for a live read
+ * only while YOUR team can be in play there: you follow a team, not the
  * competition. ESPN is one host, so a throttle met for any of them holds them
  * all; the notes are asked last, and only once a refresh would be started.
  *
@@ -366,6 +367,19 @@ describe('an extra competition is read live only while your team can be in play 
     expect(started()).toBe(EPL);
   });
 
+  it('the World Cup\'s knockout pairings, every 15 minutes with no match on, whether it is the main one or an extra one', () => {
+    const now = Date.parse('2026-06-28T12:00:00.000Z'); // the group stage is over, the first tie is hours away
+    const pairings = (age: number) => cache('fifa.world', { at: now, over: { fixtures: [fixture('760486', MEX, JAM, now + 7 * HOUR, { stage: 'R32' })], fixturesUpdatedAt: iso(now - age), fixturesAttemptedAt: iso(now - age) } });
+    for (const set of [() => follow('fifa.world', undefined), () => follow(EPL, undefined, ['fifa.world', { code: 'MEX', name: 'Mexico' }])]) {
+      set();
+      cache(EPL, { at: now });
+      pairings(14 * MIN);
+      expect(started(now)).toBeUndefined();
+      pairings(16 * MIN);
+      expect(started(now)).toBe('fifa.world');
+    }
+  });
+
   it('the World Cup followed beside another competition: the bundled schedule\'s windows, at the extra pace; nothing once it is over', () => {
     const opener = Date.parse('2026-06-11T19:30:00.000Z');
     follow(EPL, undefined, ['fifa.world', { code: 'MEX', name: 'Mexico' }]);
@@ -460,7 +474,7 @@ describe('a simulated hour', () => {
   /** On for the whole hour. */
   const on = (m: Match) => ({ ...m, kickoff: iso(NOW - 30 * MIN) });
 
-  it('the main league and your cup match both on, a run every 5 seconds: each read at least every 35 seconds, inside the plan\'s counts', { timeout: 60_000 }, () => {
+  it('the main league and your cup match both on, a run every 5 seconds: the main one read at least every 35 seconds, the extra one every 45, inside the plan\'s counts', { timeout: 60_000 }, () => {
     follow(EPL, undefined, [UCL, ARS]);
     const reads = hour(5 * SEC, { [EPL]: [on(CITY)], [UCL]: [on(CUP)] });
     expect(worstGap(reads[EPL])).toBeLessThanOrEqual(35 * SEC);
