@@ -89,6 +89,7 @@ import {
   liveSourceLabel,
   stageLabelI18n,
   teamKind,
+  worldCupTeamId,
   timelineParts,
   withFlag,
   type Stage,
@@ -1099,18 +1100,14 @@ function savedTeamConfig(cfg: CliConfig, { competition, team }: FollowedTeam): C
 }
 
 /**
- * Are two saved teams one team, so that one header names both answers? Two ids
- * decide it. When one pin carries none (the World Cup's nation), both must be
- * one nation: each in a competition nations play, of one code, and each NAME a
- * name of that nation in the World Cup's roster (`lookupTeam`: a feed may call
- * it "United States of America"). A club, or a nation's under-23 side, with the
- * nation's code is another team. It decides a header, never whose match is shown.
+ * The provider's id of a saved team: its own, or, for the World Cup's nation
+ * (the one pin believed without an id), the one core holds for its code. Two
+ * saved teams are one team when their ids are equal, and by nothing else: a
+ * name or a code can be a club's or a youth side's too. At most one saved team
+ * has none: a World Cup one whose code the bundle does not field.
  */
-function sameSavedTeam(a: FollowedTeam, b: FollowedTeam): boolean {
-  if (a.team.id !== undefined && b.team.id !== undefined) return a.team.id === b.team.id;
-  const named = ({ competition, team }: FollowedTeam) =>
-    teamKind(competition) === 'nation' && lookupTeam(team.name).team?.code === team.code;
-  return a.team.code === b.team.code && named(a) && named(b);
+function savedTeamId({ team }: FollowedTeam): string | undefined {
+  return team.id ?? worldCupTeamId(team.code);
 }
 
 /**
@@ -1137,7 +1134,7 @@ function nextKickoffMs({ next }: NextAnswer): number {
  * kicked off before every one ahead; the World Cup's `next` never answers with
  * one), equal ones and those with no fixture in the file's order, the main one
  * first. The header names the saved team, and is printed when it is not the
- * team the last one named ({@link sameSavedTeam}). It ends with the star nudge alone: the World Cup's
+ * previous block's ({@link savedTeamId}). It ends with the star nudge alone: the World Cup's
  * sign-off would close an answer about other competitions too.
  *
  * `--json`: the main team's object as `next` gives it alone, and `also`, one
@@ -1171,12 +1168,9 @@ async function nextAcross(ctx: Ctx, also: readonly FollowedTeam[]): Promise<void
 
   // A stable sort: the answers are in the file's order, the main one first.
   const soonest = [...answers].sort((a, b) => nextKickoffMs(a.answer) - nextKickoffMs(b.answer));
-  // The teams the last header printed stands over: another joins them only as the same team as each.
-  let under: FollowedTeam[] = [];
-  const blocks = soonest.map(({ saved, answer }): NextBlock => {
-    const joins = under.length > 0 && under.every((team) => sameSavedTeam(saved, team));
-    under = joins ? [...under, saved] : [saved];
-    return joins ? { answer } : { team: saved.team.name, answer };
+  const blocks = soonest.map(({ saved, answer }, i): NextBlock => {
+    const previous = soonest[i - 1];
+    return previous && savedTeamId(saved) === savedTeamId(previous.saved) ? { answer } : { team: saved.team.name, answer };
   });
   printNext(blocks, ctx, now);
   maybeStarNudge(ctx);
