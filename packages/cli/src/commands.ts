@@ -746,7 +746,8 @@ function ambientAlso(cfg: CliConfig): AlsoTeam[] {
  * The statusline line's two knobs from the environment, read at the edge for
  * `prompt` and `ambient` alike (one line): `CLAUDINHO_COMPACT` (`0`, `false`
  * or `no` adds the codes beside the flags) and `CLAUDINHO_MAX` (how many live
- * matches render before the rest collapse to "+N").
+ * matches render before the rest collapse to "+N"; it never cuts an extra
+ * team's match, see `yoursFirst`).
  */
 function promptLineEnv(): { compact: boolean; max: number | undefined } {
   const compact = !['0', 'false', 'no'].includes(
@@ -1619,8 +1620,8 @@ export function cmdAmbient({ cfg, now }: Ctx, opts: { columns?: number } = {}): 
       lang,
     });
     const pick = preference.pick;
-    // Every snapshot the line may show was read from `cfg.source`: the main one, or an extra team's when it has none yet.
-    const served = [read.source, ...(read.also ?? []).map((e) => e.source)].find((source) => source !== null);
+    // Who served the line: the snapshot that holds the match it names first (an extra team's, or the main one).
+    const served = (read.also?.find((e) => e.competition.slug === read.lead?.competition) ?? read).source;
     const view: AmbientView = {
       api: AMBIENT_API,
       line: read.line,
@@ -1645,11 +1646,11 @@ export function cmdAmbient({ cfg, now }: Ctx, opts: { columns?: number } = {}): 
       updatedAt: read.updatedAt,
       staleAfter: read.staleAfter,
       disclaimer: DISCLAIMER,
-      // The provider's sentence, English as every ambient string (never the reader's language): when a snapshot the
-      // line may show names a provider and the line is neither the sign-off (`idle`) nor nothing known (`empty`); none otherwise.
+      // The provider's sentence, English as every ambient string (never the reader's language): when the snapshot that
+      // served the line names a provider and the line is neither the sign-off (`idle`) nor nothing known (`empty`); none otherwise.
       // `degraded` does not decide: a degraded snapshot still shows what an earlier read or discovery served.
       attribution:
-        served !== undefined && !read.idle && !read.empty
+        served !== null && !read.idle && !read.empty
           ? i18n('en', 'live.data', { source: liveSourceLabel(served) })
           : null,
       // Last, and only for a reader that asked, with extra teams in effect.

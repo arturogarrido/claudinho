@@ -286,6 +286,28 @@ describe('matches in play: yours first, the others as today', () => {
     expect(line()).toBe("⚽ MCI 2–1 EVE 70' +more");
   });
 
+  it('your team is known by what the one constructor makes of the record, never by its raw spelling', () => {
+    follow('eng.1', undefined, CL_ARS);
+    cache('eng.1', { live: [CITY] });
+    // An id that is no id is dropped by the seal: the code and the name decide, as for the main competition.
+    for (const id of ['INVALID', '', 'espn:', 359]) {
+      cache('uefa.champions', { live: [{ ...CUP_LIVE, home: { ...ARS, id } as never }] });
+      expect(line(), String(id)).toBe("⚽ ARS 1–0 RMA 34' · MCI 2–1 EVE 70'");
+    }
+    cache('eng.1', { ahead: [LEAGUE] });
+    cache('uefa.champions', { ahead: [{ ...CUP, home: { ...ARS, id: 'INVALID' } as never }], over: { play: { seen: [], finished: [{ match: { ...CUP_LIVE, id: '2008', status: 'FT', home: { ...ARS, id: 'INVALID' } }, at: iso(NOW.getTime() - MIN) }] } } as never });
+    expect(line()).toBe('⚽ ARS vs RMA in 53m');
+    expect(asked().also[0].finished.map((m: { id: string }) => m.id)).toEqual(['2008']);
+    // A nation followed at the World Cup, by its code, upper-cased by the seal.
+    const now = new Date('2026-06-11T20:00:00.000Z');
+    const mexico = { ...inPlay('760415', { code: 'mex', name: 'Mexico' } as Side, { code: 'RSA', name: 'South Africa' } as Side, [1, 0], 50, now.getTime()), stage: 'GROUP' as const };
+    const others = { ...mexico, id: '760416', home: { code: 'KOR', name: 'South Korea' } as Side, away: { code: 'cze', name: 'Czechia' } as Side };
+    follow('eng.1', undefined, ['fifa.world', { code: 'MEX', name: 'Mexico' }]);
+    cache('fifa.world', { live: [others, mexico], now });
+    expect(line(now)).toBe("⚽ 🇲🇽 1–0 🇿🇦 50'");
+    expect(asked({ now }).also[0].live).toMatchObject({ total: 1, complete: true });
+  });
+
   it('the extra teams in the file\'s order', () => {
     cache('uefa.champions', { live: [CUP_LIVE] });
     cache('concacaf.nations.league', { live: [MEXICO] });
@@ -317,7 +339,32 @@ describe('matches in play: yours first, the others as today', () => {
     cache('eng.1', { ahead: [fixture('1004', MCI, EVE, NOW.getTime() - 5 * MIN)], ago: 10 * MIN });
     expect(line()).toBe('⚽ MCI vs EVE live · syncing…');
     cache('uefa.champions', { live: [CUP_LIVE] });
-    expect(line()).toBe("⚽ ARS 1–0 RMA 34'");
+    expect(line()).toBe("⚽ ARS 1–0 RMA 34' +more");
+  });
+
+  it('a match of yours that can be on and that its snapshot cannot confirm is never hidden by another\'s live line', () => {
+    follow('eng.1', undefined, CL_ARS);
+    cache('eng.1', { live: [CITY] });
+    const on = fixture('2001', ARS, RMA, NOW.getTime() - 10 * MIN);
+    const [alone, marked] = ["⚽ MCI 2–1 EVE 70'", "⚽ MCI 2–1 EVE 70' +more"];
+    const more = '(more live matches may not be shown)';
+    // Read in part, refused, or too old: syncing by itself, so `+more` behind a live line.
+    for (const unsure of [{ over: { liveComplete: false } }, { over: { degraded: true, liveComplete: false } }, { ago: 10 * MIN }]) {
+      cache('uefa.champions', { ahead: [on], ...unsure });
+      expect(line(), JSON.stringify(unsure)).toBe(marked);
+      expect(hook().split('\n').at(-1), JSON.stringify(unsure)).toBe(more);
+    }
+    // Read whole and not marked live yet: nothing is hidden. Nor with no match of yours in its window, however the
+    // snapshot was left (one just followed has read nothing live yet; the last read of a finished match can have failed).
+    cache('uefa.champions', { ahead: [on] });
+    expect(line()).toBe(alone);
+    for (const ahead of [[], [CUP], [fixture('2002', INT, PSG, NOW.getTime() - 10 * MIN)]]) {
+      for (const unsure of [{ over: { liveComplete: false } }, { over: { degraded: true, liveComplete: false } }, { ago: HOUR }]) {
+        cache('uefa.champions', { ahead, ...unsure });
+        expect(line(), JSON.stringify(unsure)).toBe(alone);
+        expect(hook(), JSON.stringify(unsure)).not.toContain(more);
+      }
+    }
   });
 
   it('an extra snapshot too old to show: its score is gone, as the main one\'s would be', () => {
@@ -461,6 +508,19 @@ describe('the countdown: the soonest of yours', () => {
     const unresolved = { ...fixture('760517', { code: 'MEX', name: 'Mexico' } as Side, { code: 'W101', name: 'Winner SF2' } as Side, Date.parse('2026-07-19T19:00:00.000Z')), stage: 'F' as const };
     cache('fifa.world', { now, ago: 10 * MIN, over: { schedule: undefined, fixtures: [unresolved], fixturesUpdatedAt: iso(now.getTime() - 10 * MIN) } });
     expect(line(now)).toBe('⚽ —');
+  });
+
+  it('a World Cup pairing the feed replaced is gone for an extra team as it is for the main one', () => {
+    const now = new Date('2026-06-11T18:00:00.000Z');
+    const replaced = { ...fixture('760415', { code: 'FRA', name: 'France' } as Side, { code: 'RSA', name: 'South Africa' } as Side, Date.parse('2026-06-11T19:00:00.000Z')), stage: 'GROUP' as const };
+    cache('fifa.world', { now, over: { schedule: undefined, fixtures: [replaced], fixturesUpdatedAt: now.toISOString() } });
+    const mexico = { code: 'MEX', name: 'Mexico' };
+    follow('fifa.world', mexico);
+    const main = line(now);
+    expect(main).toMatch(/^⚽ 🇲🇽 vs 🇰🇷 in 7d/);
+    follow('eng.1', undefined, ['fifa.world', mexico]);
+    expect(line(now)).toBe(main);
+    expect(asked({ now }).lead.id).not.toBe('760415');
   });
 
   it('a finished World Cup as an extra one says nothing', () => {
@@ -706,6 +766,61 @@ describe('`ambient --json` for a reader that asks', () => {
     expect(asked()).toMatchObject({ idle: true, attribution: null, lead: null });
     cache('uefa.champions', { ahead: [CUP] });
     expect(asked()).toMatchObject({ line: '⚽ ARS vs RMA in 53m', idle: false, empty: false, attribution: 'Live data: ESPN' });
+  });
+
+  it('the attribution is the snapshot\'s that served the match named first, never an unrelated one\'s', () => {
+    const now = new Date('2026-06-11T19:05:00.000Z');
+    follow('eng.1', undefined, ['fifa.world', { code: 'MEX', name: 'Mexico' }]);
+    // The bundled schedule alone names the match: no provider did.
+    expect(asked({ now })).toMatchObject({ syncing: true, lead: { competition: 'fifa.world' }, attribution: null });
+    cache('eng.1', { now });
+    expect(asked({ now })).toMatchObject({ syncing: true, lead: { competition: 'fifa.world' }, source: 'espn', attribution: null });
+    cache('fifa.world', { now, ago: 10 * MIN, over: { schedule: undefined } });
+    expect(asked({ now })).toMatchObject({ syncing: true, lead: { competition: 'fifa.world' }, attribution: 'Live data: ESPN' });
+  });
+
+  it('an entry says nothing of another club\'s match: its `syncing` is your team\'s', () => {
+    follow('eng.1', ARS, CL_ARS);
+    cache('eng.1', { ahead: [LEAGUE] });
+    cache('uefa.champions', { ahead: [fixture('2002', INT, PSG, NOW.getTime() - 6 * MIN), { ...CUP, kickoff: iso(NOW.getTime() + 24 * HOUR) }], ago: 10 * MIN });
+    expect(asked().also[0]).toMatchObject({ syncing: false, next: { id: '2001' } });
+  });
+
+  it('an entry\'s own lines follow the flags setting', () => {
+    follow('eng.1', ARS, NL_MEX);
+    cache('concacaf.nations.league', { live: [MEXICO], over: { play: { seen: [], finished: [finished({ ...MEXICO, id: '4009' })] } } as never });
+    const lines = () => {
+      const [entry] = asked().also;
+      return [entry.live.items[0].line, entry.finished[0].line];
+    };
+    expect(lines()).toEqual(["🇲🇽 Mexico 0–0 Jamaica 🇯🇲 (12')", '🇲🇽 Mexico 0–0 Jamaica 🇯🇲 (FT)']);
+    process.env.CLAUDINHO_FLAGS = 'off';
+    expect(lines()).toEqual(["Mexico 0–0 Jamaica (12')", 'Mexico 0–0 Jamaica (FT)']);
+  });
+
+  it('the World Cup followed beside another competition syncs by the bundled schedule, with no snapshot of it', () => {
+    const now = new Date('2026-06-11T19:05:00.000Z');
+    follow('eng.1', undefined, ['fifa.world', { code: 'MEX', name: 'Mexico' }]);
+    cache('eng.1', { now });
+    expect(line(now)).toBe('⚽ 🇲🇽 vs 🇿🇦 live · syncing…');
+  });
+
+  it('a syncing line whose tie nobody can name yet: no `lead`', () => {
+    const now = new Date('2026-07-19T19:10:00.000Z');
+    follow('fifa.world', undefined, CL_ARS);
+    cache('fifa.world', { now, ago: 10 * MIN, over: { schedule: undefined } });
+    expect(asked({ now })).toMatchObject({ line: '⚽ live · syncing…', syncing: true, lead: null });
+  });
+
+  it('a list that could not be read to its end and holds no match of yours is not current', () => {
+    follow('eng.1', ARS, CL_ARS);
+    cache('eng.1', { live: [null as never] });
+    cache('uefa.champions', { live: [...Array.from({ length: 512 }, (_, i) => inPlay(String(5000 + i), INT, PSG, [0, 0], 1)), CUP_LIVE] });
+    const v = asked();
+    expect(v).toMatchObject({ live: { shown: 0, complete: false }, current: false });
+    expect(v.also[0]).toMatchObject({ live: { shown: 0, truncated: true, complete: false }, current: false, syncing: false });
+    cache('uefa.champions', { live: [null as never, CUP_LIVE] });
+    expect(asked().also[0]).toMatchObject({ live: { shown: 1, complete: false }, current: true });
   });
 
   it('the attribution when only an extra snapshot exists', () => {

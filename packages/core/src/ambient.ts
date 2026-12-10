@@ -22,7 +22,10 @@
  * followed team (`line`, `lineParts`, `idle`, `empty`, `syncing`, `context`,
  * `attribution`), what describes a SNAPSHOT stays the main competition's, and
  * two keys come last, `lead` and `also`. Any other reader, and any other value,
- * gets the object of the main competition alone, without them.
+ * gets the object of the main competition alone, without them. It is a
+ * program's request for the command it runs, never a setting of the user's: who
+ * makes it reads `lead` and `also`, because the line can name a match that the
+ * main competition's keys (`live`, `next`) do not hold.
  */
 import type { CompetitionKey } from './competition';
 import type { Lang, MomentWords } from './i18n';
@@ -196,8 +199,8 @@ export interface AmbientView {
    * is "not known". An empty list is "nothing on" ONLY beside `current: true`:
    * with `current: false` (no snapshot, a stale one, a stamp the reader does
    * not believe, a degraded one, one whose read was not whole or that does
-   * not say, the syncing window) it says nothing about
-   * play, a match may be on (`line` is the authority: it prints
+   * not say, an empty list whose scan was not whole, the syncing window) it
+   * says nothing about play, a match may be on (`line` is the authority: it prints
    * `live · syncing…` in the window), and a program must never read
    * `complete && items.length === 0` alone as "nothing on". A degraded
    * snapshot (the last read failed) may still carry a live record: it is
@@ -224,8 +227,9 @@ export interface AmbientView {
    * snapshot states that the read that filled its live slice was whole (a read
    * that was not, an unreadable record left out beside readable ones, is never
    * current; nor is a snapshot that does not say, written before 0.11.2, until
-   * one refresh cycle rewrites it), and this snapshot is not in its own
-   * syncing window: then, and only then, an empty list means the feed said
+   * one refresh cycle rewrites it), an empty list was scanned whole (one cut
+   * at the reader's cap, or left empty by a record nobody could read, is not
+   * current), and this snapshot is not in its own syncing window: then, and only then, an empty list means the feed said
    * nothing is in play. With no extra team that window is the line's
    * (`syncing`); with extra teams asked for it is still the main competition's
    * alone, so another team syncing does not make this false, nor another

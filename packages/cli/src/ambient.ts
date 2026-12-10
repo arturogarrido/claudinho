@@ -24,7 +24,7 @@ import {
   pickAmbientMatch,
   promptLine,
   type PromptOpts,
-  rawIsTeams,
+  isOthersMatch,
   syncingWindow,
   TOURNAMENT_COMPLETE_LINE,
 } from './statusline';
@@ -104,7 +104,7 @@ function finishedFromCache(
     if (!validStamp(at)) continue;
     const atMs = Date.parse(at);
     if (atMs > nowMs || nowMs - atMs >= FINISHED_TTL_MS) continue;
-    if (team !== undefined && rawIsTeams(match, team) !== true) continue;
+    if (team !== undefined && isOthersMatch(match, team)) continue;
     const sealed = parsedValue(parseCachedMatch(match, { events: false, teamKind: kind }));
     if (sealed?.status !== 'FT' || !sealed.score || live.has(sealed.id) || ids.has(sealed.id)) continue;
     if (team !== undefined && !isPicked(sealed, { team })) continue;
@@ -203,6 +203,8 @@ function snapshotRead(state: CacheState | undefined, opts: SnapshotOpts): Snapsh
   // is not current until the next refresh), and the snapshot is not in its own
   // syncing window (asked, like the line asks it, only with no live match read
   // from it): never the line's, which another competition's match may decide.
+  // And an empty list is current only when its scan was whole: one cut at the
+  // cap, or holding a record nobody could read, does not say nothing is on.
   const syncing =
     list.items.length === 0 &&
     syncingWindow(state, nowMs, liveWhole(list.complete, state), defaultCompetition, cachedFixtures, schedule, pick, team) !==
@@ -211,7 +213,12 @@ function snapshotRead(state: CacheState | undefined, opts: SnapshotOpts): Snapsh
     live: { items, total: list.total, shown: list.shown, truncated: list.truncated, complete: list.complete },
     finished,
     current:
-      stamp !== undefined && age < DISPLAY_STALE_MS && state?.degraded !== true && state?.liveComplete === true && !syncing,
+      stamp !== undefined &&
+      age < DISPLAY_STALE_MS &&
+      state?.degraded !== true &&
+      state?.liveComplete === true &&
+      (list.complete || items.length > 0) &&
+      !syncing,
     syncing,
     next: countdownFixture(nowMs, schedule, pick, opts.played) ?? null,
     degraded: state?.degraded === true,

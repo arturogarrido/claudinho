@@ -25,7 +25,7 @@
 import { describe, expect, it } from 'vitest';
 import { mapEspnEvent } from '../src/adapters/espn';
 import { allTeams } from '../src/teams';
-import { MAX_LABEL_INPUT_UNITS, productFlag, teamCode } from '../src/trust';
+import { isOtherTeam, isPinnedSide, MAX_LABEL_INPUT_UNITS, productFlag, sealTeam, teamCode } from '../src/trust';
 import { displayWidth } from '../src/text';
 import { marketLine } from '../src/markets/format';
 import { marketSignalRendersFor } from '../src/markets/normalize';
@@ -951,5 +951,43 @@ describe('property: every nested collection is length-bounded', () => {
     );
     expect(clean).toBeUndefined();
     expect(touched).toBe(0); // rejected by length before any leg is read
+  });
+});
+
+describe('isOtherTeam: what a raw side can be told without a seal', () => {
+  const pins = [
+    { id: 'espn:359', code: 'ARS', name: 'Arsenal' },
+    { code: 'MEX', name: 'Mexico' },
+  ];
+  const ids = [undefined, null, '', 'espn:359', 'espn:86', 'INVALID', 'ESPN:86', 'espn:', ' espn:86', 86, {}];
+  const codes = [undefined, null, '', 'ARS', 'ars', 'MEX', 'mex', 'Mex', 'RMA', 'rma', 'O&M', 'MEX\u200b', 'ABCDEFGHI', 'ß', 7];
+  const names = ['Arsenal', 'Mexico', 'Real Madrid', 'mexico'];
+
+  it('never says so of a side the seal makes the pinned team, whatever its raw id, code or name', () => {
+    let sure = 0;
+    for (const pin of pins) {
+      for (const id of ids) {
+        for (const code of codes) {
+          for (const name of names) {
+            const raw = { id, code, name };
+            const other = isOtherTeam(raw, pin);
+            for (const kind of ['club', 'nation'] as const) {
+              const sealed = sealTeam(raw, kind);
+              if (other && sealed) expect(isPinnedSide(sealed, pin), JSON.stringify({ raw, pin })).toBe(false);
+            }
+            if (other) sure++;
+          }
+        }
+      }
+    }
+    expect(sure).toBeGreaterThan(0);
+  });
+
+  it('says so of a record as our own writers leave it, by what the pin is known by', () => {
+    const [arsenal, mexico] = pins as [{ id: string; code: string; name: string }, { code: string; name: string }];
+    expect(isOtherTeam({ id: 'espn:86', code: 'ARS', name: 'Arsenal' }, arsenal)).toBe(true);
+    expect(isOtherTeam({ code: 'RMA', name: 'Real Madrid' }, arsenal)).toBe(false);
+    expect(isOtherTeam({ code: 'KOR', name: 'Mexico' }, mexico)).toBe(true);
+    for (const junk of [undefined, null, 'ARS', 7, [], {}]) for (const pin of pins) expect(isOtherTeam(junk, pin)).toBe(false);
   });
 });

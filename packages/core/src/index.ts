@@ -268,6 +268,7 @@ export {
   definitiveNone,
   emptyBatch,
   isCacheable,
+  isOtherTeam,
   isPinnedSide,
   isTeam,
   humanLabel,

@@ -8,8 +8,9 @@ the live context into a prompt (`claudinho hook`), and the structured twin of bo
 the network; a refresher is spawned when the cache is stale, and that spawn is what the drive records.
 
 With extra teams saved (`claudinho follow --also`) and neither `--competition`, `CLAUDINHO_COMPETITION` nor
-`CLAUDINHO_TEAM` given, the line, the hook and `vibe` show each extra team's matches too (that team's alone), from its
-own competition's snapshot: yours first, the hook naming the competition at the end of an extra team's line. `ambient
+`CLAUDINHO_TEAM` given, the line and the hook show each extra team's matches too (that team's alone), from its own competition's
+snapshot: yours first, the hook naming the competition at the end of an extra team's line; `vibe` names the first match
+of that order. `ambient
 --json` does so only for a reader that sets `CLAUDINHO_AMBIENT_ALSO=1`, and then adds `lead` and `also`; for any other
 reader the object is the main competition's alone.
 

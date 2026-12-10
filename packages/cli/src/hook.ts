@@ -160,7 +160,8 @@ export function renderHook(
     .join('\n');
   // Truncation is stated, never silent (English-only, like the rest of the
   // hook — see the ambient-surface carve-out in AGENTS.md).
-  const more = !liveListsWhole(liveList, extras)
+  const main = { of: { state, defaultCompetition: pin, teamKind: kind }, items: liveList.items, complete: liveList.complete };
+  const more = !liveListsWhole(main, extras, now.getTime())
     ? '\n(more live matches may not be shown)'
     : overflow > 0
       ? `\n(+${overflow} more not shown)`
