@@ -105,7 +105,8 @@ const BACKOFF_JITTER_MS = 60_000;
  * followed competitions: the floor of every throttle less the slower live pace.
  * Whatever was read live before a refusal is then at this cap by the time the
  * throttle ends, so a competition refused every time is never ahead of it
- * there: the main one, which wins a tie, is read between two refusals.
+ * there: the tie rule puts the refused one last, and the others are read between
+ * two refusals.
  */
 const OVERDUE_CAP_MS = BACKOFF_MS - EXTRA_LIVE_TTL_MS;
 
@@ -1119,6 +1120,11 @@ function scopeOverdue(now: number, { competition, state, team }: RefreshScope, s
   return due.length > 0 ? Math.max(...due) : undefined;
 }
 
+/** The deadline of the refusal a competition's last cycle met, ended or not, as its snapshot keeps it until a cycle meets none; 0 for none. */
+function refusedUntil(state: CacheState | undefined): number {
+  return Date.parse(state?.backoffUntil ?? '') || 0;
+}
+
 /**
  * THE trigger, for every hot-path surface (the statusline, the hook, `ambient
  * --json`): the ONE followed competition to start a refresher for now, or
@@ -1129,24 +1135,28 @@ function scopeOverdue(now: number, { competition, state, team }: RefreshScope, s
  *      the live slice is stale, the knockout slice is due (on the bundle),
  *      discovery is due (off it), or there is no snapshot at all;
  *   2. the lock: never while a refresher is running;
- *   3. the most overdue first, counted for at most {@link OVERDUE_CAP_MS}, a
- *      tie to the main one, then in the file's order. One with no snapshot is
+ *   3. the most overdue first, counted for at most {@link OVERDUE_CAP_MS}. A
+ *      tie (after a throttle, or a sleep, they are all at the cap) goes to one
+ *      the provider did not refuse on its last read, else to the one refused
+ *      longest ago ({@link refusedUntil}), then to the main one, then in the
+ *      file's order: one refused every time is asked after the others, so it
+ *      keeps none of them waiting. One with no snapshot is
  *      passed over while its attempt record says the last attempt is too recent
  *      (a snapshot nobody can read looks like none on every tick; a readable
  *      one never opens the record);
  *   4. LAST the throttle of EVERY one of them, in its snapshot or its note:
  *      the provider is one host, so a backoff met for one holds them all.
- * No network. Limit, at the cap: a tie goes to the main one, so while that one
- * is refused every time, or its snapshot reads but can never be replaced, it is
- * the only one started; and of two extra ones the first listed goes first.
+ * No network. Limit: a snapshot that reads but can never be REPLACED stays at
+ * the cap and says nothing of its refusals, so the main one's keeps every
+ * other one waiting, and an extra one's those listed after it.
  */
 export function refreshTarget(now: number, scopes: readonly RefreshScope[], source = 'espn'): string | undefined {
   const due = scopes
     .flatMap((scope) => {
       const overdue = scopeOverdue(now, scope, source);
-      return overdue === undefined ? [] : [{ scope, overdue: Math.min(overdue, OVERDUE_CAP_MS) }];
+      return overdue === undefined ? [] : [{ scope, overdue: Math.min(overdue, OVERDUE_CAP_MS), refused: refusedUntil(scope.state) }];
     })
-    .sort((a, b) => b.overdue - a.overdue);
+    .sort((a, b) => b.overdue - a.overdue || a.refused - b.refused);
   if (due.length === 0 || isLockFresh(now)) return undefined;
   const next = due.find(
     ({ scope }) => !!scope.state || attemptDue(readAttemptRecord(source, scope.competition, now), now),

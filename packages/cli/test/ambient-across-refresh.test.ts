@@ -3,7 +3,7 @@
  * teams, wherever they play"). One refresher per run, as ever: the followed
  * competition most overdue against its own pace (15 s for the main one, 30 s
  * for an extra one), counted for at most five minutes so one that can never be
- * read starves nobody, a tie to the main one. An extra competition is polled
+ * read starves nobody, a tie to one ESPN did not refuse, then to the main one. An extra competition is polled
  * live only while YOUR team can be in play there: you follow a team, not the
  * competition. ESPN is one host, so a throttle met for any of them holds them
  * all; the notes are asked last, and only once a refresh would be started.
@@ -205,6 +205,17 @@ describe('each followed competition at its own pace', () => {
     expect(started()).toBe(UCL);
   });
 
+  it('a tie goes to one the provider did not refuse on its last read; a refusal that is over counts for nothing else', () => {
+    follow(EPL, undefined, [UCL, ARS]);
+    const refused = { backoffUntil: iso(NOW - MIN) };
+    cache(EPL, { live: [live(CITY)], ahead: [CITY], age: HOUR, over: refused });
+    cache(UCL, { live: [live(CUP)], ahead: [CUP], age: HOUR });
+    expect(started()).toBe(UCL);
+    cache(EPL, { live: [live(CITY)], ahead: [CITY], age: 4 * MIN, over: refused });
+    cache(UCL, { live: [live(CUP)], ahead: [CUP], age: 31 * SEC });
+    expect(started()).toBe(EPL);
+  });
+
   it('each one\'s hourly discovery', () => {
     cache(EPL, { age: 2 * HOUR, discovered: 30 * MIN });
     cache(UCL, { age: 2 * HOUR, discovered: 59 * MIN });
@@ -224,6 +235,11 @@ describe('each followed competition at its own pace', () => {
     expect(started()).toBe(CNL);
     cache(CNL, { ahead: [], age: 2 * SEC });
     expect(started()).toBeUndefined();
+  });
+
+  it('no snapshot of an extra one, the main one a little overdue: the first read of the extra one first', () => {
+    cache(EPL, { live: [live(CITY)], ahead: [CITY], age: 20 * SEC });
+    expect(started()).toBe(UCL);
   });
 
   it('one whose snapshot never reads back is paced by its attempt record, and holds nobody up', () => {
@@ -296,6 +312,27 @@ describe('an extra competition is read live only while your team can be in play 
     expect(extra({ ahead: [{ ...OTHER, away: null } as unknown as Match] })).toBe(UCL);
     // The unnamed one is not on now: nothing is.
     expect(extra({ ahead: [OTHER], bare: [fixture('2003', ARS, RMA, NOW + HOUR)] })).toBeUndefined();
+  });
+
+  it('a display record of yours in its window that the index does not hold: the line says syncing, so yes', () => {
+    expect(extra({ ahead: [OTHER, CUP], over: { degraded: true }, schedule: { index: [{ id: '2002', kickoff: OTHER.kickoff, on: true }] } })).toBe(UCL);
+    expect(String(outSpy.mock.calls.at(-1)?.[0])).toContain('ARS vs RMA live · syncing…');
+    // Its competition's own gate closed (the index has it off, nothing else is on): no, or the refresher would find nothing to do.
+    expect(extra({ ahead: [CUP], schedule: { index: [{ id: '2001', kickoff: CUP.kickoff, on: false }] } })).toBeUndefined();
+  });
+
+  it('a held match nobody saw in the list: one discovery read in play, or none known at all', () => {
+    const late = NOW - 150 * MIN;
+    const hold = { schedule: { inPlayUntil: iso(NOW + HOUR) } };
+    const [mine, theirs] = [fixture('2001', ARS, RMA, late), fixture('2002', INT, PSG, late)];
+    const seen = { over: { play: { seen: [{ id: '2002', at: iso(NOW - MIN) }], finished: [] } } };
+    expect(extra({ ahead: [live(mine), theirs], ...hold, ...seen })).toBe(UCL);
+    expect(extra({ ahead: [mine, live(theirs)], ...hold, ...seen })).toBeUndefined();
+    expect(extra({ ahead: [mine, theirs], ...hold })).toBe(UCL);
+  });
+
+  it('two records of one id that disagree: maybe yours', () => {
+    expect(extra({ ahead: [CUP, { ...OTHER, id: '2001', kickoff: iso(NOW + HOUR) }] })).toBe(UCL);
   });
 
   it('a match seen in play that outlasts its window is read while it is yours, or nobody can say whose', () => {
@@ -390,10 +427,12 @@ describe('ESPN is one host: a throttle met for one followed competition holds th
 describe('a simulated hour', () => {
   /**
    * Runs the statusline every `tick` for an hour; a started refresher answers
-   * 2 seconds later (or is refused, for `refused`: the throttle's five minutes
-   * go into its note, nothing else changes). Returns each competition's reads.
+   * 2 seconds later (or is refused, for each of `refused`: the throttle's five
+   * minutes go into its snapshot, as the refresher leaves it, and its note; into
+   * the note alone when the snapshot cannot be `replaced`). Returns each
+   * competition's reads.
    */
-  const hour = (tick: number, seeds: Record<string, Match[]>, refused?: string) => {
+  const hour = (tick: number, seeds: Record<string, Match[]>, refused: readonly string[] = [], replaced = true) => {
     const reads: Record<string, number[]> = {};
     let running: { competition: string; until: number } | undefined;
     for (const [competition, on] of Object.entries(seeds)) cache(competition, { ahead: on, live: on.map(live) });
@@ -401,10 +440,12 @@ describe('a simulated hour', () => {
       if (running && at >= running.until) {
         const { competition, until } = running;
         running = undefined;
-        if (competition === refused) writeBackoffNote('espn', competition, until + 5 * MIN, until);
+        const on = seeds[competition] ?? [];
+        const held = until + 5 * MIN;
+        if (!refused.includes(competition)) cache(competition, { at: until, ahead: on, live: on.map(live) });
         else {
-          const on = seeds[competition] ?? [];
-          cache(competition, { at: until, ahead: on, live: on.map(live) });
+          if (replaced) cache(competition, { at: until, ahead: on, live: on.map(live), over: { degraded: true, backoffUntil: iso(held) } });
+          writeBackoffNote('espn', competition, held, until);
         }
       }
       if (running) continue; // its lock is held: no run starts another
@@ -438,8 +479,30 @@ describe('a simulated hour', () => {
 
   it('an extra competition ESPN refuses every time: the main one is still read, once per throttle at the least', { timeout: 60_000 }, () => {
     follow(EPL, undefined, [UCL, ARS]);
-    const reads = hour(5 * SEC, { [EPL]: [on(CITY)], [UCL]: [on(CUP)] }, UCL);
-    expect(worstGap(reads[EPL])).toBeLessThanOrEqual(5 * MIN + 30 * SEC);
-    expect(reads[EPL]?.length).toBeGreaterThanOrEqual(11);
+    for (const replaced of [true, false]) {
+      rmSync(join(tmp, 'cache'), { recursive: true, force: true });
+      const reads = hour(5 * SEC, { [EPL]: [on(CITY)], [UCL]: [on(CUP)] }, [UCL], replaced);
+      expect(worstGap(reads[EPL]), `replaced ${replaced}`).toBeLessThanOrEqual(5 * MIN + 30 * SEC);
+      expect(reads[EPL]?.length, `replaced ${replaced}`).toBeGreaterThanOrEqual(11);
+    }
+  });
+
+  it.each([
+    ['the first extra one', [UCL]],
+    ['the second extra one', [CNL]],
+    ['the main one', [EPL]],
+    ['the main one and the first extra one', [EPL, UCL]],
+    ['both extra ones', [UCL, CNL]],
+  ])('three on at once and ESPN refuses %s every time: every one is still asked, the refused last', { timeout: 60_000 }, (_, refused) => {
+    follow(EPL, undefined, [UCL, ARS], [CNL, MEX]);
+    const reads = hour(5 * SEC, { [EPL]: [on(CITY)], [UCL]: [on(CUP)], [CNL]: [on(MEXICO)] }, refused);
+    // A throttle holds them all for five minutes, and each one that answers is read between two. The first refusal of
+    // each is met before anything says it is refused, so the first wait can be one throttle for each of them.
+    for (const competition of [EPL, UCL, CNL].filter((c) => !refused.includes(c))) {
+      expect(worstGap(reads[competition]), competition).toBeLessThanOrEqual(refused.length * 5 * MIN + 45 * SEC);
+      expect(reads[competition]?.length, competition).toBeGreaterThanOrEqual(10);
+    }
+    // The refused ones take turns, the one refused longest ago first.
+    for (const competition of refused) expect(reads[competition]?.length, competition).toBeGreaterThanOrEqual(Math.floor(11 / refused.length));
   });
 });
