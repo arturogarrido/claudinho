@@ -169,16 +169,11 @@ export function carriedIndex(view: ScheduleView): { index: ScheduleEntry[] | und
  * when none was ever attempted (an age of Infinity is past every wait).
  */
 export function discoveryDue(view: ScheduleView): boolean {
-  return discoveryOverdueMs(view) >= 0;
-}
-
-/** How long past its wait the next discovery is (negative: not due yet), which the hot path compares across competitions. */
-export function discoveryOverdueMs(view: ScheduleView): number {
   const wait =
     view.failures > 0
       ? Math.min(DISCOVERY_RETRY_MS * 2 ** (view.failures - 1), DISCOVERY_TTL_MS)
       : DISCOVERY_TTL_MS;
-  return view.attemptAgeMs - wait;
+  return view.attemptAgeMs >= wait;
 }
 
 /**
@@ -208,9 +203,12 @@ type RawRecord = { readonly id?: unknown; readonly status?: unknown } | null | u
  *   - one in its window: the index's, or a display record's own (what the
  *     statusline can call syncing is always read);
  *   - while a match seen in play holds the gate, one the snapshot has in play:
- *     in its live list, in the record of play's `seen` (a failed read empties
- *     the list, not the record) or in a display record discovery read in play.
- *     With none of them, nobody can say whose the held one is: open.
+ *     in its live list, in the record of play's `seen`, or, unless that list is
+ *     whole and read after it, in a display record discovery read in play. With
+ *     none of them, nobody can say whose the held one is: open. And where the
+ *     list is not whole (a failed read, or one that could not read every
+ *     record), it can have left your match out: one that kicked off inside the
+ *     hold is enough, until a whole list leaves it out.
  * Known to be another club's: every record of that id says so (`isOthers`, the
  * display's own cheap test of a raw record). Yours, one with no record and one
  * whose record does not say open the gate alike: a read too many, never a
@@ -233,11 +231,18 @@ export function teamGateOpen(
   const entries = [...(view.index ?? []), ...ahead.map((record) => (record ? scheduleEntryOf(record as Match) : undefined))];
   if (entries.some((entry) => entry && entryInLiveWindow(entry, now) && maybeYours(entry.id))) return true;
   if (view.inPlayUntil === undefined) return false;
+  const whole = state?.liveComplete === true;
+  const listIsLatest = whole && Date.parse(state.updatedAt) >= Date.parse(state.schedule?.updatedAt ?? '');
   const inPlay = [
-    ...[...live, ...ahead.filter((record) => isLive(record?.status as Match['status']))].map((record) => record?.id),
+    ...[...live, ...(listIsLatest ? [] : ahead.filter((record) => isLive(record?.status as Match['status'])))].map((record) => record?.id),
     ...seenInPlayIds(state?.play, now),
   ];
-  return inPlay.length === 0 || inPlay.some(maybeYours);
+  if (inPlay.length === 0 || inPlay.some(maybeYours)) return true;
+  const underWay = (entry: ScheduleEntry): boolean => {
+    const since = now - Date.parse(entry.kickoff);
+    return entry.on && since >= 0 && since < IN_PLAY_HOLD_MS;
+  };
+  return !whole && entries.some((entry) => entry && underWay(entry) && maybeYours(entry.id));
 }
 
 /**

@@ -164,7 +164,7 @@ import {
   yoursFirst,
 } from './statusline';
 import { renderHook } from './hook';
-import { refreshTarget, runRefresh, spawnRefresh } from './refresh';
+import { runRefresh, startRefresh } from './refresh';
 import {
   type CursorStatusLinePayload,
   readCursorPayload,
@@ -746,11 +746,13 @@ function ambientAlso(cfg: CliConfig): AlsoTeam[] {
  * THE refresher trigger of the statusline, the hook and `ambient --json`, after
  * each has printed: starts at most one detached refresher, for the followed
  * competition that `refreshTarget` names. The snapshots are the ones already
- * read for the output, so it opens none of them again when they read back.
+ * read for the output, so it opens none of them again when they read back. The
+ * extra ones a reader did not ask for (`also` without them) are not refreshed,
+ * and a throttle met for one of them holds the main one all the same.
  */
 function refreshFollowed(cfg: CliConfig, now: Date | undefined, state: CacheState | undefined, also: readonly AlsoTeam[]): void {
-  const target = refreshTarget(now?.getTime() ?? Date.now(), [{ competition: cfg.competition, state }, ...also], cfg.source);
-  if (target !== undefined) spawnRefresh(cfg.source, target);
+  const beside = alsoInEffect(cfg).map(({ competition }) => competition).filter((c) => !also.some(({ competition }) => competition === c));
+  startRefresh(now?.getTime() ?? Date.now(), [{ competition: cfg.competition, state }, ...also], cfg.source, beside);
 }
 
 /**
@@ -1680,11 +1682,16 @@ export function cmdAmbient({ cfg, now }: Ctx, opts: { columns?: number } = {}): 
 }
 
 /** `claudinho _refresh` — internal cold-path cache refresher. */
-export async function cmdRefresh({ cfg }: Ctx): Promise<void> {
+export async function cmdRefresh({ cfg }: Ctx, opts: { beside?: string } = {}): Promise<void> {
   // Spawned with the slug its parent resolved; a selection that is no
   // competition refreshes nothing.
   if (cfg.selection.kind !== 'selected') return;
-  await runRefresh({ source: cfg.source, competition: cfg.competition });
+  // The other followed competitions, as the trigger wrote them: slugs, and no
+  // more of them than a file can follow. Each names one note to look at.
+  const beside = (opts.beside ?? '')
+    .split(',', MAX_ALSO)
+    .filter((value) => value.includes('.') && competitionValue(value) !== undefined);
+  await runRefresh({ source: cfg.source, competition: cfg.competition, beside });
 }
 
 /** Opt-in Codex footer: Codex owns the versioned TOML edit and the user owns selection. */

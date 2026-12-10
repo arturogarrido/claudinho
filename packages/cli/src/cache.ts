@@ -1054,3 +1054,56 @@ export function publishState(
 ): boolean {
   return holdsLock(token) && writeState(state, now);
 }
+
+// ---- the record of turns ----
+//
+// With more than one competition followed (the main one and the extra saved
+// teams'), each run of a hot-path surface starts a refresher for ONE of them.
+// Whose turn it is cannot be read from what their refreshers managed to write:
+// one that was refused, died, or could not replace its snapshot looks overdue
+// for ever. So the one who chooses writes down whom it chose, and when, before
+// it starts anything: a turn is spent by starting.
+
+/** Three slugs of at most 64 units with a stamp each: far below this. */
+const MAX_TURNS_BYTES = 1024;
+
+/** The record of turns of a source, beside its scopes' files. */
+export function turnRecordPath(source: string): string {
+  return join(cacheDir(), `turns.${source.replace(/[^a-zA-Z0-9._-]/g, '_')}.json`);
+}
+
+/**
+ * When each competition's last refresher was started, as the file says it; an
+ * entry that is no stamp of ours is left out (its age is asked of `stampAgeMs`,
+ * like every other stamp's). No usable file: none. Never throws.
+ */
+export function readTurns(source: string): Readonly<Record<string, string>> {
+  try {
+    const bytes = readSmallFile(turnRecordPath(source), MAX_TURNS_BYTES);
+    const parsed: unknown = bytes && JSON.parse(bytes.toString('utf8'));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, string] => validStamp(entry[1])));
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Write down that a refresher is being started for `competition` at `now`,
+ * keeping the turns of the other `followed` ones and nobody else's. Two runs a
+ * moment apart can each write over the other's turn: one competition is then
+ * started once more than its share. Never throws: a turn that cannot be written
+ * is the last live read's to decide.
+ */
+export function writeTurn(source: string, followed: readonly string[], competition: string, now: number): void {
+  try {
+    const before = readTurns(source);
+    const turns = followed.flatMap((c) => {
+      const at = c === competition ? new Date(now).toISOString() : before[c];
+      return at === undefined ? [] : [[c, at]];
+    });
+    writeFileAtomic(turnRecordPath(source), JSON.stringify(Object.fromEntries(turns)));
+  } catch {
+    /* best effort */
+  }
+}

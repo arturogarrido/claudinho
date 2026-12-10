@@ -334,9 +334,10 @@ export function buildProgram(): Command {
   // Internal: cold-path cache refresher, spawned detached by `prompt`.
   const refreshCmd = new Command('_refresh')
     .description('(internal) refresh the statusline cache')
-    .action(async (_opts, cmd) => {
+    .option('--beside <slugs>', 'the other followed competitions, comma-separated: a throttle met for one holds this one')
+    .action(async (opts, cmd) => {
       try {
-        await cmdRefresh(ctxFrom(cmd));
+        await cmdRefresh(ctxFrom(cmd), opts);
       } catch (e) {
         fail(e);
       }

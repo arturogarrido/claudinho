@@ -12,8 +12,8 @@ With extra teams saved (`claudinho follow --also`) and neither `--competition`, 
 snapshot: yours first, the hook naming the competition at the end of an extra team's line; `vibe` names the first match
 of that order. `ambient
 --json` does so only for a reader that sets `CLAUDINHO_AMBIENT_ALSO=1`, and then adds `lead` and `also`; for any other
-reader the object is the main competition's alone. A run starts one refresher at most, for the most overdue of the
-competitions it shows.
+reader the object is the main competition's alone. A run starts one refresher at most, for one of the
+competitions it shows that has a read due, each in its turn.
 
 ## How a user reaches it
 
