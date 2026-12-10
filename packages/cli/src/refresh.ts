@@ -41,7 +41,6 @@ import {
   isLockFresh,
   type LockToken,
   readAttemptRecord,
-  readBackoffNote,
   readCurrentState,
   readState,
   readTurns,
@@ -76,13 +75,6 @@ const MIN_REFRESH_MS = 12_000;
  */
 const EXTRA_LIVE_TTL_MS = 30_000;
 
-
-/**
- * How long a refresher that was just started is taken to be on its way to its
- * lock, when several competitions are followed: two surfaces run together on
- * one prompt (the hook and the statusline).
- */
-const STARTING_MS = 2_000;
 
 /**
  * Knockout pairings change only when a match finishes, so the cached resolved
@@ -217,10 +209,11 @@ export interface RefreshOpts {
    */
   competition: string;
   /**
-   * The other followed competitions. The provider is one host: a throttle in
-   * the note of any of them stops this cycle, asked once the lock is held (one
+   * The other followed competitions: this one's turn is written down among
+   * theirs once the lock is held. The provider is one host, so a throttle in
+   * the snapshot or the note of any of them stops this cycle, asked then (one
    * can have been refused since this refresher was chosen) and again before a
-   * second request. Nothing of theirs but the note is read, nothing is written.
+   * second request. Nothing else of theirs is asked, nothing of it is written.
    */
   beside?: readonly string[];
   now?: Date;
@@ -274,6 +267,14 @@ export async function runRefresh(opts: RefreshOpts): Promise<void> {
   const source = opts.source ?? 'espn';
   const competition = opts.competition;
   const beside = opts.beside ?? [];
+  // The lock, and with it this competition's TURN: with others followed
+  // beside it, the turn is written down here, before anything is asked, and
+  // spent whatever the cycle then meets. A lock someone else holds spends none.
+  const takeLock = (): LockToken | undefined => {
+    const token = claimLock();
+    if (token && beside.length > 0) writeTurn(source, [competition, ...beside], competition, nowMs);
+    return token;
+  };
 
   // ARCH-10 applies to the refresher too, not just interactive precheck: an
   // unknown source must never poll a provider it doesn't name (the cache scope
@@ -351,7 +352,7 @@ export async function runRefresh(opts: RefreshOpts): Promise<void> {
    * attempt could be recorded.
    */
   const writeIdleSnapshot = (): void => {
-    const idle = claimLock();
+    const idle = takeLock();
     if (!idle) return;
     let admitted = false;
     try {
@@ -385,7 +386,7 @@ export async function runRefresh(opts: RefreshOpts): Promise<void> {
   // Off the bundled competition the bundled schedule says nothing: the cycle is
   // discovery, then a live read only when a match can be in play.
   if (!bundleApplies(competition)) {
-    await refreshOffBundle({ now, source, competition, beside, readBase, writeIdleSnapshot, jitterMs: opts.jitterMs });
+    await refreshOffBundle({ now, source, competition, beside, takeLock, readBase, writeIdleSnapshot, jitterMs: opts.jitterMs });
     return;
   }
 
@@ -425,7 +426,7 @@ export async function runRefresh(opts: RefreshOpts): Promise<void> {
     return;
   }
 
-  const token = claimLock();
+  const token = takeLock();
   if (!token) return;
   let admitted = false;
   try {
@@ -797,6 +798,7 @@ async function refreshOffBundle(c: {
   source: string;
   competition: string;
   beside: readonly string[];
+  takeLock: () => LockToken | undefined;
   readBase: () => CacheState | undefined;
   writeIdleSnapshot: () => void;
   jitterMs: number | undefined;
@@ -824,7 +826,7 @@ async function refreshOffBundle(c: {
     return;
   }
 
-  const token = claimLock();
+  const token = c.takeLock();
   if (!token) return;
   let admitted = false;
   try {
@@ -1120,69 +1122,54 @@ const heldInMemory = ({ state }: RefreshScope, now: number): boolean =>
  * THE trigger, for every hot-path surface (the statusline, the hook, `ambient
  * --json`): the ONE followed competition to start a refresher for now, or
  * nothing. `scopes`: the main competition first, then each extra saved team's
- * in the file's order. One refresher per run, whatever is due. In this order,
- * each step asked only when the one before left something to start:
+ * in the file's order; every one in effect, whatever the surface shows, so no
+ * two surfaces choose differently. One refresher per run, whatever is due. In
+ * this order, each step asked only when the one before left something to start:
  *   1. what is due, and a throttle still running, from the snapshots already
  *      read;
- *   2. the lock, and the record of turns: never while a refresher is running,
- *      or was started less than {@link STARTING_MS} ago (it may not hold its
- *      lock yet, and a second one, another competition's, would find it held
- *      and lose its turn; the record is opened only with several followed);
+ *   2. the lock: never while a refresher is running;
  *   3. one with no snapshot is passed over while its attempt record says the
  *      last attempt is too recent (a snapshot nobody can read looks like none
  *      on every tick; a readable one never opens the record);
- *   4. of two or more, the one whose last refresher was STARTED longest ago
- *      (`readTurns`; with no usable entry there, its last live read; never
- *      read, first); equal, the order of `scopes`. A turn is spent by starting,
- *      whatever the refresher then met (a refusal, its death, a file that
- *      cannot be written), so none is started twice while another that is due
- *      waits, however far apart the runs are;
+ *   4. of two or more, the one that has waited longest since its last turn
+ *      (`readTurns`: a refresher spends it when it takes its lock) or its last
+ *      live read, whichever is the later; never either, first; equal, the order
+ *      of `scopes`. A turn is spent whatever the refresher then met (a refusal,
+ *      its death, a file that cannot be written), so none has two while another
+ *      that is due waits, however far apart the runs are;
  *   5. LAST the throttle of EVERY followed competition, in its snapshot or its
  *      note: the provider is one host, so a backoff met for one holds them all.
- *      `beside`: the ones followed whose snapshots this reader did not ask for
- *      (their notes alone are asked).
  * No network.
  */
-export function refreshTarget(
-  now: number,
-  scopes: readonly RefreshScope[],
-  source = 'espn',
-  beside: readonly string[] = [],
-): string | undefined {
+export function refreshTarget(now: number, scopes: readonly RefreshScope[], source = 'espn'): string | undefined {
   const due = scopes.filter((scope) => scopeDue(now, scope, source));
   if (due.length === 0 || scopes.some((scope) => heldInMemory(scope, now)) || isLockFresh(now)) return undefined;
-  const turns = scopes.length + beside.length > 1 ? readTurns(source) : {};
-  if (Object.values(turns).some((at) => stampAgeMs(at, now) < STARTING_MS)) return undefined;
   const ready = due.filter(({ competition, state }) => !!state || attemptDue(readAttemptRecord(source, competition, now), now));
-  const waited = ({ competition, state }: RefreshScope): number => {
-    const sinceStart = stampAgeMs(turns[competition], now);
-    return sinceStart === Number.POSITIVE_INFINITY ? ageMs(state, now) : sinceStart;
-  };
+  const turns = ready.length > 1 ? readTurns(source) : {};
+  const waited = ({ competition, state }: RefreshScope): number => Math.min(stampAgeMs(turns[competition], now), ageMs(state, now));
   const next = ready.reduce<RefreshScope | undefined>((first, scope) => (first && waited(first) >= waited(scope) ? first : scope), undefined);
-  if (!next) return undefined;
-  const held =
-    scopes.some(({ competition, state }) => backoffInEffect(state, source, competition, now) !== undefined) ||
-    heldBeside(source, beside, now);
-  return held ? undefined : next.competition;
-}
-
-/** Whether the note of any of these competitions holds a throttle: the provider is one host. */
-function heldBeside(source: string, beside: readonly string[], at: number): boolean {
-  return beside.some((competition) => readBackoffNote(source, competition, at) !== undefined);
+  if (!next || scopes.some(({ competition, state }) => backoffInEffect(state, source, competition, now) !== undefined)) return undefined;
+  return next.competition;
 }
 
 /**
- * {@link refreshTarget}, then the start: the turn is written down first (with
- * one competition followed there is none to take), and the refresher is told of
- * the other followed competitions, whose throttles it asks again under its
- * lock: one can be refused between this choice and the child's first step.
+ * For a refresher: whether the snapshot or the note of any of the other
+ * followed competitions holds a throttle. The provider is one host.
  */
-export function startRefresh(now: number, scopes: readonly RefreshScope[], source: string, beside: readonly string[]): void {
-  const target = refreshTarget(now, scopes, source, beside);
+function heldBeside(source: string, beside: readonly string[], at: number): boolean {
+  return beside.some((competition) => backoffInEffect(undefined, source, competition, at) !== undefined);
+}
+
+/**
+ * {@link refreshTarget}, then the start. The refresher is told of the other
+ * followed competitions: it writes down its turn among them, and asks their
+ * throttles again under its lock (one can be refused between this choice and
+ * the child's first step).
+ */
+export function startRefresh(now: number, scopes: readonly RefreshScope[], source: string): void {
+  const target = refreshTarget(now, scopes, source);
   if (target === undefined) return;
-  const followed = [...scopes.map(({ competition }) => competition), ...beside];
-  if (followed.length > 1) writeTurn(source, followed, target, now);
-  spawnRefresh(source, target, followed.filter((competition) => competition !== target));
+  spawnRefresh(source, target, scopes.map(({ competition }) => competition).filter((competition) => competition !== target));
 }
 
 /** {@link refreshTarget} for one competition followed alone: whether to start its refresher now. */

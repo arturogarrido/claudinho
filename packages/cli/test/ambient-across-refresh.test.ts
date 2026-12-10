@@ -2,9 +2,11 @@
  * Which competition the hot path refreshes when several are followed ("your
  * teams, wherever they play"). One refresher per run, as ever. Of the followed
  * competitions with a read due (the main one's live list after 15 s, an extra
- * one's after 30), it is the one whose last refresher was STARTED longest ago:
- * a turn is spent by starting, whatever came of it, so nothing a refresher
- * meets can keep another competition waiting. An extra
+ * one's after 30), it is the one that has waited longest since its last TURN: a
+ * refresher spends its turn when it takes the lock, before it asks anything, so
+ * nothing it then meets can keep another competition waiting, and one that finds
+ * the lock held spends nothing. Every reader chooses among all the followed
+ * ones, whatever it shows. An extra
  * competition's refresher is started for a live read only while YOUR team can
  * be in play there: you follow a team, not the competition. ESPN is one host,
  * so a throttle met for any of them holds them all; the notes are asked last,
@@ -37,7 +39,7 @@ vi.mock('node:child_process', async (importOriginal) => {
   return { ...mod, spawn: vi.fn(() => ({ unref() {} })) };
 });
 
-import { attemptRecordPath, backoffNotePath, cacheDir, cachePath, type CacheState, claimLock, isLockFresh, releaseLock, turnRecordPath, writeBackoffNote, writeState } from '../src/cache';
+import { attemptRecordPath, backoffNotePath, cacheDir, cachePath, type CacheState, claimLock, isLockFresh, releaseLock, turnRecordPath, writeBackoffNote, writeState, writeTurn } from '../src/cache';
 import { cmdAmbient, cmdHook, cmdPrompt } from '../src/commands';
 import { resolveConfig } from '../src/config';
 import { makeT } from '../src/i18n';
@@ -159,16 +161,13 @@ const started = (now = NOW, run: (now: number) => void = (at) => cmdPrompt(ctxOf
   expect(calls.length).toBeLessThanOrEqual(1);
   return calls[0]?.[2].env.CLAUDINHO_COMPETITION;
 };
-/** The same for a scene of its own: no refresher was started before it (one started a moment ago holds the next). */
-const fresh = (...args: Parameters<typeof started>): string | undefined => {
-  rmSync(turnRecordPath('espn'), { force: true });
-  return started(...args);
-};
-/** The record of turns, as the trigger leaves it: how long ago each one's last refresher was started. */
+/** The record of turns, as the refreshers leave it: how long ago each one had its last. */
 const turns = (ages: Record<string, number>, now = NOW) => {
   mkdirSync(cacheDir(), { recursive: true });
   writeFileSync(turnRecordPath('espn'), JSON.stringify(Object.fromEntries(Object.entries(ages).map(([c, age]) => [c, iso(now - age)]))));
 };
+/** What a refresher does once it holds its lock (`runRefresh`, tested below). */
+const took = (competition: string, at: number) => writeTurn('espn', [EPL, UCL, CNL], competition, at);
 const asking = (run: () => void) => {
   process.env.CLAUDINHO_AMBIENT_ALSO = '1';
   try {
@@ -192,14 +191,14 @@ describe('each followed competition at its own pace', () => {
   it('the main one after 15 seconds, the extra one after 30', () => {
     cache(EPL, { live: [live(CITY)], ahead: [CITY], age: 16 * SEC });
     cache(UCL, { live: [live(CUP)], ahead: [CUP], age: 29 * SEC });
-    expect(fresh()).toBe(EPL);
+    expect(started()).toBe(EPL);
     cache(EPL, { live: [live(CITY)], ahead: [CITY], age: 14 * SEC });
-    expect(fresh()).toBeUndefined();
+    expect(started()).toBeUndefined();
     cache(UCL, { live: [live(CUP)], ahead: [CUP], age: 31 * SEC });
-    expect(fresh()).toBe(UCL);
+    expect(started()).toBe(UCL);
   });
 
-  it('both due: the one whose last refresher was started longest ago; equal, the main one', () => {
+  it('both due: the one that has waited longest since its last turn; equal, the main one', () => {
     cache(EPL, { live: [live(CITY)], ahead: [CITY], age: HOUR });
     cache(UCL, { live: [live(CUP)], ahead: [CUP], age: HOUR });
     for (const [main, extra, first] of [
@@ -213,7 +212,7 @@ describe('each followed competition at its own pace', () => {
     }
   });
 
-  it('a turn is spent by starting, whatever came of it: with nothing ever read back, each one is started in turn', () => {
+  it('a turn is spent whatever came of it: with nothing ever read back, each one is started in turn', () => {
     follow(EPL, undefined, [UCL, ARS], [CNL, MEX]);
     const refused = { degraded: true, backoffUntil: iso(NOW - MIN) } as Partial<CacheState>;
     for (const seeds of [
@@ -224,71 +223,102 @@ describe('each followed competition at its own pace', () => {
     ]) {
       rmSync(join(tmp, 'cache'), { recursive: true, force: true });
       seeds();
-      const order = Array.from({ length: 9 }, (_, i) => started(NOW + i * MIN));
+      const order = Array.from({ length: 9 }, (_, i) => {
+        const competition = started(NOW + i * MIN);
+        if (competition) took(competition, NOW + i * MIN);
+        return competition;
+      });
       for (let i = 0; i < 9; i += 3) expect([...order.slice(i, i + 3)].sort(), order.join()).toEqual([CNL, EPL, UCL].sort());
     }
   });
 
-  it('the record of turns: written before the refresher starts, for the followed ones alone, opened only to choose', () => {
-    const record = () => JSON.parse(readFileSync(turnRecordPath('espn'), 'utf8')) as Record<string, string>;
+  it('the record of turns is opened only to choose between two, and never written, by a run', () => {
     const asked = () => opened.filter((p) => p === turnRecordPath('espn')).length;
+    const runs = (n: number) => {
+      opened.length = 0;
+      return Array.from({ length: n }, () => started());
+    };
     cache(EPL, { live: [live(CITY)], ahead: [CITY], age: 16 * SEC });
     cache(UCL, { live: [live(CUP)], ahead: [CUP], age: 2 * SEC });
-    turns({ 'esp.1': MIN, [UCL]: 2 * SEC });
-    let there: unknown;
-    vi.mocked(spawn).mockImplementationOnce((() => {
-      there = record();
-      return { unref() {} };
-    }) as unknown as typeof spawn);
-    expect(started()).toBe(EPL);
-    expect(there).toEqual({ [EPL]: iso(NOW), [UCL]: iso(NOW - 2 * SEC) });
-    // Held by a throttle: nothing starts, so nothing is recorded.
-    writeBackoffNote('espn', UCL, NOW + 2 * MIN, NOW);
-    expect(started(NOW + MIN)).toBeUndefined();
-    expect(record()).toEqual(there);
-    // A reader that did not ask for the extra teams starts the main one's, and says so to the others.
-    expect(started(NOW + 3 * MIN, (at) => cmdAmbient(ctxOf(at)))).toBe(EPL);
-    expect(record()).toEqual({ [EPL]: iso(NOW + 3 * MIN), [UCL]: iso(NOW - 2 * SEC) });
-    // One competition followed alone: no record, read or written.
-    rmSync(turnRecordPath('espn'));
-    opened.length = 0;
-    follow(EPL, undefined);
-    expect(started(NOW + 6 * MIN)).toBe(EPL);
+    expect(runs(3)).toEqual([EPL, EPL, EPL]);
     expect(asked()).toBe(0);
+    // The other one's snapshot never reads back, and its attempt record says it is too early: nothing to choose.
+    rmSync(cachePath('espn', UCL));
+    writeFileSync(attemptRecordPath('espn', UCL), JSON.stringify({ at: iso(NOW - MIN), count: 30 }));
+    expect(runs(3)).toEqual([EPL, EPL, EPL]);
+    expect(asked()).toBe(0);
+    rmSync(attemptRecordPath('espn', UCL));
+    expect(runs(3)).toEqual([UCL, UCL, UCL]);
+    expect(asked()).toBe(3);
     expect(existsSync(turnRecordPath('espn'))).toBe(false);
   });
 
-  it('a refresher started a moment ago has not taken its lock yet: none is started beside it, so no turn is lost to it', () => {
-    const readers = [(at: number) => cmdHook(ctxOf(at)), (at: number) => cmdAmbient(ctxOf(at)), (at: number) => cmdPrompt(ctxOf(at), { cursor: undefined })];
-    for (const first of readers) {
-      rmSync(join(tmp, 'cache'), { recursive: true, force: true });
-      const order: Array<string | undefined> = [];
-      // A prompt's hook, then the statusline 50 ms later, every 5 minutes: the second one's refresher would find the lock held.
-      for (let i = 0; i < 8; i++) {
-        order.push(started(NOW + i * 5 * MIN, first));
-        expect(started(NOW + i * 5 * MIN + 50)).toBeUndefined();
-        expect(started(NOW + i * 5 * MIN + 60, (at) => cmdAmbient(ctxOf(at)))).toBeUndefined();
-        expect(started(NOW + i * 5 * MIN + 1900)).toBeUndefined();
+  it('the refresher spends its turn once it holds the lock, before it asks anything; one that finds it held spends nothing', async () => {
+    const record = () => (existsSync(turnRecordPath('espn')) ? (JSON.parse(readFileSync(turnRecordPath('espn'), 'utf8')) as unknown) : undefined);
+    let atFirstRequest: unknown;
+    const asked = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      atFirstRequest ??= record();
+      return new Response('{}', { status: 500 });
+    });
+    const opener = Date.parse('2026-06-11T19:30:00.000Z');
+    const quiet = Date.parse('2026-12-09T20:30:00.000Z');
+    try {
+      for (const [competition, at, asks] of [
+        [EPL, NOW, true], // a discovery, then a live read
+        ['fifa.world', opener, true], // the bundled competition, in a match's window
+        ['fifa.world', quiet, false], // and outside every one: its idle snapshot
+      ] as const) {
+        const beside = [UCL, CNL];
+        const before = { [UCL]: iso(at - MIN), 'esp.1': iso(at - MIN) };
+        const reset = () => {
+          rmSync(join(tmp, 'cache'), { recursive: true, force: true });
+          turns({ [UCL]: MIN, 'esp.1': MIN }, at);
+          asked.mockClear();
+          atFirstRequest = undefined;
+        };
+        reset();
+        await runRefresh({ source: 'espn', competition, now: new Date(at), jitterMs: 0, beside });
+        // The followed ones alone are kept.
+        expect(record(), competition).toEqual({ [competition]: iso(at), [UCL]: iso(at - MIN) });
+        expect(asked.mock.calls.length > 0).toBe(asks);
+        if (asks) expect(atFirstRequest).toEqual(record());
+        // The lock is another refresher's.
+        reset();
+        const held = claimLock();
+        await runRefresh({ source: 'espn', competition, now: new Date(at), jitterMs: 0, beside });
+        expect(record()).toEqual(before);
+        releaseLock(held);
+        // Followed alone: no record.
+        rmSync(turnRecordPath('espn'));
+        await runRefresh({ source: 'espn', competition, now: new Date(at), jitterMs: 0 });
+        expect(record()).toBeUndefined();
       }
-      expect(order).not.toContain(undefined);
-      if (first !== readers[1]) expect(order.filter((c) => c === UCL)).toHaveLength(4);
-      expect(started(NOW + 35 * MIN + 2100)).toBe(order.at(-1) === UCL ? EPL : UCL);
+    } finally {
+      asked.mockRestore();
     }
   });
 
-  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a record that cannot be read is written anew', () => {
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a record that cannot be read is made anew', () => {
     turns({});
     chmodSync(turnRecordPath('espn'), 0);
-    expect([0, 1, 2, 3].map((i) => started(NOW + i * MIN))).toEqual([EPL, UCL, EPL, UCL]);
+    const order = [0, 1, 2, 3].map((i) => {
+      const competition = started(NOW + i * MIN);
+      took(competition as string, NOW + i * MIN);
+      return competition;
+    });
+    expect(order).toEqual([EPL, UCL, EPL, UCL]);
   });
 
   it('a record nobody can use is no record: the last live read decides, and one never read goes first', () => {
     cache(EPL, { live: [live(CITY)], ahead: [CITY], age: 40 * SEC });
     cache(UCL, { live: [live(CUP)], ahead: [CUP], age: 90 * SEC });
-    for (const bad of ['', '{', 'null', '[]', '7', JSON.stringify({ [EPL]: iso(NOW + HOUR), [UCL]: iso(NOW + HOUR) }), JSON.stringify({ [EPL]: 5, [UCL]: 'yesterday' }), `{"${EPL}":"${iso(NOW - HOUR)}"${' '.repeat(5000)}}`]) {
+    for (const bad of ['', '{', 'null', '[]', '7', JSON.stringify({ [EPL]: iso(NOW + HOUR), [UCL]: iso(NOW + HOUR) }), JSON.stringify({ [EPL]: 5, [UCL]: 'yesterday' }), `{"${UCL}":"${iso(NOW - SEC)}"${' '.repeat(5000)}}`]) {
       writeFileSync(turnRecordPath('espn'), bad);
       expect(started(), bad.slice(0, 40)).toBe(UCL);
     }
+    cache(EPL, { live: [live(CITY)], ahead: [CITY], age: 95 * SEC });
+    writeFileSync(turnRecordPath('espn'), JSON.stringify({ [EPL]: { toString: 1, valueOf: 1 }, [UCL]: 'yesterday' }));
+    expect(started()).toBe(EPL);
     rmSync(turnRecordPath('espn'));
     rmSync(cachePath('espn', UCL));
     expect(started()).toBe(UCL);
@@ -297,22 +327,22 @@ describe('each followed competition at its own pace', () => {
   it('each one\'s hourly discovery', () => {
     cache(EPL, { age: 2 * HOUR, discovered: 30 * MIN });
     cache(UCL, { age: 2 * HOUR, discovered: 59 * MIN });
-    expect(fresh()).toBeUndefined();
+    expect(started()).toBeUndefined();
     cache(UCL, { age: 2 * HOUR, discovered: 61 * MIN });
-    expect(fresh()).toBe(UCL);
+    expect(started()).toBe(UCL);
     cache(EPL, { age: 2 * HOUR, discovered: 62 * MIN });
-    expect(fresh()).toBe(EPL);
+    expect(started()).toBe(EPL);
   });
 
   it('one just followed has no snapshot: its first read, after the main one\'s own', () => {
     follow(EPL, undefined, [UCL, ARS], [CNL, MEX]);
-    expect(fresh()).toBe(EPL);
+    expect(started()).toBe(EPL);
     cache(EPL, { live: [live(CITY)], ahead: [CITY], age: 2 * SEC });
-    expect(fresh()).toBe(UCL);
+    expect(started()).toBe(UCL);
     cache(UCL, { ahead: [], age: 2 * SEC });
-    expect(fresh()).toBe(CNL);
+    expect(started()).toBe(CNL);
     cache(CNL, { ahead: [], age: 2 * SEC });
-    expect(fresh()).toBeUndefined();
+    expect(started()).toBeUndefined();
   });
 
   it('no snapshot of an extra one, the main one a little overdue: the first read of the extra one first', () => {
@@ -329,12 +359,17 @@ describe('each followed competition at its own pace', () => {
     expect(started()).toBe(EPL);
   });
 
-  it('the hook, and `ambient --json` for a reader that asks; one that does not ask refreshes the main one alone', () => {
+  it('every surface chooses alike, `ambient --json` for a reader that did not ask for the extra teams included: its output alone differs', () => {
     cache(EPL, { live: [live(CITY)], ahead: [CITY], age: 2 * SEC });
     cache(UCL, { live: [live(CUP)], ahead: [CUP], age: 40 * SEC });
-    expect(fresh(NOW, (at) => cmdHook(ctxOf(at)))).toBe(UCL);
-    expect(fresh(NOW, (at) => asking(() => cmdAmbient(ctxOf(at))))).toBe(UCL);
-    expect(fresh(NOW, (at) => cmdAmbient(ctxOf(at)))).toBeUndefined();
+    const printed = () => JSON.parse(String(outSpy.mock.calls.at(-1)?.[0])) as Record<string, unknown>;
+    expect(started()).toBe(UCL);
+    expect(started(NOW, (at) => cmdHook(ctxOf(at)))).toBe(UCL);
+    expect(started(NOW, (at) => asking(() => cmdAmbient(ctxOf(at))))).toBe(UCL);
+    expect(printed()).toHaveProperty('also');
+    expect(started(NOW, (at) => cmdAmbient(ctxOf(at)))).toBe(UCL);
+    expect(printed()).not.toHaveProperty('also');
+    expect(JSON.stringify(printed())).not.toContain('ARS');
   });
 
   it('never for a team that is not in effect', () => {
@@ -369,7 +404,7 @@ describe('an extra competition is read live only while your team can be in play 
   const extra = (seed: Seed) => {
     cache(EPL, { live: [], ahead: [], age: 2 * SEC });
     cache(UCL, { age: 40 * SEC, ...seed });
-    return fresh();
+    return started();
   };
   beforeEach(() => follow(EPL, undefined, [UCL, ARS]));
 
@@ -411,15 +446,37 @@ describe('an extra competition is read live only while your team can be in play 
     expect(extra({ ahead: [CUP], schedule: { index: [{ id: '2001', kickoff: CUP.kickoff, on: false }] } })).toBeUndefined();
   });
 
-  it('a held match nobody saw in the list: one discovery read in play, or none known at all', () => {
+  it('a held match nobody can name: yes; what discovery read in play is not asked, a live read follows it in the same cycle', () => {
     const late = NOW - 150 * MIN;
     const hold = { schedule: { inPlayUntil: iso(NOW + HOUR) } };
     const [mine, theirs] = [fixture('2001', ARS, RMA, late), fixture('2002', INT, PSG, late)];
     const seen = { over: { play: { seen: [{ id: '2002', at: iso(NOW - MIN) }], finished: [] } } };
-    // (The live list is the older of the two: discovery read them after it.)
-    expect(extra({ ahead: [live(mine), theirs], age: 10 * MIN, ...hold, ...seen })).toBe(UCL);
-    expect(extra({ ahead: [mine, live(theirs)], age: 10 * MIN, ...hold, ...seen })).toBeUndefined();
     expect(extra({ ahead: [mine, theirs], ...hold })).toBe(UCL);
+    expect(extra({ ahead: [mine, live(theirs)], ...hold, ...seen })).toBeUndefined();
+    // Yours is over (a whole list left it out); a schedule read in part since then carried its old LIVE along.
+    expect(extra({ ahead: [live(mine), live(theirs)], live: [live(theirs)], age: 10 * MIN, discovered: MIN, ...hold })).toBeUndefined();
+  });
+
+  it('discovery finds your match in play past its window: the same cycle reads it live', async () => {
+    const late = NOW - 150 * MIN;
+    const event = (m: Match) => {
+      const status = { clock: 6000, displayClock: "105'", period: 3, type: { id: '2', name: 'STATUS_IN_PROGRESS', state: 'in', completed: false, shortDetail: "105'" } };
+      const side = (homeAway: string, t: Side) => ({ homeAway, score: '1', team: { id: t.id?.split(':')[1], abbreviation: t.code, displayName: t.name } });
+      return { id: m.id, date: m.kickoff, name: 'x', season: { year: 2026, slug: 'league-phase' }, status, competitions: [{ id: m.id, date: m.kickoff, venue: { fullName: 'A Ground' }, status, competitors: [side('home', m.home), side('away', m.away)] }] };
+    };
+    const asked = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      new Response(JSON.stringify({ leagues: [{ slug: UCL, season: { year: 2026, displayName: '2026-27', startDate: '2026-07-01T04:00Z', endDate: '2027-07-01T03:59Z' } }], events: [event(fixture('2001', ARS, RMA, late))] }), { status: 200, headers: { 'content-type': 'application/json' } }),
+    );
+    try {
+      cache(EPL, { age: 2 * SEC });
+      cache(UCL, { age: 2 * HOUR, discovered: 2 * HOUR });
+      await runRefresh({ source: 'espn', competition: UCL, now: new Date(NOW), jitterMs: 0, beside: [EPL] });
+      const after = JSON.parse(readFileSync(cachePath('espn', UCL), 'utf8')) as CacheState;
+      expect(after.live.map((m) => m.id)).toEqual(['2001']);
+      expect(started(NOW + 40 * SEC)).toBe(UCL);
+    } finally {
+      asked.mockRestore();
+    }
   });
 
   it('two records of one id that disagree: maybe yours', () => {
@@ -451,15 +508,37 @@ describe('an extra competition is read live only while your team can be in play 
     expect(extra({ ahead: [theirs], live: [live(theirs)], ...hold, ...partial })).toBeUndefined();
     expect(extra({ ahead: [{ ...mine, status: 'FT', score: { home: 1, away: 0 } }, theirs], live: [live(theirs)], ...hold, ...partial, schedule: { ...hold.schedule, index: [{ id: '2001', kickoff: mine.kickoff, on: false }, { id: '2002', kickoff: theirs.kickoff, on: true }] } })).toBeUndefined();
     expect(extra({ ahead: [mine, theirs], live: [live(theirs)], ...hold })).toBeUndefined();
+    expect(extra({ ahead: [fixture('2001', ARS, RMA, NOW - 6 * HOUR + MIN), theirs], live: [live(theirs)], ...hold, ...partial })).toBe(UCL);
+    // Its window has just ended and no list held anything in play; the other club's window keeps the competition open.
+    const just = fixture('2001', ARS, RMA, NOW - 141 * MIN);
+    expect(extra({ ahead: [just, OTHER], ...partial })).toBe(UCL);
+    expect(extra({ ahead: [just, OTHER] })).toBeUndefined();
   });
 
-  it('your match discovery read in play, over in a whole list read after it: no, though another club\'s is still on', () => {
-    const late = NOW - 150 * MIN;
-    const [mine, theirs] = [fixture('2001', ARS, RMA, late), fixture('2002', INT, PSG, late)];
-    const seed = { ahead: [live(mine), live(theirs)], live: [live(theirs)], schedule: { inPlayUntil: iso(NOW + HOUR) } };
-    expect(extra({ ...seed, age: 40 * SEC, discovered: 5 * MIN })).toBeUndefined();
-    // The list is the older of the two: discovery's word stands.
-    expect(extra({ ...seed, age: 10 * MIN, discovered: 5 * MIN })).toBe(UCL);
+  it('a match of yours the provider leaves in play for ever: no more than six hours past its kickoff, whoever else plays', () => {
+    const stuck = (since: number, over: Partial<CacheState> = {}) => {
+      const mine = fixture('2001', ARS, RMA, NOW - since);
+      return extra({ ahead: [live(mine), OTHER], live: [live(mine), live(OTHER)], schedule: { inPlayUntil: iso(NOW + HOUR) }, over: { play: { seen: [{ id: '2001', at: iso(NOW - MIN) }], finished: [] }, ...over } });
+    };
+    expect(stuck(6 * HOUR - MIN)).toBe(UCL);
+    expect(stuck(6 * HOUR)).toBeUndefined();
+    expect(stuck(6 * HOUR, { liveComplete: false })).toBeUndefined();
+    // Only the live list names it; then one whose kickoff was moved later than its live record says.
+    const old = live(fixture('2001', ARS, RMA, NOW - 6 * HOUR));
+    const hold = { schedule: { inPlayUntil: iso(NOW + HOUR) } };
+    expect(extra({ ahead: [OTHER], live: [old, live(OTHER)], ...hold })).toBeUndefined();
+    expect(extra({ ahead: [OTHER, fixture('2001', ARS, RMA, NOW - 3 * HOUR)], live: [old, live(OTHER)], ...hold })).toBe(UCL);
+  });
+
+  it('stamps that are no stamps: nothing throws, and the main competition is refreshed', () => {
+    const bad = { toString: 1, valueOf: 1 } as unknown as string;
+    const late = fixture('2001', ARS, RMA, NOW - 150 * MIN);
+    for (const over of [{}, { liveComplete: false }]) {
+      cache(EPL, { live: [live(CITY)], ahead: [CITY], age: 16 * SEC });
+      cache(UCL, { live: [{ ...live(late), kickoff: bad }, live(OTHER)], ahead: [{ ...late, kickoff: bad }, OTHER], age: 10 * MIN, schedule: { updatedAt: bad, inPlayUntil: iso(NOW + HOUR) }, over });
+      took(UCL, NOW - SEC);
+      expect(started()).toBe(EPL);
+    }
   });
 
   it('a live read owed after a failed discovery: yes', () => {
@@ -517,30 +596,30 @@ describe('ESPN is one host: a throttle met for one followed competition holds th
   });
 
   it('in the note of any of them, whichever is due', () => {
-    expect(fresh()).toBe(EPL);
+    expect(started()).toBe(EPL);
     for (const competition of [EPL, UCL, CNL]) {
       writeBackoffNote('espn', competition, NOW + 5 * MIN, NOW);
-      expect(fresh(), competition).toBeUndefined();
+      expect(started(), competition).toBeUndefined();
       rmSync(backoffNotePath('espn', competition));
-      expect(fresh(), competition).toBe(EPL);
+      expect(started(), competition).toBe(EPL);
     }
   });
 
   it('in the snapshot of any of them', () => {
     cache(CNL, { live: [live(MEXICO)], ahead: [MEXICO], age: 2 * SEC, over: { backoffUntil: iso(NOW + 5 * MIN) } as Partial<CacheState> });
-    expect(fresh()).toBeUndefined();
-    expect(fresh(NOW + 5 * MIN + SEC)).toBe(EPL);
+    expect(started()).toBeUndefined();
+    expect(started(NOW + 5 * MIN + SEC)).toBe(EPL);
   });
 
   it('each note is opened once, and only when a refresh would be started', () => {
     const notes = () => opened.filter((p) => [EPL, UCL, CNL].some((c) => p === backoffNotePath('espn', c)));
     for (const competition of [EPL, UCL, CNL]) writeBackoffNote('espn', competition, NOW + SEC, NOW);
     opened.length = 0;
-    expect(fresh(NOW + 2 * SEC)).toBe(EPL);
+    expect(started(NOW + 2 * SEC)).toBe(EPL);
     expect(notes()).toHaveLength(3);
     cache(EPL, { live: [live(CITY)], ahead: [CITY], age: 2 * SEC });
     opened.length = 0;
-    expect(fresh()).toBeUndefined();
+    expect(started()).toBeUndefined();
     expect(notes()).toEqual([]);
   });
 
@@ -548,30 +627,28 @@ describe('ESPN is one host: a throttle met for one followed competition holds th
     cache(CNL, { live: [live(MEXICO)], ahead: [MEXICO], age: 2 * SEC, over: { backoffUntil: iso(NOW + 5 * MIN) } as Partial<CacheState> });
     rmSync(cachePath('espn', EPL));
     opened.length = 0;
-    expect(fresh()).toBeUndefined();
+    expect(started()).toBeUndefined();
     expect(opened.map((p) => basename(p)).filter((f) => /backoff|attempt|turn/.test(f))).toEqual([]);
   });
 
-  it('for a reader that did not ask for the extra teams too: it opens their notes, never their snapshots', () => {
+  it('for a reader that did not ask for the extra teams too', () => {
     const plain = (at: number) => cmdAmbient(ctxOf(at));
-    expect(fresh(NOW, plain)).toBe(EPL);
+    expect(started(NOW, plain)).toBe(EPL);
     writeBackoffNote('espn', UCL, NOW + 5 * MIN, NOW);
-    opened.length = 0;
-    expect(fresh(NOW, plain)).toBeUndefined();
-    expect(opened).not.toContain(cachePath('espn', UCL));
-    expect(fresh(NOW + 5 * MIN + SEC, plain)).toBe(EPL);
+    expect(started(NOW, plain)).toBeUndefined();
+    expect(started(NOW + 5 * MIN + SEC, plain)).toBe(EPL);
   });
 
   it('the refresher is told of the others, and asks nothing while one of them is refused', async () => {
     const argv = (run?: (at: number) => void) => {
-      expect(fresh(NOW, run)).toBe(EPL);
+      expect(started(NOW, run)).toBe(EPL);
       return (vi.mocked(spawn).mock.calls[0] as unknown as [string, string[]])[1].slice(1);
     };
     const told = ['_refresh', '--source', 'espn', '--beside', `${UCL},${CNL}`];
     expect(argv()).toEqual(told);
     expect(argv((at) => cmdAmbient(ctxOf(at)))).toEqual(told);
 
-    // Refused between the choice and the child's first step: what the sibling's refresher left is its note.
+    // Refused between the choice and the child's first step: what the sibling's refresher left is its note, and its snapshot.
     const asked = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{}', { status: 500 }));
     process.env.CLAUDINHO_COMPETITION = EPL;
     const before = readFileSync(cachePath('espn', EPL), 'utf8');
@@ -583,6 +660,10 @@ describe('ESPN is one host: a throttle met for one followed competition holds th
         expect(readFileSync(cachePath('espn', EPL), 'utf8')).toBe(before);
         expect(isLockFresh(Date.now())).toBe(false);
         rmSync(backoffNotePath('espn', refused));
+        cache(refused, { at: Date.now(), over: { backoffUntil: iso(Date.now() + 5 * MIN) } as Partial<CacheState> });
+        await buildProgram().parseAsync([process.execPath, 'claudinho', ...told]);
+        expect(asked, `${refused}, its snapshot`).not.toHaveBeenCalled();
+        rmSync(cachePath('espn', refused));
       }
       await buildProgram().parseAsync([process.execPath, 'claudinho', ...told]);
       expect(asked).toHaveBeenCalled();
@@ -660,39 +741,54 @@ describe('ESPN is one host: a throttle met for one followed competition holds th
 });
 
 describe('over time', () => {
+  type Reader = (at: number) => void;
+  const prompt: Reader = (at) => cmdPrompt(ctxOf(at), { cursor: undefined });
+  const hook: Reader = (at) => cmdHook(ctxOf(at));
+  const plain: Reader = (at) => cmdAmbient(ctxOf(at));
   /**
-   * Runs the statusline every `gap` for `length`; a started refresher answers
-   * 2 seconds later (or is refused, for each of `refused`: the throttle's five
-   * minutes go into its snapshot, as the refresher leaves it, and its note; into
-   * the note alone when the snapshot cannot be `replaced`; or leaves nothing at
-   * all, for each of `dead`). Returns each competition's reads.
+   * Runs each of `readers` (with its delay) every `gap` for `length`. A
+   * refresher one starts reaches its lock 80 ms later: held, it is gone;
+   * free, it has its turn and answers `busy` later (or is refused, for each of
+   * `refused`: the throttle's five minutes go into its snapshot and its note;
+   * into the note alone when the snapshot cannot be `replaced`; or leaves
+   * nothing at all, for each of `dead`). `stuck`: the record of turns cannot
+   * be written. Returns each competition's reads.
    */
   const run = (
     gap: number | (() => number),
     seeds: Record<string, Match[]>,
-    { length = HOUR, refused = [], replaced = true, dead = [], cached = true }: { length?: number; refused?: readonly string[]; replaced?: boolean; dead?: readonly string[]; cached?: boolean } = {},
+    { length = HOUR, refused = [], replaced = true, dead = [], cached = true, readers = [[0, prompt]], busy = 2 * SEC, stuck = false }: { length?: number; refused?: readonly string[]; replaced?: boolean; dead?: readonly string[]; cached?: boolean; readers?: ReadonlyArray<[number, Reader]>; busy?: number; stuck?: boolean } = {},
   ) => {
     const reads: Record<string, number[]> = {};
-    let running: { competition: string; until: number } | undefined;
+    const events: Array<{ at: number; reader?: Reader; lock?: string; done?: string }> = [];
+    let running = false;
     if (cached) for (const [competition, on] of Object.entries(seeds)) cache(competition, { ahead: on, live: on.map(live) });
-    for (let at = NOW; at < NOW + length; at += typeof gap === 'number' ? gap : gap()) {
-      if (running && at >= running.until) {
-        const { competition, until } = running;
-        running = undefined;
-        const on = seeds[competition] ?? [];
-        const held = until + 5 * MIN;
-        if (dead.includes(competition)) continue;
-        if (!refused.includes(competition)) cache(competition, { at: until, ahead: on, live: on.map(live) });
+    for (let at = NOW; at < NOW + length; at += typeof gap === 'number' ? gap : gap()) for (const [delay, reader] of readers) events.push({ at: at + delay, reader });
+    while (events.length > 0) {
+      const next = events.reduce((first, event) => (event.at < first.at ? event : first));
+      events.splice(events.indexOf(next), 1);
+      const { at, reader, lock, done } = next;
+      if (done) {
+        running = false;
+        const on = seeds[done] ?? [];
+        const held = at + 5 * MIN;
+        if (dead.includes(done)) continue;
+        if (!refused.includes(done)) cache(done, { at, ahead: on, live: on.map(live) });
         else {
-          if (replaced) cache(competition, { at: until, ahead: on, live: on.map(live), over: { degraded: true, backoffUntil: iso(held) } });
-          writeBackoffNote('espn', competition, held, until);
+          if (replaced) cache(done, { at, ahead: on, live: on.map(live), over: { degraded: true, backoffUntil: iso(held) } });
+          writeBackoffNote('espn', done, held, at);
         }
+      } else if (running) {
+        // The lock is held: a run starts nothing, a refresher is gone.
+      } else if (lock) {
+        running = true;
+        if (!stuck) took(lock, at);
+        reads[lock] = [...(reads[lock] ?? []), at];
+        events.push({ at: at + busy, done: lock });
+      } else if (reader) {
+        const competition = started(at, reader);
+        if (competition) events.push({ at: at + 80, lock: competition });
       }
-      if (running) continue; // its lock is held: no run starts another
-      const competition = started(at);
-      if (!competition) continue;
-      reads[competition] = [...(reads[competition] ?? []), at];
-      running = { competition, until: at + 2 * SEC };
     }
     return reads;
   };
@@ -740,6 +836,32 @@ describe('over time', () => {
       expect(order.length).toBeGreaterThanOrEqual(8);
       for (let i = 0; i + n <= order.length; i++) expect(new Set(order.slice(i, i + n)).size, order.join()).toBe(n);
     }
+  });
+
+  it.each<[string, ReadonlyArray<[number, Reader]>]>([
+    ['the hook and the statusline together', [[0, hook], [50, prompt]]],
+    ['the statusline and the hook together', [[0, prompt], [50, hook]]],
+    ['`ambient --json` that did not ask, and the statusline together', [[0, plain], [50, prompt]]],
+    ['`ambient --json` that did not ask, and the statusline a second later', [[0, plain], [SEC, prompt]]],
+    ['all three', [[0, plain], [30, hook], [60, prompt], [SEC, plain]]],
+  ])('%s, a prompt every 5 minutes: no turn is lost', { timeout: 60_000 }, (_, readers) => {
+    for (const extras of [[[UCL, ARS]], [[UCL, ARS], [CNL, MEX]]] as Array<Array<[string, Side]>>) {
+      rmSync(join(tmp, 'cache'), { recursive: true, force: true });
+      follow(EPL, undefined, ...extras);
+      const followed = [EPL, ...extras.map(([competition]) => competition)];
+      const reads = run(5 * MIN, several, { ...LONG, readers, busy: 300 });
+      for (const competition of followed) {
+        const at = [NOW, ...(reads[competition] ?? []), NOW + 100 * MIN];
+        expect(Math.max(...at.slice(1).map((t, i) => t - (at[i] ?? t))), competition).toBeLessThanOrEqual(followed.length * 5 * MIN + 2 * SEC);
+      }
+    }
+  });
+
+  it('a record of turns that cannot be replaced: the last live reads decide, and nobody starves', { timeout: 60_000 }, () => {
+    follow(EPL, undefined, [UCL, ARS], [CNL, MEX]);
+    turns({ [EPL]: 3 * MIN, [UCL]: 2 * MIN, [CNL]: MIN });
+    const reads = run(5 * MIN, several, { ...LONG, stuck: true });
+    for (const competition of [EPL, UCL, CNL]) expect(reads[competition]?.length, competition).toBeGreaterThanOrEqual(5);
   });
 
   it('a run every 65 minutes, nothing on: each hourly discovery in turn, the just-followed one\'s included', () => {

@@ -1061,8 +1061,8 @@ export function publishState(
 // teams'), each run of a hot-path surface starts a refresher for ONE of them.
 // Whose turn it is cannot be read from what their refreshers managed to write:
 // one that was refused, died, or could not replace its snapshot looks overdue
-// for ever. So the one who chooses writes down whom it chose, and when, before
-// it starts anything: a turn is spent by starting.
+// for ever. So a refresher writes down its turn as soon as it holds the lock,
+// before it asks anything. One that finds the lock held had no turn.
 
 /** Three slugs of at most 64 units with a stamp each: far below this. */
 const MAX_TURNS_BYTES = 1024;
@@ -1073,7 +1073,7 @@ export function turnRecordPath(source: string): string {
 }
 
 /**
- * When each competition's last refresher was started, as the file says it; an
+ * When each competition's last refresher had its turn, as the file says it; an
  * entry that is no stamp of ours is left out (its age is asked of `stampAgeMs`,
  * like every other stamp's). No usable file: none. Never throws.
  */
@@ -1089,11 +1089,10 @@ export function readTurns(source: string): Readonly<Record<string, string>> {
 }
 
 /**
- * Write down that a refresher is being started for `competition` at `now`,
- * keeping the turns of the other `followed` ones and nobody else's. Two runs a
- * moment apart can each write over the other's turn: one competition is then
- * started once more than its share. Never throws: a turn that cannot be written
- * is the last live read's to decide.
+ * Write down the turn of `competition`, whose refresher took the lock at
+ * `now`, keeping those of the other `followed` ones and nobody else's. Called
+ * under the lock. Never throws: where it cannot be written, the last live read
+ * decides.
  */
 export function writeTurn(source: string, followed: readonly string[], competition: string, now: number): void {
   try {

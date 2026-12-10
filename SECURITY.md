@@ -89,7 +89,7 @@ snapshot (`state*.json`) it holds the throttle note (`backoff*.json`, a deadline
 refresher's attempt record (`attempt*.json`, a timestamp and a count), one of each per scope:
 named bare for the World Cup (`state.json`), with the source and competition for another
 (`state.espn.eng.1.json`); with extra teams followed, also the record of turns
-(`turns.espn.json`, when each followed competition's last refresher was started). The config file
+(`turns.espn.json`, when each followed competition's last background refresh began). The config file
 `config.json` in `$XDG_CONFIG_HOME/claudinho` (default `~/.config/claudinho`; `%APPDATA%\claudinho`
 on Windows), written only by `claudinho follow`: atomically, with mode 0600 set on every write,
 replacing (never writing through) a symbolic link at its path; the MCP server reads it and writes

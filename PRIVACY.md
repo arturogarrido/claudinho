@@ -63,8 +63,8 @@ The behavior differs by component:
   public match data and Claudinho's own local counters, for example `state.json` (cached
   live/upcoming scores and fixtures), `backoff.json` (a single timestamp: until when the data
   provider asked not to be contacted), `attempt.json` (a timestamp and a count that pace the
-  background refresher while no readable cache exists), `turns.espn.json` (with more than one
-  team followed: when each followed competition was last refreshed), `market-signals.json` (cached
+  background refresher while no readable cache exists), `turns.espn.json` (with an extra
+  team followed, `claudinho follow --also`: when each followed competition's last background refresh began), `market-signals.json` (cached
   market reads), `runs.json` (a local counter for the star-reminder nudge), and `refresh.lock` (one file
   shared by every competition, present while a background refresh runs or while a command records
   that the data provider asked not to be contacted, and left behind if that process is stopped

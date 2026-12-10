@@ -202,13 +202,16 @@ type RawRecord = { readonly id?: unknown; readonly status?: unknown } | null | u
  * match that is not known to be another club's:
  *   - one in its window: the index's, or a display record's own (what the
  *     statusline can call syncing is always read);
- *   - while a match seen in play holds the gate, one the snapshot has in play:
- *     in its live list, in the record of play's `seen`, or, unless that list is
- *     whole and read after it, in a display record discovery read in play. With
- *     none of them, nobody can say whose the held one is: open. And where the
- *     list is not whole (a failed read, or one that could not read every
- *     record), it can have left your match out: one that kicked off inside the
- *     hold is enough, until a whole list leaves it out.
+ *   - past it, one the last live list or the record of play's `seen` has in
+ *     play, at most `IN_PLAY_HOLD_MS` after its kickoff (the hold's own bound).
+ *     When a match seen in play holds the gate and neither has any, nobody can
+ *     say whose it is: open;
+ *   - past it, while the last live list is not whole (none was read, the read
+ *     failed, or it could not read every record), one that kicked off inside
+ *     that bound: the list can have left it out, until a whole one does.
+ * What discovery read in play is not asked: the live read that follows it in
+ * the same cycle is the later word, and a discovery read in part carries an old
+ * record along.
  * Known to be another club's: every record of that id says so (`isOthers`, the
  * display's own cheap test of a raw record). Yours, one with no record and one
  * whose record does not say open the gate alike: a read too many, never a
@@ -228,21 +231,18 @@ export function teamGateOpen(
   for (const record of [...live, ...ahead]) others.set(record?.id, isOthers(record) && others.get(record?.id) !== false);
   const maybeYours = (id: unknown): boolean => typeof id !== 'string' || others.get(id) !== true;
 
-  const entries = [...(view.index ?? []), ...ahead.map((record) => (record ? scheduleEntryOf(record as Match) : undefined))];
-  if (entries.some((entry) => entry && entryInLiveWindow(entry, now) && maybeYours(entry.id))) return true;
-  if (view.inPlayUntil === undefined) return false;
-  const whole = state?.liveComplete === true;
-  const listIsLatest = whole && Date.parse(state.updatedAt) >= Date.parse(state.schedule?.updatedAt ?? '');
-  const inPlay = [
-    ...[...live, ...(listIsLatest ? [] : ahead.filter((record) => isLive(record?.status as Match['status'])))].map((record) => record?.id),
-    ...seenInPlayIds(state?.play, now),
-  ];
-  if (inPlay.length === 0 || inPlay.some(maybeYours)) return true;
-  const underWay = (entry: ScheduleEntry): boolean => {
-    const since = now - Date.parse(entry.kickoff);
-    return entry.on && since >= 0 && since < IN_PLAY_HOLD_MS;
-  };
-  return !whole && entries.some((entry) => entry && underWay(entry) && maybeYours(entry.id));
+  const named = [...ahead, ...live].flatMap((record) => (record && scheduleEntryOf(record as Match)) ?? []);
+  const entries = [...(view.index ?? []), ...named];
+  const yours = entries.filter((entry) => maybeYours(entry.id));
+  if (yours.some((entry) => entryInLiveWindow(entry, now))) return true;
+
+  const inPlay = [...live.map((record) => record?.id), ...seenInPlayIds(state?.play, now)];
+  if (inPlay.length === 0 && view.inPlayUntil !== undefined) return true;
+  const sinceKickoff = (entry: ScheduleEntry): number => now - Date.parse(entry.kickoff);
+  const past = new Map<unknown, boolean>();
+  for (const entry of entries) past.set(entry.id, sinceKickoff(entry) >= IN_PLAY_HOLD_MS && past.get(entry.id) !== false);
+  if (inPlay.some((id) => maybeYours(id) && past.get(id) !== true)) return true;
+  return state?.liveComplete !== true && yours.some((entry) => entry.on && past.get(entry.id) !== true && sinceKickoff(entry) >= 0);
 }
 
 /**

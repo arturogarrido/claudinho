@@ -13,7 +13,7 @@ snapshot: yours first, the hook naming the competition at the end of an extra te
 of that order. `ambient
 --json` does so only for a reader that sets `CLAUDINHO_AMBIENT_ALSO=1`, and then adds `lead` and `also`; for any other
 reader the object is the main competition's alone. A run starts one refresher at most, for one of the
-competitions it shows that has a read due, each in its turn.
+followed competitions with a read due, each in its turn, whatever it shows.
 
 ## How a user reaches it
 
