@@ -11,7 +11,7 @@
  *     calls and spawn zero refreshers — the hot path is cache-read + render only.
  */
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -77,6 +77,54 @@ function seedFreshCache(): void {
   });
 }
 
+const ARSENAL = { id: 'espn:359', code: 'ARS', name: 'Arsenal' };
+const MEXICO = { id: 'espn:203', code: 'MEX', name: 'Mexico' };
+/** A club's match in play in a competition off the bundle. */
+function liveOff(id: string, home: Match['home'], away: Match['away'], now: Date): Match {
+  return { ...liveMex(now), id, stage: 'LEAGUE', group: undefined, home, away };
+}
+
+/**
+ * Three followed competitions, each snapshot fresh and as full as the
+ * refresher leaves one on a busy day (a live list, 64 display records), with
+ * your team's match in each. Returns the config `follow --also` would have
+ * written.
+ */
+function seedThree() {
+  const now = new Date();
+  const at = now.toISOString();
+  seedFreshCache();
+  for (const [competition, mine] of [['uefa.champions', ARSENAL], ['concacaf.nations.league', MEXICO]] as const) {
+    const other = (i: number) => ({ id: `espn:${9000 + i}`, code: `C${i}`, name: `Club ${i}` });
+    const others = Array.from({ length: 64 }, (_, i) => liveOff(String(800000 + i), other(2 * i), other(2 * i + 1), now));
+    writeState({
+      updatedAt: at,
+      live: [...others.slice(0, 20), liveOff('900001', mine, other(200), now)],
+      liveComplete: true,
+      degraded: false,
+      source: 'espn',
+      competition,
+      schedule: {
+        index: others.map((m) => ({ id: m.id, kickoff: m.kickoff, on: true })),
+        fixtures: others.map((m) => ({ ...m, status: 'SCHEDULED' as const })),
+        updatedAt: at,
+        attemptedAt: at,
+        failures: 0,
+        complete: true,
+      },
+    });
+  }
+  return {
+    version: 1 as const,
+    competition: 'fifa.world',
+    team: { code: 'MEX', name: 'Mexico' },
+    also: [
+      { competition: 'uefa.champions', team: ARSENAL },
+      { competition: 'concacaf.nations.league', team: MEXICO },
+    ],
+  };
+}
+
 let dir: string;
 const origEnv = {
   cache: process.env.XDG_CACHE_HOME,
@@ -121,6 +169,32 @@ describe('hot path performs no I/O beyond the cache read (in-process)', () => {
     } finally {
       outSpy.mockRestore();
     }
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(vi.mocked(spawn)).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+});
+
+describe('three followed competitions', () => {
+  it('cmdPrompt/cmdHook/cmdAmbient with every snapshot fresh: your three matches, zero fetches, zero refresher spawns', () => {
+    const config = seedThree();
+    const three = () => ({ cfg: cfg({ userConfig: { path: '', read: { kind: 'read', config } } }), t: makeT('en') });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    let printed = '';
+    const outSpy = vi.spyOn(process.stdout, 'write').mockImplementation((c: unknown) => {
+      printed += String(c);
+      return true;
+    });
+    process.env.CLAUDINHO_AMBIENT_ALSO = '1';
+    try {
+      cmdPrompt(three());
+      cmdHook(three());
+      cmdAmbient(three());
+    } finally {
+      delete process.env.CLAUDINHO_AMBIENT_ALSO;
+      outSpy.mockRestore();
+    }
+    expect(printed.split('\n')[0]).toBe("⚽ 🇲🇽 1–0 🇪🇨 30' · ARS 1–0 C200 30' · 🇲🇽 1–0 C200 30'");
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(vi.mocked(spawn)).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
@@ -192,4 +266,29 @@ describe.skipIf(!existsSync(DIST))('built `prompt` (and `ambient --json`, the pl
       expect(Math.min(...ambientTimes), `ambient runs: ${ambientTimes.map((t) => t.toFixed(0)).join(', ')}ms → bound ${bound.toFixed(0)}ms`).toBeLessThan(bound);
     },
   );
+
+  it('three followed competitions, every snapshot full: the fastest of 10 runs, beside one competition under the same load', { timeout: 120_000 }, () => {
+    const config = seedThree();
+    const home = join(dir, 'config');
+    mkdirSync(join(home, 'claudinho'), { recursive: true });
+    const env = { ...process.env, XDG_CONFIG_HOME: home };
+    const run = (saved: object) => {
+      writeFileSync(join(home, 'claudinho', 'config.json'), JSON.stringify(saved));
+      const t0 = performance.now();
+      const line = execFileSync(process.execPath, [DIST, 'prompt'], { env, encoding: 'utf8', input: '', timeout: 15_000 });
+      return { ms: performance.now() - t0, line: line.trim() };
+    };
+    const { also: _also, ...alone } = config;
+    const one: number[] = [];
+    const three: number[] = [];
+    for (let i = 0; i < 10; i++) {
+      one.push(run(alone).ms);
+      const r = run(config);
+      three.push(r.ms);
+      expect(r.line).toBe("⚽ 🇲🇽 1–0 🇪🇨 30' · ARS 1–0 C200 30' · 🇲🇽 1–0 C200 30'");
+    }
+    // Two more files read and a few records sealed: a regression alarm against the same binary with one competition.
+    const bound = Math.max(BOUND_MS, Math.min(...one) * 2);
+    expect(Math.min(...three), `one: ${one.map((t) => t.toFixed(0)).join(', ')}ms; three: ${three.map((t) => t.toFixed(0)).join(', ')}ms`).toBeLessThan(bound);
+  });
 });
