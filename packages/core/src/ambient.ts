@@ -295,7 +295,7 @@ export interface AmbientView {
    * The provider's attribution sentence, in English as every ambient string:
    * core's `live.data` copy with `liveSourceLabel(source)` (`Live data:
    * ESPN`), when the snapshot (with extra teams asked for, the one that holds
-   * the match the line names first) names a provider (`source` is a string) AND the line is
+   * the match the line names first, or the main one when it names none) names a provider (`source` is a string) AND the line is
    * neither the sign-off (`idle`) nor nothing known (`empty`); `null`
    * otherwise: no snapshot, the sign-off (made from the bundled clock),
    * nothing known. `degraded` does not decide: a degraded snapshot still shows

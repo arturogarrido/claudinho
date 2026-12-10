@@ -1,13 +1,15 @@
 /**
- * An extra team's answer is the one the MAIN competition's reader gives for
- * that team from the same snapshot. The extra reader takes a shortcut (another
- * club's record is left out before its seal, which is what a seal costs on the
- * hot path), and a shortcut can disagree: so the main reader is the oracle here,
- * over random snapshots that hold what a damaged file can (ids that are no id,
- * codes in lower case, sides with neither, one match listed twice under two
- * pairings, a bundled World Cup fixture the feed replaced, junk).
+ * An extra team's answer, against the main competition's reader of the same
+ * snapshot. The extra reader takes a shortcut (another club's record is left
+ * out before its seal, which is what a seal costs on the hot path), and a
+ * shortcut can disagree. On a snapshot our writers can leave (every record
+ * sealed, one record per id in a list, no id both live and finished) it never
+ * does: the main reader is the oracle. On a damaged one, which only a hand
+ * edit leaves, the two may choose another match, and the extra reader owes
+ * safety alone: it never throws, prints one clean line, shows no other team's
+ * match, and reads a bounded number of records.
  */
-import { allFixtures, type Match, type Pin } from '@claudinho/core';
+import { allFixtures, hasLiveWindow, type Match, type Pin } from '@claudinho/core';
 import { describe, expect, it } from 'vitest';
 import { ambientView } from '../src/ambient';
 import type { CacheState } from '../src/cache';
@@ -23,75 +25,117 @@ const both = (state: CacheState, team: Pin, bundle: boolean, now: Date) => {
   const competition = bundle ? 'fifa.world' : 'uefa.champions';
   const quiet = { now, flags: true, defaultCompetition: false, teamKind: 'club' as const };
   const also = [{ competition, team, state, ...facts }];
-  const entry = ambientView(undefined, { ...quiet, also }).also?.[0];
+  const view = ambientView(undefined, { ...quiet, also });
+  const entry = view.also?.[0];
   if (!entry) throw new Error('no entry');
-  return { main: ambientView(state, opts), line: promptLine(state, opts), entry, extraLine: renderPrompt(undefined, { ...quiet, also }) };
+  return { main: ambientView(state, opts), line: promptLine(state, opts), entry, view, extraLine: renderPrompt(undefined, { ...quiet, also }) };
 };
 
 const CLUBS = [['359', 'ARS', 'Arsenal'], ['86', 'RMA', 'Real Madrid'], ['110', 'INT', 'Internazionale'], ['160', 'PSG', 'Paris Saint-Germain']] as const;
 const NATIONS = [['203', 'MEX', 'Mexico'], ['451', 'KOR', 'South Korea'], ['467', 'RSA', 'South Africa'], ['478', 'FRA', 'France']] as const;
 
+/** One competition's world: its teams, your team in it, the clock, and the bundled ids of your team's fixtures. */
+const worldOf = (bundle: boolean) => ({
+  teams: (bundle ? NATIONS : CLUBS) as ReadonlyArray<readonly [string, string, string]>,
+  now: new Date(bundle ? '2026-06-11T18:30:00.000Z' : '2026-12-09T20:00:00.000Z'),
+  team: (bundle ? { code: 'MEX', name: 'Mexico' } : { id: 'espn:359', code: 'ARS', name: 'Arsenal' }) as Pin,
+  bundled: allFixtures().filter((m) => m.home.code === 'MEX' || m.away.code === 'MEX').map((m) => m.id),
+});
+
+/** mulberry32: every step in 32-bit integers, so the sequence does not repeat within a run. */
+const random = (from: number) => {
+  let seed = from;
+  const r = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  return {
+    r,
+    pick: <T>(a: readonly T[]): T => a[Math.floor(r() * a.length)] as T,
+    list: <T>(max: number, f: () => T): T[] => Array.from({ length: Math.floor(r() * max) }, f),
+  };
+};
+
+const RUNS = 4000;
+const KICKOFFS = [-130, -100, -20, 0, 15, 60, 600, 4000];
+
+/** The snapshot's frame round its lists, as a refresher of that competition writes it. */
+const snapshot = (bundle: boolean, at: string, o: { live: unknown; ahead: unknown; play: unknown; liveComplete: unknown; degraded: unknown }) =>
+  ({
+    updatedAt: at,
+    live: o.live,
+    liveComplete: o.liveComplete,
+    degraded: o.degraded,
+    source: 'espn',
+    competition: bundle ? 'fifa.world' : 'uefa.champions',
+    play: o.play,
+    ...(bundle
+      ? { fixtures: o.ahead }
+      : {
+          schedule: {
+            index: Array.isArray(o.ahead)
+              ? [...new Map(o.ahead.filter((m) => m?.id).map((m) => [m.id, { id: m.id, kickoff: m.kickoff, on: hasLiveWindow(m.status) }])).values()]
+              : o.ahead,
+            fixtures: o.ahead,
+            updatedAt: at,
+            attemptedAt: at,
+            failures: 0,
+            complete: true,
+          },
+        }),
+  }) as unknown as CacheState;
+
 describe('the extra reader against the main one', () => {
   for (const bundle of [false, true]) {
-    it(`${bundle ? 'the World Cup' : 'a club competition'}: 4,000 random snapshots, the same live matches, full times, next fixture and syncing match of your team`, { timeout: 60_000 }, () => {
-      let seed = bundle ? 2026 : 359;
-      const r = () => {
-        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-        return seed / 0x7fffffff;
+    const where = bundle ? 'the World Cup' : 'a club competition';
+
+    it(`${where}: ${RUNS} random snapshots our writers can leave, the same live matches, full times, next fixture and syncing match of your team`, { timeout: 60_000 }, () => {
+      const { teams, now, team, bundled } = worldOf(bundle);
+      const { r, pick, list } = random(bundle ? 2026 : 359);
+      const sideOf = ([id, code, name]: readonly [string, string, string]) => ({ id: `espn:${id}`, code, name });
+      // One record per id in a list and one kickoff a minute: a team plays one match at a time.
+      const records = (statuses: readonly string[], kickoffs: readonly number[], taken = new Set<string>()) => () => {
+        const id = bundle && r() < 0.6 ? pick(bundled) : String(2000 + Math.floor(r() * 12));
+        const kickoff = iso(now.getTime() + (pick(kickoffs) + Math.floor(r() * 9)) * MIN);
+        const home = pick(teams);
+        const status = pick(statuses);
+        if (taken.has(id) || taken.has(kickoff)) return undefined;
+        taken.add(id).add(kickoff);
+        return {
+          id,
+          stage: bundle ? 'GROUP' : 'LEAGUE',
+          kickoff,
+          venue: 'G',
+          home: sideOf(home),
+          away: sideOf(pick(teams.filter((t) => t !== home))),
+          status,
+          ...(status === 'SCHEDULED' || status === 'POSTPONED' ? {} : { score: { home: 1, away: 0 }, minute: 20 }),
+          updatedAt: iso(now.getTime()),
+        };
       };
-      const pick = <T>(a: readonly T[]): T => a[Math.floor(r() * a.length)] as T;
-      const teams: ReadonlyArray<readonly [string, string, string]> = bundle ? NATIONS : CLUBS;
-      const now = new Date(bundle ? '2026-06-11T18:30:00.000Z' : '2026-12-09T20:00:00.000Z');
-      const team: Pin = bundle ? { code: 'MEX', name: 'Mexico' } : { id: 'espn:359', code: 'ARS', name: 'Arsenal' };
-      const bundled = allFixtures().filter((m) => m.home.code === 'MEX' || m.away.code === 'MEX').map((m) => m.id);
-      const side = () => {
-        const [id, code, name] = pick(teams);
-        const ids = bundle ? [undefined] : [`espn:${id}`, `espn:${id}`, `espn:${id}`, undefined, 'INVALID', 'espn:9999', Number(id)];
-        const codes = [code, code, code, code.toLowerCase(), `${code}\u200b`, pick(teams)[1]];
-        return r() < 0.04 ? pick([null, {}, 7, { name }]) : { id: pick(ids), code: pick(codes), name };
-      };
-      const match = (id: string, status: string) => ({
-        id,
-        stage: bundle ? 'GROUP' : 'LEAGUE',
-        kickoff: iso(now.getTime() + pick([-100, -20, 0, 15, 60, 600, 4000]) * MIN),
-        venue: 'G',
-        home: side(),
-        away: side(),
-        status,
-        ...(status === 'SCHEDULED' ? {} : { score: { home: 1, away: 0 }, minute: 20 }),
-        updatedAt: iso(now.getTime()),
-      });
-      const list = <T>(max: number, f: () => T): T[] => Array.from({ length: Math.floor(r() * max) }, f);
-      // Few ids, so a list names one match under two pairings; on the bundle, the ids of Mexico's own fixtures among them.
-      const id = () => (bundle && r() < 0.6 ? pick(bundled) : String(2000 + Math.floor(r() * 6)));
+      const present = <T>(a: ReadonlyArray<T | undefined>): T[] => a.filter((x) => x !== undefined);
       const seen = { live: 0, finished: 0, next: 0, syncing: 0 };
-      for (let i = 0; i < 4000; i++) {
-        const at = iso(now.getTime() - pick([0, 1, 10]) * MIN);
-        const ahead = list(8, () => (r() < 0.05 ? pick([null, 'x', {}]) : match(id(), pick(['SCHEDULED', 'SCHEDULED', 'SCHEDULED', 'POSTPONED', 'FT'])))) as Match[];
-        const state = {
-          updatedAt: at,
-          live: list(4, () => (r() < 0.05 ? pick([null, 7, {}]) : match(id(), pick(['LIVE', 'LIVE', 'HT', 'SCHEDULED'])))) as Match[],
+      const distinct = new Set<string>();
+      for (let i = 0; i < RUNS; i++) {
+        const live = present(list(4, records(['LIVE', 'LIVE', 'HT'], [-100, -60, -20])));
+        const over = new Set(live.map((m) => m.id));
+        const state = snapshot(bundle, iso(now.getTime() - pick([0, 1, 10]) * MIN), {
+          live,
+          ahead: present(list(10, records(['SCHEDULED', 'SCHEDULED', 'SCHEDULED', 'POSTPONED', 'FT'], KICKOFFS))),
+          play: {
+            seen: live.map((m) => ({ id: m.id, at: iso(now.getTime() - MIN) })),
+            finished: present(list(3, records(['FT'], [-130, -110], over))).map((match) => ({ match, at: iso(now.getTime() - MIN) })),
+          },
           liveComplete: r() < 0.7,
           degraded: r() < 0.1,
-          source: 'espn',
-          competition: 'x',
-          play: { seen: [], finished: list(3, () => 0).map((_, n) => ({ match: match(String(3000 + n), 'FT'), at: iso(now.getTime() - MIN) })) },
-          ...(bundle
-            ? { fixtures: ahead }
-            : {
-                schedule: {
-                  index: [...new Map(ahead.filter((m) => m?.id).map((m) => [m.id, { id: m.id, kickoff: m.kickoff, on: true }])).values()],
-                  fixtures: ahead,
-                  updatedAt: at,
-                  attemptedAt: at,
-                  failures: 0,
-                  complete: true,
-                },
-              }),
-        } as unknown as CacheState;
+        });
         const { main, line, entry } = both(state, team, bundle, now);
-        const told = `snapshot ${i}: ${JSON.stringify(state)}`;
+        const told = JSON.stringify(state);
+        distinct.add(told);
         expect(entry.live.items, told).toEqual(main.live.items.filter((m) => m.picked));
+        expect(entry.live.complete, told).toBe(main.live.complete);
         expect(entry.finished, told).toEqual(main.finished.filter((m) => isPicked(m, { team })));
         expect(entry.next, told).toEqual(main.next && isPicked(main.next, { team }) ? main.next : null);
         if (main.live.items.length === 0) {
@@ -103,6 +147,56 @@ describe('the extra reader against the main one', () => {
         seen.finished += entry.finished.length;
         if (entry.next) seen.next++;
       }
+      expect(distinct.size).toBeGreaterThan(RUNS * 0.8);
+      for (const [what, n] of Object.entries(seen)) expect(n, what).toBeGreaterThan(50);
+    });
+
+    it(`${where}: ${RUNS} random damaged snapshots never throw, print one clean line and show no other team's match`, { timeout: 60_000 }, () => {
+      const { teams, now, team, bundled } = worldOf(bundle);
+      const { r, pick, list } = random(bundle ? 7 : 11);
+      const junk = [null, undefined, 7, 'x', true, {}, [], { length: 3 }];
+      const hostile = ['\u001b[31mred', 'two\nlines', '\u202eback', 'a'.repeat(5000), '', '\u{1F3F4}\u{E0067}\u{E007F}'];
+      const side = () => {
+        const [id, code, name] = pick(teams);
+        const ids = [`espn:${id}`, `espn:${id}`, undefined, 'INVALID', 'espn:9999', Number(id), pick(hostile)];
+        const codes = [code, code, code, code.toLowerCase(), `${code}\u200b`, pick(teams)[1], pick(hostile)];
+        return r() < 0.06 ? pick([...junk, { name }]) : { id: pick(ids), code: pick(codes), name: r() < 0.1 ? pick(hostile) : name, flag: pick(hostile) };
+      };
+      const match = (statuses: readonly string[]) => ({
+        id: r() < 0.05 ? pick([...junk, ...hostile]) : bundle && r() < 0.6 ? pick(bundled) : String(2000 + Math.floor(r() * 6)),
+        stage: pick(['GROUP', 'LEAGUE', 'x']),
+        kickoff: r() < 0.05 ? pick([...junk, ...hostile]) : iso(now.getTime() + pick(KICKOFFS) * MIN),
+        venue: pick(['G', ...hostile]),
+        home: side(),
+        away: side(),
+        status: pick(statuses),
+        ...(r() < 0.8 ? { score: pick([{ home: 1, away: 0 }, { home: 1, away: 0 }, { home: -1, away: 'x' }, null]), minute: pick([20, -5, 'x', 1e9]) } : {}),
+        updatedAt: pick([iso(now.getTime()), 'x']),
+      });
+      const records = (max: number, statuses: readonly string[]) =>
+        r() < 0.05 ? pick(junk) : list(max, () => (r() < 0.05 ? pick(junk) : match(statuses)));
+      const seen = { live: 0, finished: 0, next: 0, syncing: 0 };
+      for (let i = 0; i < RUNS; i++) {
+        const state = snapshot(bundle, r() < 0.05 ? String(pick(hostile)) : iso(now.getTime() - pick([0, 1, 10, -600]) * MIN), {
+          live: records(4, ['LIVE', 'LIVE', 'HT', 'SCHEDULED', 'x']),
+          ahead: records(8, ['SCHEDULED', 'SCHEDULED', 'SCHEDULED', 'POSTPONED', 'FT', 'x']),
+          play: r() < 0.05 ? pick(junk) : { seen: pick(junk), finished: r() < 0.05 ? pick(junk) : list(3, () => (r() < 0.1 ? pick(junk) : { match: match(['FT']), at: iso(now.getTime() - MIN) })) },
+          liveComplete: pick([true, true, false, undefined, 'x']),
+          degraded: pick([false, false, true, 'x']),
+        });
+        const told = JSON.stringify(state);
+        const { entry, extraLine, view } = both(state, team, bundle, now);
+        for (const text of [extraLine, view.line, ...(view.context ?? '').split('\n')]) {
+          expect(text, told).not.toMatch(/[\p{Cc}\p{Zl}\p{Zp}\u200b\u202a-\u202e\u2066-\u2069]/u);
+          expect(text.length, told).toBeLessThan(400);
+        }
+        for (const m of [...entry.live.items, ...entry.finished, ...(entry.next ? [entry.next] : [])]) expect(isPicked(m, { team }), told).toBe(true);
+        if (view.lead) expect(view.lead.competition, told).toBe(bundle ? 'fifa.world' : 'uefa.champions');
+        seen.live += entry.live.items.length;
+        seen.finished += entry.finished.length;
+        if (entry.next) seen.next++;
+        if (entry.syncing) seen.syncing++;
+      }
       for (const [what, n] of Object.entries(seen)) expect(n, what).toBeGreaterThan(50);
     });
   }
@@ -111,16 +205,16 @@ describe('the extra reader against the main one', () => {
     const mexico: Pin = { code: 'MEX', name: 'Mexico' };
     const others = allFixtures().filter((m) => m.stage === 'GROUP' && m.home.code !== 'MEX' && m.away.code !== 'MEX').slice(0, 64);
     expect(others).toHaveLength(64);
-    const snapshot = (now: Date, last: object) => ({ updatedAt: now.toISOString(), live: [], liveComplete: true, degraded: false, source: 'espn', competition: 'x', fixtures: [...others, last] }) as unknown as CacheState;
+    const cached = (now: Date, last: object) => ({ updatedAt: now.toISOString(), live: [], liveComplete: true, degraded: false, source: 'espn', competition: 'x', fixtures: [...others, last] }) as unknown as CacheState;
     const record = (id: string, home: object, away: object, kickoff: string, stage: string) => ({ id, stage, kickoff, venue: 'G', home, away, status: 'SCHEDULED', updatedAt: kickoff });
 
     const july = new Date('2026-07-19T12:00:00.000Z');
     const final = record('760517', mexico, { code: 'FRA', name: 'France' }, '2026-07-19T19:00:00.000Z', 'F');
-    expect(both(snapshot(july, final), mexico, true, july).extraLine).toBe('⚽ 🇲🇽 vs 🇫🇷 in 7h0m');
+    expect(both(cached(july, final), mexico, true, july).extraLine).toBe('⚽ 🇲🇽 vs 🇫🇷 in 7h0m');
 
     const june = new Date('2026-06-11T18:00:00.000Z');
     const replaced = record('760415', { code: 'FRA', name: 'France' }, { code: 'RSA', name: 'South Africa' }, '2026-06-11T19:00:00.000Z', 'GROUP');
-    expect(both(snapshot(june, replaced), mexico, true, june).extraLine).toBe('⚽ 🇲🇽 vs 🇰🇷 in 7d7h');
+    expect(both(cached(june, replaced), mexico, true, june).extraLine).toBe('⚽ 🇲🇽 vs 🇰🇷 in 7d7h');
   });
 
   it('another club\'s record is never sealed: that is what keeps two more snapshots inside the hot path\'s budget', () => {
@@ -157,7 +251,7 @@ describe('the extra reader against the main one', () => {
     expect(sealed).toBe(0);
   });
 
-  it('records that do not say whose they are cost at most the 64 seals the main reader makes, in each list', () => {
+  it('records that seal and do not say whose they are cost at most 64 seals a list, the main reader\'s bound', () => {
     const now = new Date('2026-12-09T20:00:00.000Z');
     const at = now.toISOString();
     const team: Pin = { id: 'espn:359', code: 'ARS', name: 'Arsenal' };
