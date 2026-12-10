@@ -441,6 +441,16 @@ describe('syncing: yours first, and only your match of an extra competition', ()
 });
 
 describe('the countdown: the soonest of yours', () => {
+  it("a nation followed off the World Cup never counts down to the World Cup's bundled schedule", () => {
+    // Mexico opens the bundled World Cup this day; the Nations League's snapshot holds no match of theirs.
+    const june = new Date('2026-06-11T16:00:00.000Z');
+    follow('eng.1', undefined, NL_MEX);
+    cache('eng.1', { now: june });
+    cache('concacaf.nations.league', { now: june });
+    expect(line(june)).toBe('⚽ —');
+    expect(asked({ now: june }).also[0].next).toBeNull();
+  });
+
   const soon = fixture('1004', MCI, EVE, NOW.getTime() + 2 * HOUR);
   const cupLater = { ...CUP, kickoff: iso(NOW.getTime() + 5 * 24 * HOUR) };
 

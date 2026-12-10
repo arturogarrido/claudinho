@@ -634,10 +634,12 @@ export function liveRecordsFromCache(
     }
     const sealed = parsedValue(parseCachedMatch(m, { events: false, teamKind: kind }));
     if (sealed) sealedCount++;
+    // One that sealed and is not the team's is another club's, or does not say whose it is (a side with no id): the list
+    // is then not whole. A pin with no id is known by its code alone, which a sealed side always states.
     if (sealed && (team === undefined || isPicked(sealed, { team }))) {
       out.push(sealed);
       sources.push(raw);
-    } else if (!sealed || team === undefined || !isOthersMatch(sealed, team)) readable = false;
+    } else if (!sealed || (team?.id !== undefined && !isOthersMatch(sealed, team))) readable = false;
   }
   const exhausted = inspected === liveArr.length;
   const complete = exhausted && readable;
