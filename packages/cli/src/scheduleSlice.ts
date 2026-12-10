@@ -210,8 +210,8 @@ type RawRecord = { readonly id?: unknown; readonly status?: unknown } | null | u
  *     failed, or it could not read every record), one that kicked off inside
  *     that bound: the list can have left it out, until a whole one does.
  * What discovery read in play is not asked: the live read that follows it in
- * the same cycle is the later word, and a discovery read in part carries an old
- * record along.
+ * the same cycle (or is owed, a probe, when a throttle came between) is the
+ * later word, and a discovery read in part carries an old record along.
  * Known to be another club's: every record of that id says so (`isOthers`, the
  * display's own cheap test of a raw record). Yours, one with no record and one
  * whose record does not say open the gate alike: a read too many, never a
