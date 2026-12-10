@@ -79,6 +79,8 @@ function seedFreshCache(): void {
 
 const ARSENAL = { id: 'espn:359', code: 'ARS', name: 'Arsenal' };
 const MEXICO = { id: 'espn:203', code: 'MEX', name: 'Mexico' };
+const JAMAICA = { id: 'espn:1038', code: 'JAM', name: 'Jamaica' };
+const ATLETICO = { id: 'espn:1068', code: 'ATM', name: 'Atlético Madrid' };
 /** A club's match in play in a competition off the bundle. */
 function liveOff(id: string, home: Match['home'], away: Match['away'], now: Date): Match {
   return { ...liveMex(now), id, stage: 'LEAGUE', group: undefined, home, away };
@@ -94,12 +96,12 @@ function seedThree() {
   const now = new Date();
   const at = now.toISOString();
   seedFreshCache();
-  for (const [competition, mine] of [['uefa.champions', ARSENAL], ['concacaf.nations.league', MEXICO]] as const) {
+  for (const [competition, mine, rival] of [['uefa.champions', ARSENAL, ATLETICO], ['concacaf.nations.league', MEXICO, JAMAICA]] as const) {
     const other = (i: number) => ({ id: `espn:${9000 + i}`, code: `C${i}`, name: `Club ${i}` });
     const others = Array.from({ length: 64 }, (_, i) => liveOff(String(800000 + i), other(2 * i), other(2 * i + 1), now));
     writeState({
       updatedAt: at,
-      live: [...others.slice(0, 20), liveOff('900001', mine, other(200), now)],
+      live: [...others.slice(0, 20), liveOff('900001', mine, rival, now)],
       liveComplete: true,
       degraded: false,
       source: 'espn',
@@ -178,7 +180,7 @@ describe('hot path performs no I/O beyond the cache read (in-process)', () => {
 describe('three followed competitions', () => {
   it('cmdPrompt/cmdHook/cmdAmbient with every snapshot fresh: your three matches, zero fetches, zero refresher spawns', () => {
     const config = seedThree();
-    const three = () => ({ cfg: cfg({ userConfig: { path: '', read: { kind: 'read', config } } }), t: makeT('en') });
+    const three = () => ({ cfg: cfg({ pin: config.team, userConfig: { path: '', read: { kind: 'read', config } } }), t: makeT('en') });
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     let printed = '';
     const outSpy = vi.spyOn(process.stdout, 'write').mockImplementation((c: unknown) => {
@@ -194,7 +196,7 @@ describe('three followed competitions', () => {
       delete process.env.CLAUDINHO_AMBIENT_ALSO;
       outSpy.mockRestore();
     }
-    expect(printed.split('\n')[0]).toBe("⚽ 🇲🇽 1–0 🇪🇨 30' · ARS 1–0 C200 30' · 🇲🇽 1–0 C200 30'");
+    expect(printed.split('\n')[0]).toBe("⚽ 🇲🇽 1–0 🇪🇨 30' · ARS 1–0 ATM 30' · 🇲🇽 1–0 🇯🇲 30'");
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(vi.mocked(spawn)).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
@@ -285,7 +287,7 @@ describe.skipIf(!existsSync(DIST))('built `prompt` (and `ambient --json`, the pl
       one.push(run(alone).ms);
       const r = run(config);
       three.push(r.ms);
-      expect(r.line).toBe("⚽ 🇲🇽 1–0 🇪🇨 30' · ARS 1–0 C200 30' · 🇲🇽 1–0 C200 30'");
+      expect(r.line).toBe("⚽ 🇲🇽 1–0 🇪🇨 30' · ARS 1–0 ATM 30' · 🇲🇽 1–0 🇯🇲 30'");
     }
     // Two more files read and a few records sealed: a regression alarm against the same binary with one competition.
     const bound = Math.max(BOUND_MS, Math.min(...one) * 2);

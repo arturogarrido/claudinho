@@ -257,6 +257,35 @@ describe('matches in play: yours first, the others as today', () => {
     expect(line()).toBe("⚽ ARS 1–0 RMA 34' · MCI 2–1 EVE 70' +1");
   });
 
+  it('CLAUDINHO_MAX below your extra matches, none of the main team\'s in play: yours all the same', () => {
+    follow('eng.1', undefined, CL_ARS, NL_MEX);
+    cache('eng.1', { live: [CITY] });
+    cache('uefa.champions', { live: [CUP_LIVE] });
+    cache('concacaf.nations.league', { live: [MEXICO] });
+    process.env.CLAUDINHO_MAX = '1';
+    expect(line()).toBe("⚽ ARS 1–0 RMA 34' · 🇲🇽 0–0 🇯🇲 12' +1");
+  });
+
+  it('a team plays one match at a time: a second one its snapshot claims is with the others', () => {
+    follow('eng.1', undefined, CL_ARS);
+    cache('eng.1', { live: [CITY] });
+    cache('uefa.champions', { live: [CUP_LIVE, inPlay('2009', INT, ARS, [0, 0], 3)] });
+    expect(line()).toBe("⚽ ARS 1–0 RMA 34' · MCI 2–1 EVE 70' · INT 0–0 ARS 3'");
+    process.env.CLAUDINHO_MAX = '1';
+    expect(line()).toBe("⚽ ARS 1–0 RMA 34' +2");
+  });
+
+  it('a side with no id is your team by its code and name; by another label it is unread, never another club\'s', () => {
+    follow('eng.1', undefined, CL_ARS);
+    cache('eng.1', { live: [CITY] });
+    const { id: _ars, ...arsenal } = ARS;
+    const { id: _int, ...inter } = INT;
+    cache('uefa.champions', { live: [{ ...CUP_LIVE, home: arsenal }] });
+    expect(line()).toBe("⚽ ARS 1–0 RMA 34' · MCI 2–1 EVE 70'");
+    cache('uefa.champions', { live: [{ ...CUP_LIVE, home: inter }] });
+    expect(line()).toBe("⚽ MCI 2–1 EVE 70' +more");
+  });
+
   it('the extra teams in the file\'s order', () => {
     cache('uefa.champions', { live: [CUP_LIVE] });
     cache('concacaf.nations.league', { live: [MEXICO] });
@@ -361,6 +390,21 @@ describe('the countdown: the soonest of yours', () => {
     expect(line()).toBe('⚽ ARS vs BOU in 3d18h');
   });
 
+  it('a due match is "now" until ITS snapshot\'s record of play holds it, on the line and in its entry', () => {
+    follow('eng.1', ARS, CL_ARS);
+    const due = fixture('2001', ARS, RMA, NOW.getTime() - 10 * MIN);
+    const seen = { seen: [{ id: '2001', at: iso(NOW.getTime() - 5 * MIN) }], finished: [] };
+    // The main competition's record says nothing of another competition's match.
+    cache('eng.1', { ahead: [LEAGUE], over: { play: seen } as never });
+    cache('uefa.champions', { ahead: [due] });
+    expect(line()).toBe('⚽ ARS vs RMA now');
+    expect(asked().also[0].next).toMatchObject({ id: '2001' });
+    cache('eng.1', { ahead: [LEAGUE] });
+    cache('uefa.champions', { ahead: [due], over: { play: seen } as never });
+    expect(line()).toBe('⚽ ARS vs BOU in 3d18h');
+    expect(asked().also[0].next).toBeNull();
+  });
+
   it('a tie goes to the main competition', () => {
     follow('eng.1', ARS, CL_ARS);
     cache('eng.1', { ahead: [LEAGUE] });
@@ -400,6 +444,23 @@ describe('the countdown: the soonest of yours', () => {
     expect(line()).toBe(signOff);
     cache('uefa.champions', { ahead: [CUP] });
     expect(line()).toBe('⚽ ARS vs RMA in 53m');
+  });
+
+  it('a World Cup nation followed beside another competition: that nation\'s bundled fixture, never anyone\'s first one', () => {
+    const now = new Date('2026-06-10T12:00:00.000Z');
+    follow('eng.1', undefined, ['fifa.world', { code: 'BRA', name: 'Brazil' }]);
+    expect(line(now)).toMatch(/^⚽ (🇧🇷 vs \S+|\S+ vs 🇧🇷) in 3d/);
+    follow('eng.1', undefined, ['fifa.world', { code: 'XXX', name: 'Nobody' }]);
+    expect(line(now)).toBe('⚽ —');
+  });
+
+  it('a World Cup nation whose tie the cache does not hold: no placeholder, nothing to sync', () => {
+    const now = new Date('2026-07-19T19:10:00.000Z');
+    follow('eng.1', undefined, ['fifa.world', { code: 'MEX', name: 'Mexico' }]);
+    expect(line(now)).toBe('⚽ —');
+    const unresolved = { ...fixture('760517', { code: 'MEX', name: 'Mexico' } as Side, { code: 'W101', name: 'Winner SF2' } as Side, Date.parse('2026-07-19T19:00:00.000Z')), stage: 'F' as const };
+    cache('fifa.world', { now, ago: 10 * MIN, over: { schedule: undefined, fixtures: [unresolved], fixturesUpdatedAt: iso(now.getTime() - 10 * MIN) } });
+    expect(line(now)).toBe('⚽ —');
   });
 
   it('a finished World Cup as an extra one says nothing', () => {
