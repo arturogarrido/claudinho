@@ -152,13 +152,16 @@ import { backoffInEffect, readCurrentState } from './cache';
 import { DISCOVERY_TTL_MS, RELEVANT_BACK_MS, scheduleView } from './scheduleSlice';
 import { ambientView } from './ambient';
 import {
+  type AlsoLive,
+  alsoLive,
+  type AlsoTeam,
   type AmbientPick,
   FIRST_RUN_LINE,
   flagsEnabled,
   NOTHING_KNOWN_LINE,
   liveMatchesFromCache,
-  pickAmbientMatch,
   renderPrompt,
+  yoursFirst,
 } from './statusline';
 import { renderHook } from './hook';
 import { refreshWanted, runRefresh, spawnRefresh } from './refresh';
@@ -673,8 +676,8 @@ function nextEmptySentence(next: NextFixtureResult, code: string, label: string,
 
 /**
  * Resolve CLAUDINHO_TEAM for the statusline, the hook and `vibe` to the CODE
- * their one pick prefers (`pickAmbientMatch`: the picked team's match first,
- * the others kept). Same offline lookup as the commands
+ * their one pick prefers (`yoursFirst`: the picked team's match first, the
+ * others kept). Same offline lookup as the commands
  * (`CLAUDINHO_TEAM=mexico` picks Mexico, as `MEX` does); an unknown 3-letter
  * value still passes through uppercased (the CLAUDINHO_COMPETITION escape
  * hatch), and anything else yields no code: no preference (see
@@ -720,6 +723,23 @@ function ambientPreference(cfg: CliConfig): { pick: AmbientPick; unreadable: boo
     return code ? { pick: { code }, unreadable: false } : { pick: undefined, unreadable: true };
   }
   return { pick: cfg.pin ? { team: cfg.pin } : undefined, unreadable: false };
+}
+
+/**
+ * The extra saved teams the ambient surfaces show beside the main competition
+ * ({@link alsoInEffect}, the list `next` answers for), each with its own
+ * competition's snapshot read once, here, and what that competition's written
+ * facts say of it. With none in effect no other snapshot is opened. The
+ * refresher is not asked about them: its trigger is the main competition's.
+ */
+function ambientAlso(cfg: CliConfig): AlsoTeam[] {
+  return alsoInEffect(cfg).map(({ competition, team }) => ({
+    competition,
+    team,
+    state: readCurrentState(cfg.source, competition),
+    defaultCompetition: bundleApplies(competition),
+    teamKind: teamKind(competition),
+  }));
 }
 
 /**
@@ -1078,10 +1098,7 @@ function printNext(blocks: readonly NextBlock[], { cfg, t }: Ctx, now: Date): vo
 export async function cmdNext(team: string | undefined, ctx: Ctx): Promise<void> {
   const { cfg, t } = ctx;
   precheck(cfg, t);
-  const also =
-    team === undefined && savedTeamsInEffect(cfg.selection, teamEnvOf())
-      ? (believedConfig(cfg.userConfig?.read ?? NO_SAVED)?.also ?? [])
-      : [];
+  const also = team === undefined ? alsoInEffect(cfg) : [];
   if (also.length > 0) return nextAcross(ctx, also);
   const { answer, now } = await nextAsked(ctx, team, teamUsage('next', cfg));
   if (cfg.json) {
@@ -1462,6 +1479,7 @@ export function cmdPrompt(
     const scoreLine = renderPrompt(state, {
       // CLAUDINHO_TEAM by code (offline lookup — hot-path safe), else the saved pin.
       pick: ambientPick(cfg),
+      also: ambientAlso(cfg),
       compact,
       max,
       flags: flagsEnabled(),
@@ -1509,6 +1527,7 @@ export function cmdHook({ cfg, now }: Ctx): void {
     const ctx = renderHook(state, {
       // CLAUDINHO_TEAM by code (offline lookup — hot-path safe), else the saved pin.
       pick: ambientPick(cfg),
+      also: ambientAlso(cfg),
       flags: flagsEnabled(),
       // The bundled roster names World Cup nations only; on another competition
       // a club sharing a nation's code must not be renamed to that nation.
@@ -1535,6 +1554,16 @@ export function cmdHook({ cfg, now }: Ctx): void {
  * statusline's empty line and `empty`, the view's own word for it, as an object with no view.
  */
 const AMBIENT_EMPTY = JSON.stringify({ api: AMBIENT_API, line: NOTHING_KNOWN_LINE, empty: true });
+
+/**
+ * Whether the reader of `ambient --json` asked for the extra saved teams:
+ * `CLAUDINHO_AMBIENT_ALSO` is exactly `1` in its child's environment. A reader
+ * written for one competition gets the object it always got, whatever the file
+ * holds. A variable and not an option: a released CLI exits 1 on an option it
+ * does not know and ignores a variable, so a reader asks without knowing which
+ * CLI it has.
+ */
+const ambientAlsoAsked = (): boolean => process.env.CLAUDINHO_AMBIENT_ALSO === '1';
 
 /**
  * `claudinho ambient --json` — the statusline and the hook as ONE JSON object
@@ -1575,8 +1604,10 @@ export function cmdAmbient({ cfg, now }: Ctx, opts: { columns?: number } = {}): 
     const state = readCurrentState(cfg.source, cfg.competition);
     const read = ambientView(state, {
       pick: preference.pick,
+      also: ambientAlsoAsked() ? ambientAlso(cfg) : [],
       // The SAVED pin, for each record's `pinned` (whatever CLAUDINHO_TEAM picks).
       pin: cfg.pin,
+      competition: cfg.competition,
       compact,
       max,
       flags: flagsEnabled(),
@@ -1588,6 +1619,8 @@ export function cmdAmbient({ cfg, now }: Ctx, opts: { columns?: number } = {}): 
       lang,
     });
     const pick = preference.pick;
+    // Every snapshot the line may show was read from `cfg.source`: the main one, or an extra team's when it has none yet.
+    const served = [read.source, ...(read.also ?? []).map((e) => e.source)].find((source) => source !== null);
     const view: AmbientView = {
       api: AMBIENT_API,
       line: read.line,
@@ -1612,13 +1645,15 @@ export function cmdAmbient({ cfg, now }: Ctx, opts: { columns?: number } = {}): 
       updatedAt: read.updatedAt,
       staleAfter: read.staleAfter,
       disclaimer: DISCLAIMER,
-      // The provider's sentence, English as every ambient string (never the reader's language): when the snapshot
-      // names a provider and the line is neither the sign-off (`idle`) nor nothing known (`empty`); none otherwise.
+      // The provider's sentence, English as every ambient string (never the reader's language): when a snapshot the
+      // line may show names a provider and the line is neither the sign-off (`idle`) nor nothing known (`empty`); none otherwise.
       // `degraded` does not decide: a degraded snapshot still shows what an earlier read or discovery served.
       attribution:
-        read.source !== null && !read.idle && !read.empty
-          ? i18n('en', 'live.data', { source: liveSourceLabel(read.source) })
+        served !== undefined && !read.idle && !read.empty
+          ? i18n('en', 'live.data', { source: liveSourceLabel(served) })
           : null,
+      // Last, and only for a reader that asked, with extra teams in effect.
+      ...(read.also ? { lead: read.lead ?? null, also: read.also } : {}),
     };
     out(JSON.stringify(view));
     printed = true;
@@ -2270,13 +2305,13 @@ const VIBES_FINAL = [
 
 /**
  * The live-score segment for a vibe line, e.g. "🇰🇷 1–1 🇨🇿 69'" (a club's sides
- * by their codes: "ARS 2–1 CHE 50'"). The picked team's match first (the
- * ambient surfaces' one rule, `pickAmbientMatch`: CLAUDINHO_TEAM by code, else
- * the saved pin), else the first live match; undefined when nothing is live.
- * Pure — exported for tests.
+ * by their codes: "ARS 2–1 CHE 50'"). The first match of the ambient surfaces'
+ * one order (`yoursFirst`): the picked team's (CLAUDINHO_TEAM by code, else the
+ * saved pin), else an extra saved team's, else the first live match; undefined
+ * when nothing is live. Pure — exported for tests.
  */
-export function vibeLiveSegment(live: readonly Match[], picked?: AmbientPick): string | undefined {
-  const pick = pickAmbientMatch(live, picked)[0];
+export function vibeLiveSegment(live: readonly Match[], picked?: AmbientPick, also: readonly AlsoLive[] = []): string | undefined {
+  const pick = yoursFirst(live, picked, also).ordered[0]?.match;
   if (!pick) return undefined;
   const minute = pick.status === 'HT' ? 'HT' : pick.minute ? `${pick.minute}'` : 'LIVE';
   // A side's flag, or its code when it has none (a club): nothing in its place.
@@ -2329,11 +2364,17 @@ function believedConfig(read: UserConfigRead): UserConfig | undefined {
  * main one: the saved choice decided the competition `selection` is for, and
  * `CLAUDINHO_TEAM` is unset (set, readable or not, it overrides every saved
  * team). The ONE rule `next` with no team (whether it answers for them all),
- * `follow`'s report (`Also:`) and `follow --list` (`+`) ask; under anything
- * else the extra teams are only saved.
+ * the ambient surfaces (whether they show them), `follow`'s report (`Also:`)
+ * and `follow --list` (`+`) ask; under anything else the extra teams are only
+ * saved.
  */
 function savedTeamsInEffect(selection: CompetitionSelection, team: TeamEnv): boolean {
   return selection.kind === 'selected' && selection.chosenBy === 'saved' && team.kind === 'unset';
+}
+
+/** The extra saved teams in effect for this invocation, in the file's order: what `next` with no team and the ambient surfaces add. */
+function alsoInEffect(cfg: CliConfig): readonly FollowedTeam[] {
+  return savedTeamsInEffect(cfg.selection, teamEnvOf()) ? (believedConfig(cfg.userConfig?.read ?? NO_SAVED)?.also ?? []) : [];
 }
 
 /** A pinned team as a person reads it. */
@@ -3114,8 +3155,9 @@ export function cmdVibe(ctx: Ctx): void {
     liveSeg = vibeLiveSegment(
       // Sealed with the competition's written kind, like the statusline's.
       liveMatchesFromCache(state, now.getTime(), teamKind(cfg.competition)).items,
-      // The statusline's and the hook's pick (offline).
+      // The statusline's and the hook's pick (offline), and the extra saved teams' matches.
       ambientPick(cfg),
+      alsoLive(ambientAlso(cfg), now.getTime()),
     );
   } catch {
     // The easter egg stays harmless: any cache problem → plain vibe.
