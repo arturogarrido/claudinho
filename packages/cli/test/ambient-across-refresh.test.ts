@@ -14,7 +14,7 @@
  * clock; a started refresher is the competition its child would be handed.
  */
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import type { Match } from '@claudinho/core';
@@ -159,6 +159,11 @@ const started = (now = NOW, run: (now: number) => void = (at) => cmdPrompt(ctxOf
   expect(calls.length).toBeLessThanOrEqual(1);
   return calls[0]?.[2].env.CLAUDINHO_COMPETITION;
 };
+/** The same for a scene of its own: no refresher was started before it (one started a moment ago holds the next). */
+const fresh = (...args: Parameters<typeof started>): string | undefined => {
+  rmSync(turnRecordPath('espn'), { force: true });
+  return started(...args);
+};
 /** The record of turns, as the trigger leaves it: how long ago each one's last refresher was started. */
 const turns = (ages: Record<string, number>, now = NOW) => {
   mkdirSync(cacheDir(), { recursive: true });
@@ -187,11 +192,11 @@ describe('each followed competition at its own pace', () => {
   it('the main one after 15 seconds, the extra one after 30', () => {
     cache(EPL, { live: [live(CITY)], ahead: [CITY], age: 16 * SEC });
     cache(UCL, { live: [live(CUP)], ahead: [CUP], age: 29 * SEC });
-    expect(started()).toBe(EPL);
+    expect(fresh()).toBe(EPL);
     cache(EPL, { live: [live(CITY)], ahead: [CITY], age: 14 * SEC });
-    expect(started()).toBeUndefined();
+    expect(fresh()).toBeUndefined();
     cache(UCL, { live: [live(CUP)], ahead: [CUP], age: 31 * SEC });
-    expect(started()).toBe(UCL);
+    expect(fresh()).toBe(UCL);
   });
 
   it('both due: the one whose last refresher was started longest ago; equal, the main one', () => {
@@ -241,14 +246,40 @@ describe('each followed competition at its own pace', () => {
     writeBackoffNote('espn', UCL, NOW + 2 * MIN, NOW);
     expect(started(NOW + MIN)).toBeUndefined();
     expect(record()).toEqual(there);
-    // One competition alone, or a reader of the main one alone: no record, read or written.
+    // A reader that did not ask for the extra teams starts the main one's, and says so to the others.
+    expect(started(NOW + 3 * MIN, (at) => cmdAmbient(ctxOf(at)))).toBe(EPL);
+    expect(record()).toEqual({ [EPL]: iso(NOW + 3 * MIN), [UCL]: iso(NOW - 2 * SEC) });
+    // One competition followed alone: no record, read or written.
     rmSync(turnRecordPath('espn'));
     opened.length = 0;
-    expect(started(NOW + 3 * MIN, (at) => cmdAmbient(ctxOf(at)))).toBe(EPL);
     follow(EPL, undefined);
-    expect(started(NOW + 3 * MIN)).toBe(EPL);
+    expect(started(NOW + 6 * MIN)).toBe(EPL);
     expect(asked()).toBe(0);
     expect(existsSync(turnRecordPath('espn'))).toBe(false);
+  });
+
+  it('a refresher started a moment ago has not taken its lock yet: none is started beside it, so no turn is lost to it', () => {
+    const readers = [(at: number) => cmdHook(ctxOf(at)), (at: number) => cmdAmbient(ctxOf(at)), (at: number) => cmdPrompt(ctxOf(at), { cursor: undefined })];
+    for (const first of readers) {
+      rmSync(join(tmp, 'cache'), { recursive: true, force: true });
+      const order: Array<string | undefined> = [];
+      // A prompt's hook, then the statusline 50 ms later, every 5 minutes: the second one's refresher would find the lock held.
+      for (let i = 0; i < 8; i++) {
+        order.push(started(NOW + i * 5 * MIN, first));
+        expect(started(NOW + i * 5 * MIN + 50)).toBeUndefined();
+        expect(started(NOW + i * 5 * MIN + 60, (at) => cmdAmbient(ctxOf(at)))).toBeUndefined();
+        expect(started(NOW + i * 5 * MIN + 1900)).toBeUndefined();
+      }
+      expect(order).not.toContain(undefined);
+      if (first !== readers[1]) expect(order.filter((c) => c === UCL)).toHaveLength(4);
+      expect(started(NOW + 35 * MIN + 2100)).toBe(order.at(-1) === UCL ? EPL : UCL);
+    }
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a record that cannot be read is written anew', () => {
+    turns({});
+    chmodSync(turnRecordPath('espn'), 0);
+    expect([0, 1, 2, 3].map((i) => started(NOW + i * MIN))).toEqual([EPL, UCL, EPL, UCL]);
   });
 
   it('a record nobody can use is no record: the last live read decides, and one never read goes first', () => {
@@ -266,22 +297,22 @@ describe('each followed competition at its own pace', () => {
   it('each one\'s hourly discovery', () => {
     cache(EPL, { age: 2 * HOUR, discovered: 30 * MIN });
     cache(UCL, { age: 2 * HOUR, discovered: 59 * MIN });
-    expect(started()).toBeUndefined();
+    expect(fresh()).toBeUndefined();
     cache(UCL, { age: 2 * HOUR, discovered: 61 * MIN });
-    expect(started()).toBe(UCL);
+    expect(fresh()).toBe(UCL);
     cache(EPL, { age: 2 * HOUR, discovered: 62 * MIN });
-    expect(started()).toBe(EPL);
+    expect(fresh()).toBe(EPL);
   });
 
   it('one just followed has no snapshot: its first read, after the main one\'s own', () => {
     follow(EPL, undefined, [UCL, ARS], [CNL, MEX]);
-    expect(started()).toBe(EPL);
+    expect(fresh()).toBe(EPL);
     cache(EPL, { live: [live(CITY)], ahead: [CITY], age: 2 * SEC });
-    expect(started()).toBe(UCL);
+    expect(fresh()).toBe(UCL);
     cache(UCL, { ahead: [], age: 2 * SEC });
-    expect(started()).toBe(CNL);
+    expect(fresh()).toBe(CNL);
     cache(CNL, { ahead: [], age: 2 * SEC });
-    expect(started()).toBeUndefined();
+    expect(fresh()).toBeUndefined();
   });
 
   it('no snapshot of an extra one, the main one a little overdue: the first read of the extra one first', () => {
@@ -301,9 +332,9 @@ describe('each followed competition at its own pace', () => {
   it('the hook, and `ambient --json` for a reader that asks; one that does not ask refreshes the main one alone', () => {
     cache(EPL, { live: [live(CITY)], ahead: [CITY], age: 2 * SEC });
     cache(UCL, { live: [live(CUP)], ahead: [CUP], age: 40 * SEC });
-    expect(started(NOW, (at) => cmdHook(ctxOf(at)))).toBe(UCL);
-    expect(started(NOW, (at) => asking(() => cmdAmbient(ctxOf(at))))).toBe(UCL);
-    expect(started(NOW, (at) => cmdAmbient(ctxOf(at)))).toBeUndefined();
+    expect(fresh(NOW, (at) => cmdHook(ctxOf(at)))).toBe(UCL);
+    expect(fresh(NOW, (at) => asking(() => cmdAmbient(ctxOf(at))))).toBe(UCL);
+    expect(fresh(NOW, (at) => cmdAmbient(ctxOf(at)))).toBeUndefined();
   });
 
   it('never for a team that is not in effect', () => {
@@ -338,7 +369,7 @@ describe('an extra competition is read live only while your team can be in play 
   const extra = (seed: Seed) => {
     cache(EPL, { live: [], ahead: [], age: 2 * SEC });
     cache(UCL, { age: 40 * SEC, ...seed });
-    return started();
+    return fresh();
   };
   beforeEach(() => follow(EPL, undefined, [UCL, ARS]));
 
@@ -486,30 +517,30 @@ describe('ESPN is one host: a throttle met for one followed competition holds th
   });
 
   it('in the note of any of them, whichever is due', () => {
-    expect(started()).toBe(EPL);
+    expect(fresh()).toBe(EPL);
     for (const competition of [EPL, UCL, CNL]) {
       writeBackoffNote('espn', competition, NOW + 5 * MIN, NOW);
-      expect(started(), competition).toBeUndefined();
+      expect(fresh(), competition).toBeUndefined();
       rmSync(backoffNotePath('espn', competition));
-      expect(started(), competition).toBe(EPL);
+      expect(fresh(), competition).toBe(EPL);
     }
   });
 
   it('in the snapshot of any of them', () => {
     cache(CNL, { live: [live(MEXICO)], ahead: [MEXICO], age: 2 * SEC, over: { backoffUntil: iso(NOW + 5 * MIN) } as Partial<CacheState> });
-    expect(started()).toBeUndefined();
-    expect(started(NOW + 5 * MIN + SEC)).toBe(EPL);
+    expect(fresh()).toBeUndefined();
+    expect(fresh(NOW + 5 * MIN + SEC)).toBe(EPL);
   });
 
   it('each note is opened once, and only when a refresh would be started', () => {
     const notes = () => opened.filter((p) => [EPL, UCL, CNL].some((c) => p === backoffNotePath('espn', c)));
     for (const competition of [EPL, UCL, CNL]) writeBackoffNote('espn', competition, NOW + SEC, NOW);
     opened.length = 0;
-    expect(started(NOW + 2 * SEC)).toBe(EPL);
+    expect(fresh(NOW + 2 * SEC)).toBe(EPL);
     expect(notes()).toHaveLength(3);
     cache(EPL, { live: [live(CITY)], ahead: [CITY], age: 2 * SEC });
     opened.length = 0;
-    expect(started()).toBeUndefined();
+    expect(fresh()).toBeUndefined();
     expect(notes()).toEqual([]);
   });
 
@@ -517,23 +548,23 @@ describe('ESPN is one host: a throttle met for one followed competition holds th
     cache(CNL, { live: [live(MEXICO)], ahead: [MEXICO], age: 2 * SEC, over: { backoffUntil: iso(NOW + 5 * MIN) } as Partial<CacheState> });
     rmSync(cachePath('espn', EPL));
     opened.length = 0;
-    expect(started()).toBeUndefined();
+    expect(fresh()).toBeUndefined();
     expect(opened.map((p) => basename(p)).filter((f) => /backoff|attempt|turn/.test(f))).toEqual([]);
   });
 
   it('for a reader that did not ask for the extra teams too: it opens their notes, never their snapshots', () => {
     const plain = (at: number) => cmdAmbient(ctxOf(at));
-    expect(started(NOW, plain)).toBe(EPL);
+    expect(fresh(NOW, plain)).toBe(EPL);
     writeBackoffNote('espn', UCL, NOW + 5 * MIN, NOW);
     opened.length = 0;
-    expect(started(NOW, plain)).toBeUndefined();
+    expect(fresh(NOW, plain)).toBeUndefined();
     expect(opened).not.toContain(cachePath('espn', UCL));
-    expect(started(NOW + 5 * MIN + SEC, plain)).toBe(EPL);
+    expect(fresh(NOW + 5 * MIN + SEC, plain)).toBe(EPL);
   });
 
   it('the refresher is told of the others, and asks nothing while one of them is refused', async () => {
     const argv = (run?: (at: number) => void) => {
-      expect(started(NOW, run)).toBe(EPL);
+      expect(fresh(NOW, run)).toBe(EPL);
       return (vi.mocked(spawn).mock.calls[0] as unknown as [string, string[]])[1].slice(1);
     };
     const told = ['_refresh', '--source', 'espn', '--beside', `${UCL},${CNL}`];

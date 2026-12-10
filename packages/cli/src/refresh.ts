@@ -78,6 +78,13 @@ const EXTRA_LIVE_TTL_MS = 30_000;
 
 
 /**
+ * How long a refresher that was just started is taken to be on its way to its
+ * lock, when several competitions are followed: two surfaces run together on
+ * one prompt (the hook and the statusline).
+ */
+const STARTING_MS = 2_000;
+
+/**
  * Knockout pairings change only when a match finishes, so the cached resolved
  * `fixtures` refresh on a much slower cadence than live scores — a few-minute lag
  * on a multi-day countdown is invisible, and this bounds the off-live-window
@@ -1117,7 +1124,10 @@ const heldInMemory = ({ state }: RefreshScope, now: number): boolean =>
  * each step asked only when the one before left something to start:
  *   1. what is due, and a throttle still running, from the snapshots already
  *      read;
- *   2. the lock: never while a refresher is running;
+ *   2. the lock, and the record of turns: never while a refresher is running,
+ *      or was started less than {@link STARTING_MS} ago (it may not hold its
+ *      lock yet, and a second one, another competition's, would find it held
+ *      and lose its turn; the record is opened only with several followed);
  *   3. one with no snapshot is passed over while its attempt record says the
  *      last attempt is too recent (a snapshot nobody can read looks like none
  *      on every tick; a readable one never opens the record);
@@ -1141,8 +1151,9 @@ export function refreshTarget(
 ): string | undefined {
   const due = scopes.filter((scope) => scopeDue(now, scope, source));
   if (due.length === 0 || scopes.some((scope) => heldInMemory(scope, now)) || isLockFresh(now)) return undefined;
+  const turns = scopes.length + beside.length > 1 ? readTurns(source) : {};
+  if (Object.values(turns).some((at) => stampAgeMs(at, now) < STARTING_MS)) return undefined;
   const ready = due.filter(({ competition, state }) => !!state || attemptDue(readAttemptRecord(source, competition, now), now));
-  const turns = ready.length > 1 ? readTurns(source) : {};
   const waited = ({ competition, state }: RefreshScope): number => {
     const sinceStart = stampAgeMs(turns[competition], now);
     return sinceStart === Number.POSITIVE_INFINITY ? ageMs(state, now) : sinceStart;
@@ -1169,9 +1180,9 @@ function heldBeside(source: string, beside: readonly string[], at: number): bool
 export function startRefresh(now: number, scopes: readonly RefreshScope[], source: string, beside: readonly string[]): void {
   const target = refreshTarget(now, scopes, source, beside);
   if (target === undefined) return;
-  const followed = scopes.map(({ competition }) => competition);
+  const followed = [...scopes.map(({ competition }) => competition), ...beside];
   if (followed.length > 1) writeTurn(source, followed, target, now);
-  spawnRefresh(source, target, [...followed, ...beside].filter((competition) => competition !== target));
+  spawnRefresh(source, target, followed.filter((competition) => competition !== target));
 }
 
 /** {@link refreshTarget} for one competition followed alone: whether to start its refresher now. */

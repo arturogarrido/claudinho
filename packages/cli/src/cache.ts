@@ -1098,11 +1098,18 @@ export function readTurns(source: string): Readonly<Record<string, string>> {
 export function writeTurn(source: string, followed: readonly string[], competition: string, now: number): void {
   try {
     const before = readTurns(source);
+    const own = new Date(now).toISOString();
     const turns = followed.flatMap((c) => {
-      const at = c === competition ? new Date(now).toISOString() : before[c];
+      const at = c === competition ? own : before[c];
       return at === undefined ? [] : [[c, at]];
     });
-    writeFileAtomic(turnRecordPath(source), JSON.stringify(Object.fromEntries(turns)));
+    const path = turnRecordPath(source);
+    const text = JSON.stringify(Object.fromEntries(turns));
+    writeFileAtomic(path, text);
+    // A replacement inherits the mode of the file it replaces: one nobody can read is made anew.
+    if (readTurns(source)[competition] === own) return;
+    rmSync(path, { force: true });
+    writeFileAtomic(path, text);
   } catch {
     /* best effort */
   }
