@@ -68,6 +68,23 @@ function believedAt(at: unknown, now: number, ttl: number): at is string {
 }
 
 /**
+ * The ids the record of play holds as SEEN in play, each entry checked by the
+ * record's own bounds (see {@link playRecordIds}, which adds the finished ones).
+ * The hot path's trigger asks them whose match holds the gate
+ * (`scheduleSlice.ts`'s `teamGateOpen`). Never throws.
+ */
+export function seenInPlayIds(play: unknown, now: number): Set<string> {
+  const ids = new Set<string>();
+  if (!play || typeof play !== 'object' || Array.isArray(play)) return ids;
+  for (const raw of takeBounded<unknown>((play as { seen?: unknown }).seen, MAX_PLAY)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const { id, at } = raw as { id?: unknown; at?: unknown };
+    if (typeof id === 'string' && ID.test(id) && believedAt(at, now, SEEN_TTL_MS)) ids.add(id);
+  }
+  return ids;
+}
+
+/**
  * The ids the record of play holds, as the hot path asks them (the countdown's
  * due rule, `statusline.ts`): every `seen` id and every `finished` entry's
  * `match.id`, each entry checked by the record's own bounds and nothing more:
@@ -80,15 +97,9 @@ function believedAt(at: unknown, now: number, ttl: number): at is string {
  * `finished` list). A value that is not a record holds no id. Never throws.
  */
 export function playRecordIds(play: unknown, now: number): ReadonlySet<string> {
-  const ids = new Set<string>();
+  const ids = seenInPlayIds(play, now);
   if (!play || typeof play !== 'object' || Array.isArray(play)) return ids;
-  const p = play as { seen?: unknown; finished?: unknown };
-  for (const raw of takeBounded<unknown>(p.seen, MAX_PLAY)) {
-    if (!raw || typeof raw !== 'object') continue;
-    const { id, at } = raw as { id?: unknown; at?: unknown };
-    if (typeof id === 'string' && ID.test(id) && believedAt(at, now, SEEN_TTL_MS)) ids.add(id);
-  }
-  for (const raw of takeBounded<unknown>(p.finished, MAX_PLAY)) {
+  for (const raw of takeBounded<unknown>((play as { finished?: unknown }).finished, MAX_PLAY)) {
     if (!raw || typeof raw !== 'object') continue;
     const { match, at } = raw as { match?: unknown; at?: unknown };
     if (!match || typeof match !== 'object' || !believedAt(at, now, FINISHED_TTL_MS)) continue;

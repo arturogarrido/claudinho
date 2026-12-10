@@ -22,7 +22,9 @@
  * followed team (`line`, `lineParts`, `idle`, `empty`, `syncing`, `context`,
  * `attribution`), what describes a SNAPSHOT stays the main competition's, and
  * two keys come last, `lead` and `also`. Any other reader, and any other value,
- * gets the object of the main competition alone, without them. It is a
+ * gets the object of the main competition alone, without them. The refresher
+ * a run starts follows the same request: for a reader that asked, the followed
+ * competition most overdue; for any other, the main one or none. It is a
  * program's request for the command it runs, never a setting of the user's: who
  * makes it reads `lead` and `also`, because the line can name a match that the
  * main competition's keys (`live`, `next`) do not hold.

@@ -43,7 +43,7 @@ export const CACHE_VERSION = 5;
 /** Hard byte ceiling before JSON parsing on the statusline hot path. */
 export const MAX_STATE_BYTES = 1024 * 1024;
 /** Far above any real live/knockout snapshot, but finite before traversal. */
-const MAX_STATE_RECORDS = 1024;
+export const MAX_STATE_RECORDS = 1024;
 
 /**
  * A live record as the snapshot stores it: the match, with no `events` (see
@@ -850,7 +850,8 @@ export function fixturesAgeMs(state: CacheState | undefined, now = Date.now()): 
 
 /**
  * A lock is `<pid> <stamp> <nonce>` (a few dozen bytes): far below this. It is
- * read on every prompt (`isLockFresh`), through the one reader of kept files.
+ * read on every prompt with a refresh due (`isLockFresh`), through the one
+ * reader of kept files.
  */
 const MAX_LOCK_BYTES = 256;
 
@@ -864,9 +865,9 @@ function epochAgeMs(ms: number, now: number): number {
 
 /**
  * Age of the lock in ms, or `undefined` when there is NO lock. Read through ONE
- * descriptor, without waiting: the hot path asks this on every prompt, and a
- * pipe at the lock's path used to block it for ever. What each answer of the
- * reader (`lookAtSmallFile`) means for a lock:
+ * descriptor, without waiting: the hot path asks this whenever a refresh is
+ * due, and a pipe at the lock's path used to block it for ever. What each
+ * answer of the reader (`lookAtSmallFile`) means for a lock:
  * - `absent` (no entry) → `undefined`: `claimLock` creates, it never removes
  *   what is not there;
  * - `unreadable` (a pipe, a device, a directory, a link to nothing, no
