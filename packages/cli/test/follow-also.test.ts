@@ -652,7 +652,7 @@ describe('a request for an extra entry\'s competition uses the team pinned there
     );
     // One saved team: the sentence as it was, whichever entry holds it.
     put({ version: 1, competition: 'mex.1', also: [CL_ARS] });
-    expect(await refused(() => cmdNext(undefined, ctxOf()))).toBe("Usage: claudinho next <team> (the pinned team, Arsenal, is Champions League's, not this competition's)");
+    expect(await refused(() => cmdNext(undefined, ctxOf(undefined, { competition: 'laliga' })))).toBe("Usage: claudinho next <team> (the pinned team, Arsenal, is Champions League's, not this competition's)");
   });
 
   it('the ambient surfaces prefer it under an override naming its competition, and are as they were under the saved choice', () => {

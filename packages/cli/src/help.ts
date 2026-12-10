@@ -27,7 +27,7 @@ export const HELP_GROUPS: ReadonlyArray<{ readonly title: string; readonly rows:
     rows: [
       ['today [date]', "a day's matches (YYYY-MM-DD, tomorrow, sat, +3)"],
       ['live', 'matches in play right now'],
-      ['next [team]', "a team's next match (default: your pinned team)"],
+      ['next [team]', "a team's next match (default: your pinned teams)"],
       ['table [key]', 'standings (default: every table)'],
       ['match <id>', 'one match, with its goals and cards'],
       ['team <query>', "a nation's code, flag and group (World Cup)"],
@@ -72,7 +72,7 @@ export const HELP_OPTIONS: readonly HelpRow[] = [
 /** The examples, each a command a person can run as it is, and what it does. */
 export const HELP_EXAMPLES: readonly HelpRow[] = [
   ['claudinho follow premier-league --team Arsenal', 'follow a league, pin a team'],
-  ['claudinho next', "your team's next match"],
+  ['claudinho next', "your teams' next matches"],
   ['claudinho today sat', "Saturday's matches"],
 ];
 

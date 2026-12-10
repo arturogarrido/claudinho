@@ -81,6 +81,7 @@ export {
   nationArg,
   resolveClub,
   rosterFor,
+  worldCupTeamId,
   type ClubResolution,
   type Roster,
   type TeamInfo,

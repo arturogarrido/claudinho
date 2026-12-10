@@ -55,8 +55,8 @@ export interface CliConfig {
   pin?: Pin;
   /**
    * The config file as this invocation read it (once, here): where it is and
-   * what the read found, for `follow` to report. Absent on a config built by
-   * hand.
+   * what the read found, for `follow` to report and for `next` with no team to
+   * answer for every saved one. Absent on a config built by hand.
    */
   userConfig?: { readonly path: string; readonly read: UserConfigRead };
   /** Commentary flair intensity (default: full). */

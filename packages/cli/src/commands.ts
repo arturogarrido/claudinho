@@ -89,6 +89,7 @@ import {
   liveSourceLabel,
   stageLabelI18n,
   teamKind,
+  worldCupTeamId,
   timelineParts,
   withFlag,
   type Stage,
@@ -174,23 +175,27 @@ import {
   initPlugin,
   initStatusline,
 } from './install';
-import { withPersistedBackoff } from './providerBackoff';
+import { type BackoffLook, lookAtBackoff, withPersistedBackoff } from './providerBackoff';
 import { writeFileAtomic } from './paths';
 import { wrapLines } from './wrap';
 import { rmSync } from 'node:fs';
 
 /**
- * Command context. `adapter` is an optional injection seam: production leaves
- * it unset (commands build one from `cfg.source` and `cfg.competition`), tests
- * pass a fake so they never touch the network. An injected adapter must serve
- * the config's competition: the selection says what the answer is for and the
- * adapter reads it, so when the two disagree the command refuses before any
- * read (`adapterFor`), and the body and its label can never disagree.
+ * Command context. `adapter` and `adapters` are an optional injection seam:
+ * production leaves both unset (commands build an adapter from `cfg.source`
+ * and the competition they answer for), tests pass fakes so they never touch
+ * the network. `adapter` is for the config's competition, `adapters` for the
+ * saved extra ones (`next` across the saved teams reads several). An injected
+ * adapter must serve the competition it is read for: the selection says what
+ * the answer is for and the adapter reads it, so with any injected, a
+ * competition none of them serves is refused before any read
+ * ({@link adapterServing}), and the body and its label can never disagree.
  */
 type Ctx = {
   cfg: CliConfig;
   t: Translator;
   adapter?: ProviderAdapter;
+  adapters?: readonly ProviderAdapter[];
   marketProvider?: MarketProvider;
   /** Injection seam for time-dependent gates (market relevance, live windows). */
   now?: Date;
@@ -207,18 +212,28 @@ function adapterFor(ctx: Ctx): ProviderAdapter {
 
 /**
  * {@link adapterFor} for a stated competition: the selection's for every
- * competition-answering command; for `follow --team`, the competition being
- * followed (resolved exactly as the flag would be).
+ * competition-answering command; for `next` across the saved teams, each
+ * team's; for `follow --team`, the competition being followed (resolved
+ * exactly as the flag would be). `look` is the one look a command that asks
+ * about several competitions together took at their backoffs (`lookAtBackoff`);
+ * without it the adapter's own competition is looked at.
  */
-function adapterServing({ cfg, adapter, now }: Ctx, competition: string): ProviderAdapter {
+function adapterServing(
+  { cfg, adapter, adapters = [], now }: Ctx,
+  competition: string,
+  look?: BackoffLook,
+): ProviderAdapter {
+  const injected = adapter ? [adapter, ...adapters] : adapters;
+  const serving = injected.find((a) => a.competition === competition);
   // An injected adapter for another competition would answer one competition
-  // under another's name: refused before it is wrapped or read.
-  if (adapter && adapter.competition !== competition) {
+  // under another's name: refused before any is wrapped or read, and never
+  // replaced by one that would reach the network.
+  if (injected.length > 0 && !serving) {
     throw new InputError(
-      `The injected adapter serves ${adapter.competition}; the command selected ${competition}.`,
+      `The injected adapter serves ${injected.map((a) => a.competition).join(', ')}; the command selected ${competition}.`,
     );
   }
-  return withPersistedBackoff(adapter ?? makeAdapter(cfg.source, { competition }), cfg.source, now);
+  return withPersistedBackoff(serving ?? makeAdapter(cfg.source, { competition }), cfg.source, now, look);
 }
 
 /** Per-fetch budgets so optional market enrichment never blocks core output. */
@@ -482,7 +497,8 @@ function askedDay(arg: string | undefined, now: Date, tz: string | undefined, t:
  * competition, whoever chose it, and never under another). A query is
  * resolved as it always was; the pin is a team already resolved when it was
  * saved, and is never resolved again. Nothing of the three: undefined (the
- * command's usage error).
+ * command's usage error). One team, always: `next` about several saved teams
+ * does not ask here ({@link nextAcross}).
  */
 type TeamAsked = { readonly query: string; readonly from: 'argument' | 'env' } | { readonly pin: Pin };
 function teamAsked(team: string | undefined, cfg: CliConfig): TeamAsked | undefined {
@@ -589,36 +605,54 @@ function teamQuery(raw: string, usage: string, t: Translator, competition: strin
 }
 
 /**
- * The next fixture `next` answers with, for the team asked
- * ({@link teamAsked}), and the label the answer is said about: a query through
- * `getNextFixtureForTeam` (core resolves it), the saved pin through
- * `nextFixtureForPin` (by its id, or by code for the World Cup's nations; no
- * roster read). Live-resolved either way: the bundled knockout slots are
- * resultless placeholders, so a static lookup goes blind once a team's group
- * games pass; core overlays the live knockout window (off the bundled
- * competition it reads the schedule ahead).
+ * One team's answer, and the config it is said with: the whole answer of
+ * `next` about one team, or one of those it gives across the saved teams. Both
+ * forms print it through {@link nextRows} and {@link nextData}.
  */
-async function nextAsked(
-  ctx: Ctx,
-  team: string | undefined,
-  usage: string,
-): Promise<{ code: string; next: NextFixtureResult; now: Date }> {
+interface NextAnswer {
+  /** The invocation's config for the competition the answer is for (its selection, its pin). */
+  readonly cfg: CliConfig;
+  /** The team as it was asked: a nation's code on the World Cup; elsewhere the query, or the pin's name. */
+  readonly code: string;
+  readonly next: NextFixtureResult;
+}
+
+/** Who an answer says it is about: the club resolved, else the query, else the team as it was asked. */
+function nextLabel({ code, next }: NextAnswer): string {
+  return next.team?.name ?? next.query ?? code;
+}
+
+/** A saved team's answer in `cfg`'s competition (core `nextFixtureForPin`: the pin is never resolved again). */
+async function pinnedAnswer(adapter: ProviderAdapter, cfg: CliConfig, pin: Pin, now: Date): Promise<NextAnswer> {
+  // The World Cup's nations are named by code; a club by its name.
+  const code = bundleApplies(cfg.competition) ? pin.code : pin.name;
+  return { cfg, code, next: await nextFixtureForPin(adapter, pin, now) };
+}
+
+/**
+ * The next fixture `next` answers with, for the ONE team asked
+ * ({@link teamAsked}): a query through `getNextFixtureForTeam` (core resolves
+ * it), the saved pin through `nextFixtureForPin` (by its id, or by code for
+ * the World Cup's nations; no roster read). Live-resolved either way: the
+ * bundled knockout slots are resultless placeholders, so a static lookup goes
+ * blind once a team's group games pass; core overlays the live knockout window
+ * (off the bundled competition it reads the schedule ahead). With it, the
+ * request's clock (the one given, else the adapter's read clock), read once:
+ * the one the read took, for the caller's rendering of it.
+ */
+async function nextAsked(ctx: Ctx, team: string | undefined, usage: string): Promise<{ answer: NextAnswer; now: Date }> {
   const { cfg, t } = ctx;
   const asked = teamAsked(team, cfg);
   if (!asked) throw new InputError(usage);
   if ('pin' in asked) {
-    // The World Cup's nations are named by code; a club by its name.
-    const code = bundleApplies(cfg.competition) ? asked.pin.code : asked.pin.name;
     const adapter = adapterFor(ctx);
-    // The request's clock (the one given, else the adapter's read clock), read
-    // once: the read, and returned for the caller's rendering of it.
     const now = requestClock(adapter, ctx.now);
-    return { code, next: await nextFixtureForPin(adapter, asked.pin, now), now };
+    return { answer: await pinnedAnswer(adapter, cfg, asked.pin, now), now };
   }
   const code = teamQuery(asked.query, usage, t, cfg.competition);
   const adapter = adapterFor(ctx);
   const now = requestClock(adapter, ctx.now);
-  return { code, next: await getNextFixtureForTeam(adapter, code, now), now };
+  return { answer: { cfg, code, next: await getNextFixtureForTeam(adapter, code, now) }, now };
 }
 
 /**
@@ -931,76 +965,53 @@ export async function cmdLive(ctx: Ctx): Promise<void> {
   endScoreCommand(ctx, now);
 }
 
-/** `claudinho next [team]` (team defaults to CLAUDINHO_TEAM, then the saved pin) */
-export async function cmdNext(team: string | undefined, ctx: Ctx): Promise<void> {
-  const { cfg, t } = ctx;
-  precheck(cfg, t);
-  // Live-resolved: the bundled knockout slots are resultless placeholders, so a
-  // static lookup goes blind once a team's group games pass — overlay the live
-  // knockout window so a confirmed R32+ tie (e.g. MEX vs ECU) surfaces here too.
-  // Off the bundled competition core resolves the club and reads the schedule
-  // ahead (yesterday to 14 days ahead); a saved pin is not resolved again.
-  // The request's clock comes back with the answer: the one the read took, for the countdown and the sign-off.
-  const { code, next, now } = await nextAsked(ctx, team, teamUsage('next', cfg));
-  const { fixture, degraded, source } = next;
-  // Who the answer is about: the club resolved, else the query, else the nation's code.
-  const label = next.team?.name ?? next.query ?? code;
+/** An answer of `next` as `--json` says it: the same keys, whichever form gives it. */
+function nextData(answer: NextAnswer) {
+  const { cfg, code, next } = answer;
+  return {
+    team: next.team ?? code,
+    fixture: next.fixture ?? null,
+    degraded: next.degraded,
+    source: next.source ?? null,
+    // The answer's own fields (not verdicts): the candidates of an ambiguous
+    // name, the span a whole read searched, the season the read stated.
+    ...(next.candidates ? { candidates: next.candidates } : {}),
+    ...(next.horizon ? { horizon: next.horizon } : {}),
+    ...(next.season ? { season: next.season } : {}),
+    ...verdictExtras(next),
+    ...competitionKey(cfg),
+  };
+}
 
-  if (cfg.json) {
-    emitJson({
-      team: next.team ?? code,
-      fixture: fixture ?? null,
-      degraded,
-      source: source ?? null,
-      // The answer's own fields (not verdicts): the candidates of an ambiguous
-      // name, the span a whole read searched, the season the read stated.
-      ...(next.candidates ? { candidates: next.candidates } : {}),
-      ...(next.horizon ? { horizon: next.horizon } : {}),
-      ...(next.season ? { season: next.season } : {}),
-      ...verdictExtras(next),
-      ...competitionKey(cfg),
-    });
-    return;
-  }
-
-  const c = painterFor(cfg);
-  const flags = flagsEnabled();
+/**
+ * The rows of an answer of `next` under its mode line: what qualifies it, then
+ * the match and its stage row, or the sentence of an answer with no fixture.
+ */
+function nextRows(answer: NextAnswer, t: Translator, c: Painter, now: Date): string[] {
+  const { cfg, code, next } = answer;
+  const { fixture } = next;
   // What qualifies the answer (the window was not whole) is said BEFORE it, on
   // a found fixture and on "none found" alike: absence from a window that was
   // not whole is not elimination.
-  const qualifiers = verdictQualifiers(next, cfg.lang);
-  out();
-  // The header names who the answer is about, found or not (the team asked:
-  // the club resolved, else the query, else the nation's code); then the mode
-  // line, as every answer with a header prints it.
-  out(header(t('next.label', { team: label }), c));
-  modeOut(cfg, c);
-  out();
+  const rows = verdictQualifiers(next, cfg.lang).map((q) => c.dim('  ' + q));
   if (!fixture) {
-    for (const q of qualifiers) out(c.dim('  ' + q));
     const notice = verdictNotice(next, cfg.lang);
     if (notice === undefined && next.candidates && next.candidates.length > 0) {
       // Two or more teams match: name them, pick none.
-      out(c.dim(`  ${ambiguousTeams(t, code, next.candidates)}`));
+      rows.push(c.dim(`  ${ambiguousTeams(t, code, next.candidates)}`));
     } else {
       // Fail-closed honesty: a feed outage must read as "couldn't reach the
       // provider", never as "this team has no upcoming fixture" (= eliminated).
       // A whole read with nothing for the club says the span it searched; one
       // that was not whole says none was READ.
-      out(c.dim(`  ${nextEmptySentence(next, code, label, cfg, t)}`));
+      rows.push(c.dim(`  ${nextEmptySentence(next, code, nextLabel(answer), cfg, t)}`));
     }
-    out();
-    out(disclaimer(t, c));
-    // Post-tournament this is the ONLY branch `next` takes (no team has an
-    // upcoming fixture), so the sign-off has to live here too — the early
-    // return below would otherwise skip it on the one surface that needs it most.
-    endScoreCommand(ctx, now);
-    return;
+    return rows;
   }
-  for (const q of qualifiers) out(c.dim('  ' + q));
+  const flags = flagsEnabled();
   // One row: its columns are measured on it, like a list's. One match, so a
   // far kickoff says its date (core `kickoffLabel`, from the request's clock).
-  out(
+  rows.push(
     matchLine(fixture, cfg, t, c, flags, homeColumn([fixture], flags), midColumn([fixture]), awayColumn([fixture], flags), undefined, {
       now,
     }),
@@ -1014,7 +1025,7 @@ export async function cmdNext(team: string | undefined, ctx: Ctx): Promise<void>
   // stage and the countdown.
   const when = formatKickoff(fixture.kickoff, { tz: cfg.tz, locale: cfg.lang });
   const countdown = countdownPhrase(cfg.lang, fixture.kickoff, now);
-  out(
+  rows.push(
     '  ' +
       c.dim(
         joinSegments(
@@ -1026,13 +1037,143 @@ export async function cmdNext(team: string | undefined, ctx: Ctx): Promise<void>
         ),
       ),
   );
+  return rows;
+}
+
+/** An answer of `next` as the text prints it, under the header naming `team` (absent: the header above it stands). */
+interface NextBlock {
+  readonly team?: string;
+  readonly answer: NextAnswer;
+}
+
+/**
+ * The text of `next`, about one team or several: each answer under its header
+ * and its competition's mode line, as every answer with a header prints it;
+ * then, once, the provider when an answer names one (an answer names it only
+ * for a fixture a live read served: a static group fixture carries no source)
+ * and the disclaimer. How it ends is the caller's.
+ */
+function printNext(blocks: readonly NextBlock[], { cfg, t }: Ctx, now: Date): void {
+  const c = painterFor(cfg);
+  for (const { team, answer } of blocks) {
+    out();
+    if (team !== undefined) out(header(t('next.label', { team }), c));
+    modeOut(answer.cfg, c);
+    out();
+    for (const row of nextRows(answer, t, c, now)) out(row);
+  }
   out();
-  // Attribute the provider when the live overlay resolved the fixture (a
-  // knockout tie); a static group fixture carries no source.
-  const src = dataSource(source, cfg.lang, c);
+  const src = dataSource(blocks.find((b) => b.answer.next.source)?.answer.next.source, cfg.lang, c);
   if (src) out(src);
   out(disclaimer(t, c));
+}
+
+/**
+ * `claudinho next [team]`: the next fixture of one team, by
+ * {@link teamAsked}'s precedence (the argument, `CLAUDINHO_TEAM`, the saved
+ * pin), in the selected competition. With no argument, while the saved teams
+ * are in effect ({@link savedTeamsInEffect}) and the file holds extra ones, of
+ * every saved team, each in its own competition ({@link nextAcross}).
+ */
+export async function cmdNext(team: string | undefined, ctx: Ctx): Promise<void> {
+  const { cfg, t } = ctx;
+  precheck(cfg, t);
+  const also =
+    team === undefined && savedTeamsInEffect(cfg.selection, teamEnvOf())
+      ? (believedConfig(cfg.userConfig?.read ?? NO_SAVED)?.also ?? [])
+      : [];
+  if (also.length > 0) return nextAcross(ctx, also);
+  const { answer, now } = await nextAsked(ctx, team, teamUsage('next', cfg));
+  if (cfg.json) {
+    emitJson(nextData(answer));
+    return;
+  }
+  printNext([{ team: nextLabel(answer), answer }], ctx, now);
+  // Found or not: once the bundled schedule is spent the World Cup's answer
+  // holds no fixture, and that is where its sign-off explains why.
   endScoreCommand(ctx, now);
+}
+
+/** The invocation's config, for a saved team in its own competition: what every renderer reads of either. */
+function savedTeamConfig(cfg: CliConfig, { competition, team }: FollowedTeam): CliConfig {
+  return { ...cfg, selection: selectedCompetition(competition, 'saved'), competition, pin: team };
+}
+
+/**
+ * The provider's id of a saved team: its own, or, for the World Cup's nation
+ * (the one pin believed without an id), the one core holds for its code. Two
+ * saved teams are one team when their ids are equal, and by nothing else: a
+ * name or a code can be a club's or a youth side's too. At most one saved team
+ * has none: a World Cup one whose code the bundle does not field.
+ */
+function savedTeamId({ team }: FollowedTeam): string | undefined {
+  return team.id ?? worldCupTeamId(team.code);
+}
+
+/**
+ * When an answer's match kicks off, for the order of the blocks: an answer
+ * with no fixture after every one that has one.
+ */
+function nextKickoffMs({ next }: NextAnswer): number {
+  return next.fixture ? Date.parse(next.fixture.kickoff) : Number.MAX_SAFE_INTEGER;
+}
+
+/**
+ * `next` across the saved teams: the main competition's, when one is pinned
+ * there, and the extra entries' (`also`, never empty), each answered in its
+ * own competition exactly as `next` answers it alone.
+ *
+ * The reads: every adapter is built before any is asked (an injected one
+ * missing is refused with nothing read), and ONE look at the backoffs of the
+ * followed competitions, the main one's included even with no team pinned,
+ * arms them all with the latest: one host. Then the teams are read at the same time, at
+ * ONE clock (the one given, else the first adapter's read clock); an outage in
+ * one is that answer's own `degraded`.
+ *
+ * The text: a block per team, the soonest kickoff first (a match in play
+ * kicked off before every one ahead; the World Cup's `next` never answers with
+ * one), equal ones and those with no fixture in the file's order, the main one
+ * first. The header names the saved team, and is printed when it is not the
+ * previous block's ({@link savedTeamId}). It ends with the star nudge alone: the World Cup's
+ * sign-off would close an answer about other competitions too.
+ *
+ * `--json`: the main team's object as `next` gives it alone, and `also`, one
+ * such object per extra entry in the FILE's order, whose `team` is always an
+ * object (the World Cup's answer names its nation by code: the pin stands
+ * there). With no team pinned in the main competition nothing was read for it:
+ * its nulls and its `competition`, and no `degraded`.
+ */
+async function nextAcross(ctx: Ctx, also: readonly FollowedTeam[]): Promise<void> {
+  const { cfg } = ctx;
+  const main = cfg.pin ? [{ competition: cfg.competition, team: cfg.pin }] : [];
+  const look = lookAtBackoff(cfg.source, [cfg.competition, ...also.map((e) => e.competition)], ctx.now ?? new Date());
+  const asked = [...main, ...also].map((saved) => ({ saved, adapter: adapterServing(ctx, saved.competition, look) }));
+  // There is a first one: `also` is never empty.
+  const now = requestClock(asked[0]!.adapter, ctx.now);
+  const answers = await Promise.all(
+    asked.map(async ({ saved, adapter }) => ({
+      saved,
+      answer: await pinnedAnswer(adapter, savedTeamConfig(cfg, saved), saved.team, now),
+    })),
+  );
+
+  if (cfg.json) {
+    const mainAnswer = cfg.pin ? answers[0] : undefined;
+    emitJson({
+      ...(mainAnswer ? nextData(mainAnswer.answer) : { team: null, fixture: null, source: null, ...competitionKey(cfg) }),
+      also: answers.slice(main.length).map(({ saved, answer }) => ({ ...nextData(answer), team: answer.next.team ?? saved.team })),
+    });
+    return;
+  }
+
+  // A stable sort: the answers are in the file's order, the main one first.
+  const soonest = [...answers].sort((a, b) => nextKickoffMs(a.answer) - nextKickoffMs(b.answer));
+  const blocks = soonest.map(({ saved, answer }, i): NextBlock => {
+    const previous = soonest[i - 1];
+    return previous && savedTeamId(saved) === savedTeamId(previous.saved) ? { answer } : { team: saved.team.name, answer };
+  });
+  printNext(blocks, ctx, now);
+  maybeStarNudge(ctx);
 }
 
 /**
@@ -2187,8 +2328,9 @@ function believedConfig(read: UserConfigRead): UserConfig | undefined {
  * Whether the saved teams are IN EFFECT together, the extra ones beside the
  * main one: the saved choice decided the competition `selection` is for, and
  * `CLAUDINHO_TEAM` is unset (set, readable or not, it overrides every saved
- * team). The ONE rule `follow`'s report (`Also:`) and `follow --list` (`+`)
- * ask; under anything else the extra teams are only saved.
+ * team). The ONE rule `next` with no team (whether it answers for them all),
+ * `follow`'s report (`Also:`) and `follow --list` (`+`) ask; under anything
+ * else the extra teams are only saved.
  */
 function savedTeamsInEffect(selection: CompetitionSelection, team: TeamEnv): boolean {
   return selection.kind === 'selected' && selection.chosenBy === 'saved' && team.kind === 'unset';
@@ -2888,10 +3030,11 @@ function maybeStarNudge(ctx: Ctx): void {
 }
 
 /**
- * Tail for the three score commands (`today`/`live`/`next`). Once the bundled
- * schedule is spent they'd print an unexplained empty result, so sign off
- * instead — and never alongside the every-Nth nudge, so a run shows one CTA,
- * not two.
+ * Tail for the three score commands (`today`/`live`/`next`, `next` about one
+ * team: across the saved teams it ends with the nudge alone,
+ * {@link nextAcross}). Once the bundled schedule is spent they'd print an
+ * unexplained empty result, so sign off instead — and never alongside the
+ * every-Nth nudge, so a run shows one CTA, not two.
  *
  * Gated on the BUNDLED competition: the bundled schedule describes the World
  * Cup, so with another competition selected its "windows elapsed"
@@ -2914,11 +3057,11 @@ function endScoreCommand(ctx: Ctx, now: Date): void {
  *
  * When it prints, as it is: the BUNDLED competition is selected and every window
  * of its bundled schedule has elapsed (`isTournamentWindowOver` on the request's clock),
- * on the TEXT of `today`/`live`/`next` (never `--json`, `match`, `table` or
- * `bracket`), a historical `today <date>` with its results included. It is not
- * the between-editions verdict (`betweenEditions` is never stated on the bundle),
- * and a provider's stated season end does not move it: the clock is the bundled
- * schedule's.
+ * on the TEXT of `today`/`live`/`next` (never `--json`, `match`, `table`,
+ * `bracket`, or `next` across the saved teams), a historical `today <date>`
+ * with its results included. It is not the between-editions verdict
+ * (`betweenEditions` is never stated on the bundle), and a provider's stated
+ * season end does not move it: the clock is the bundled schedule's.
  *
  * Split by intent, so the CTA rule still holds:
  *  - the informational line is LOCALIZED and prints on any non-`--json` run

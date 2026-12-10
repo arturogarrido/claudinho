@@ -112,8 +112,8 @@ export function buildProgram(): Command {
 
   program
     .command('next')
-    .description("show a team's next fixture")
-    .argument('[team]', 'team name or code, e.g. Mexico or MEX (default: $CLAUDINHO_TEAM, else the team pinned with `follow --team`)')
+    .description("show a team's next fixture, or each of your pinned teams'")
+    .argument('[team]', 'team name or code, e.g. Mexico or MEX (default: $CLAUDINHO_TEAM, else the teams pinned with `follow`)')
     .action(async (team, _opts, cmd) => {
       try {
         await cmdNext(team, ctxFrom(cmd));

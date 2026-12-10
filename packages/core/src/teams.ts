@@ -51,6 +51,32 @@ export function allTeams(fixtures: Match[] = allFixtures()): TeamInfo[] {
 }
 
 /**
+ * The provider's id of each nation of the bundled World Cup, by its code. The
+ * bundle's teams carry none, and the id is the same in every competition, so it
+ * is what says that a nation saved in another one is the same team. Measured:
+ * the recorded tables, to which `world-cup-team-ids.test.ts` holds it.
+ */
+const WORLD_CUP_TEAM_IDS: ReadonlyMap<string, string> = new Map([
+  ['ALG', 'espn:624'], ['ARG', 'espn:202'], ['AUS', 'espn:628'], ['AUT', 'espn:474'],
+  ['BEL', 'espn:459'], ['BIH', 'espn:452'], ['BRA', 'espn:205'], ['CAN', 'espn:206'],
+  ['CIV', 'espn:4789'], ['COD', 'espn:2850'], ['COL', 'espn:208'], ['CPV', 'espn:2597'],
+  ['CRO', 'espn:477'], ['CUW', 'espn:11678'], ['CZE', 'espn:450'], ['ECU', 'espn:209'],
+  ['EGY', 'espn:2620'], ['ENG', 'espn:448'], ['ESP', 'espn:164'], ['FRA', 'espn:478'],
+  ['GER', 'espn:481'], ['GHA', 'espn:4469'], ['HAI', 'espn:2654'], ['IRN', 'espn:469'],
+  ['IRQ', 'espn:4375'], ['JOR', 'espn:2917'], ['JPN', 'espn:627'], ['KOR', 'espn:451'],
+  ['KSA', 'espn:655'], ['MAR', 'espn:2869'], ['MEX', 'espn:203'], ['NED', 'espn:449'],
+  ['NOR', 'espn:464'], ['NZL', 'espn:2666'], ['PAN', 'espn:2659'], ['PAR', 'espn:210'],
+  ['POR', 'espn:482'], ['QAT', 'espn:4398'], ['RSA', 'espn:467'], ['SCO', 'espn:580'],
+  ['SEN', 'espn:654'], ['SUI', 'espn:475'], ['SWE', 'espn:466'], ['TUN', 'espn:659'],
+  ['TUR', 'espn:465'], ['URU', 'espn:212'], ['USA', 'espn:660'], ['UZB', 'espn:2570'],
+]);
+
+/** The provider's id of the bundled World Cup's nation with this code, as a feed's `Team.id` spells it. */
+export function worldCupTeamId(code: string): string | undefined {
+  return WORLD_CUP_TEAM_IDS.get(code);
+}
+
+/**
  * Common name variants → FIFA code, for aliases fuzzy matching alone misses
  * (a different word, word order, or exonym). Keyed by the NORMALIZED query.
  */
