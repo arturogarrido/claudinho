@@ -27,7 +27,7 @@ export const HELP_GROUPS: ReadonlyArray<{ readonly title: string; readonly rows:
     rows: [
       ['today [date]', "a day's matches (YYYY-MM-DD, tomorrow, sat, +3)"],
       ['live', 'matches in play right now'],
-      ['next [team]', "a team's next match (default: your pinned team)"],
+      ['next [team]', "a team's next match (default: your pinned teams)"],
       ['table [key]', 'standings (default: every table)'],
       ['match <id>', 'one match, with its goals and cards'],
       ['team <query>', "a nation's code, flag and group (World Cup)"],

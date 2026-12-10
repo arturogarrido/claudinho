@@ -78,24 +78,37 @@ function persistBackoff(source: string, competition: string, until: number, nowM
 
 /**
  * Wrap an adapter for one interactive command: arm it from the persisted
- * backoff, and persist any throttle it meets. Reads one small cache file; not
- * on the statusline/hook hot path (those read the cache directly).
+ * backoff, and persist any throttle it meets.
+ *
+ * `followed` names the competitions the command asks about together (`next`
+ * across the saved teams): one host serves them all, so the latest deadline in
+ * effect in any of their scopes, the adapter's own always among them, arms the
+ * adapter. The other scopes are only READ: a throttle this adapter meets is
+ * persisted in its own scope, and a deadline it was armed with from another
+ * scope is written nowhere (that scope's files hold it).
+ *
+ * Reads each scope's small cache files; not on the statusline/hook hot path
+ * (those read the cache directly).
  */
 export function withPersistedBackoff(
   adapter: ProviderAdapter,
   source: string,
   now: Date = new Date(),
+  followed: readonly string[] = [],
 ): ProviderAdapter {
-  // The adapter states the competition it serves; the backoff is its scope's.
+  // The adapter states the competition it serves: the scope it persists to.
   const competition = adapter.competition;
   const nowMs = now.getTime();
-  const state = readCurrentState(source, competition);
   // ONE validation decides both the pre-arm and what counts as already
   // persisted: a deadline that is not believed (past its bound, unparseable)
   // is neither armed nor trusted, so a real throttle can replace it (review
-  // round 2 on #128). The backoff in effect is the later of the snapshot's
-  // and the scope's note.
-  const accepted = backoffInEffect(state, source, competition, nowMs);
+  // round 2 on #128). A scope's backoff in effect is the later of its
+  // snapshot's and its note's; the adapter is armed with the latest of the
+  // scopes'.
+  const inEffect = [...new Set([competition, ...followed])].flatMap(
+    (scope) => backoffInEffect(readCurrentState(source, scope), source, scope, nowMs) ?? [],
+  );
+  const accepted = inEffect.length > 0 ? Math.max(...inEffect) : undefined;
   if (accepted !== undefined) adapter.armCooldown?.(accepted);
   // Persist from the adapter's RETAINED window, never from `lastError`: with
   // two concurrent requests a 500 can land after a 429 and become lastError
