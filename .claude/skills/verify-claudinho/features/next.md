@@ -3,8 +3,8 @@
 ## What it does
 
 The next fixture of a team: a nation by name or code on the World Cup, a club by name or code on a club
-competition, the pinned team with no argument. "Next" is never "now": the fixture, its date and its state are
-relayed as returned.
+competition, the pinned team with no argument; with extra teams saved (`claudinho follow --also`), every saved team,
+each in its own competition. "Next" is never "now": the fixture, its date and its state are relayed as returned.
 
 ## How a user reaches it
 

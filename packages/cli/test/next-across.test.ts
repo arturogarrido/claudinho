@@ -93,7 +93,7 @@ const put = (config: unknown) => {
   mkdirSync(join(tmp, 'config', 'claudinho'), { recursive: true });
   writeFileSync(join(tmp, 'config', 'claudinho', 'config.json'), JSON.stringify(config));
 };
-const ctxOf = (adapters: ProviderAdapter[], opts: { json?: boolean; competition?: string; lang?: string; flavor?: string } = {}, now: Date | undefined = NOW) => {
+const ctxOf = (adapters: ProviderAdapter[], opts: { json?: boolean; competition?: string; lang?: string; flavor?: string } = {}, now: Date | null = NOW) => {
   const cfg = resolveConfig({ tz: 'America/Los_Angeles', color: false, source: 'espn', flavor: 'full', lang: 'en', ...opts });
   const [adapter, ...rest] = adapters;
   return { cfg, t: makeT(cfg.lang), adapter, adapters: rest, ...(now ? { now } : {}) };
@@ -241,6 +241,27 @@ describe('the text: one block per saved team, the soonest first', () => {
     }
   });
 
+  it('each row carries its own team\'s cry: the competition\'s kind of team, and that competition\'s pin between two', async () => {
+    // Arsenal's league is a clubs' one and Arsenal is pinned in it: neither decides for the others.
+    put({ ...PL, also: [NL_MEX, { competition: 'mex.1', team: PAC }] });
+    const said = await run(ctxOf([epl(), cnl(), mx()]));
+    expect(said).toMatch(/Mexico .*¿Y si sí\?\n/);
+    expect(said).toMatch(/Guadalajara +vs +Pachuca .*¡Tuzos!\n/);
+    expect(said).toMatch(/AFC Bournemouth .*COYG!\n/);
+  });
+
+  it('a first answer from the bundled schedule names no provider; one a live read served does, once', async () => {
+    put({ version: 1, competition: 'fifa.world', team: MEX, also: [{ competition: 'eng.1', team: ARS }] });
+    const june = new Date('2026-06-01T00:00:00.000Z');
+    const opener = await run(ctxOf([serving('fifa.world', [])], { competition: 'world-cup' }, june));
+    expect(opener).toContain('South Africa');
+    expect(opener).not.toContain('Live data');
+    const said = await run(ctxOf([serving('fifa.world', []), epl([{ ...LEAGUE, kickoff: '2026-06-13T14:00:00.000Z' }])], {}, june));
+    expect(said.indexOf('South Africa')).toBeLessThan(said.indexOf('AFC Bournemouth'));
+    expect(said.indexOf('South Africa')).toBeGreaterThan(-1);
+    expect(said.split('Live data: ESPN')).toHaveLength(2);
+  });
+
   it('a competition outside the sixteen says it is experimental', async () => {
     put({ ...PL, also: [{ competition: 'esp.copa_del_rey', team: RMA }] });
     const copa = match({ id: '800000009', stage: 'OTHER', home: RMA, away: BOU, kickoff: '2026-12-10T20:00:00.000Z' });
@@ -381,6 +402,18 @@ describe('the reads', () => {
     }
   });
 
+  it('two scopes throttled: the later deadline arms them all', async () => {
+    mkdirSync(join(tmp, 'cache', 'claudinho'), { recursive: true });
+    const until = (minutes: number) => NOW.getTime() + minutes * 60_000;
+    expect(writeBackoffNote('espn', 'eng.1', until(5), NOW.getTime())).toBe(true);
+    expect(writeBackoffNote('espn', 'uefa.champions', until(20), NOW.getTime())).toBe(true);
+    put({ ...PL, also: [CL_ARS, NL_MEX] });
+    const armed: number[] = [];
+    const arm = (a: ProviderAdapter): ProviderAdapter => ({ ...a, armCooldown: (at: number) => void armed.push(at) });
+    await run(ctxOf([arm(epl()), arm(ucl()), arm(cnl())]));
+    expect(armed).toEqual([until(20), until(20), until(20)]);
+  });
+
   it('a throttle in a competition nobody follows here holds nothing', async () => {
     mkdirSync(join(tmp, 'cache', 'claudinho'), { recursive: true });
     expect(writeBackoffNote('espn', 'ita.1', NOW.getTime() + 600_000, NOW.getTime())).toBe(true);
@@ -394,10 +427,13 @@ describe('the reads', () => {
     put({ ...PL, also: [CL_ARS] });
     const league = counted('eng.1');
     const cup = counted('uefa.champions', new Date('2027-02-20T12:00:00.000Z'));
-    await run(ctxOf([league.adapter, cup.adapter], {}, undefined));
+    const ctx = ctxOf([league.adapter, cup.adapter], {}, null);
+    expect(ctx).not.toHaveProperty('now');
+    await run(ctx);
     // The extra entry's span is the request's December, not its own adapter's February.
-    expect(cup.urls.length).toBeGreaterThan(0);
-    for (const url of cup.urls) expect(url).toContain('dates=202612');
+    const months = cup.urls.filter((url) => url.includes('/scoreboard'));
+    expect(months.length).toBeGreaterThan(0);
+    for (const url of months) expect(url).toContain('dates=202612');
   });
 
   it('an injected adapter for the main competition alone never lets an extra entry reach the network', async () => {
