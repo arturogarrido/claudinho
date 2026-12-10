@@ -898,14 +898,15 @@ function fitLiveLine(segments: readonly Segment[], overflow: number, complete: b
  */
 function teamSchedule(raw: unknown, kind: TeamKind, team: Pin, defaultCompetition: boolean): ScheduleRead {
   const yours = (m: Match) => isPicked(m, { team });
-  const byId = new Map((defaultCompetition ? allFixtures().filter(yours) : []).map((m): [string, Match | undefined] => [m.id, m]));
+  // Every bundled id keeps its place, another team's as undefined: two ties at one kickoff are told apart by this order, the main reader's.
+  const byId = new Map((defaultCompetition ? allFixtures() : []).map((m): [string, Match | undefined] => [m.id, yours(m) ? m : undefined]));
   const cachedFixtures: Match[] = [];
   let inspected = 0;
   let sealed = 0;
   for (const rec of Array.isArray(raw) ? raw : []) {
     if (sealed >= MAX_LIVE_CONSIDERED || inspected >= MAX_LIVE_EXAMINED) break;
     inspected++;
-    if (!isMatchShaped(rec) || (isOthersMatch(rec, team) && !byId.has(rec.id))) continue;
+    if (!isMatchShaped(rec) || (isOthersMatch(rec, team) && !byId.get(rec.id))) continue;
     const m = parsedValue(parseCachedMatch(rec, { events: false, teamKind: kind }));
     if (m) sealed++;
     if (!m || (!defaultCompetition && !hasLiveWindow(m.status))) continue;

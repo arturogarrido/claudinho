@@ -2,13 +2,12 @@
  * An extra team's answer, against the main competition's reader of the same
  * snapshot. The extra reader takes a shortcut (another club's record is left
  * out before its seal, which is what a seal costs on the hot path), and a
- * shortcut can disagree. On a snapshot our writers can leave (every record
- * sealed, one per id in a list, a team in one match at a kickoff, no id both
- * finished and live in a whole read) it never does: the main reader is the
- * oracle. On a damaged one, which only a hand
- * edit leaves, the two may choose another match, and the extra reader owes
- * safety alone: it never throws, prints one clean line, shows no other team's
- * match, and reads a bounded number of records.
+ * shortcut can disagree. On a well-formed snapshot (what a refresh stores of
+ * ESPN's answers when each side has its id and a name: sealed records, one per
+ * id in a list, at most 64 of them, no id both finished and live in a whole read) it
+ * never does: the main reader is the oracle. On any other file the two may
+ * differ, and the extra reader owes safety: it never throws, prints one clean
+ * line, shows no other team's match, and reads a bounded number of records.
  */
 import { allFixtures, hasLiveWindow, type Match, type Pin } from '@claudinho/core';
 import { describe, expect, it } from 'vitest';
@@ -35,12 +34,15 @@ const both = (state: CacheState, team: Pin, bundle: boolean, now: Date) => {
 const CLUBS = [['359', 'ARS', 'Arsenal'], ['86', 'RMA', 'Real Madrid'], ['110', 'INT', 'Internazionale'], ['160', 'PSG', 'Paris Saint-Germain']] as const;
 const NATIONS = [['203', 'MEX', 'Mexico'], ['451', 'KOR', 'South Korea'], ['467', 'RSA', 'South Africa'], ['478', 'FRA', 'France']] as const;
 
-/** One competition's world: its teams, your team in it, the clock, and bundled ids: your team's fixtures, and knockout slots the feed fills. */
+/** One competition's world: its teams, your team in it, the clock, and bundled ids: your team's group matches, and knockout slots the feed fills. */
 const worldOf = (bundle: boolean) => ({
   teams: (bundle ? NATIONS : CLUBS) as ReadonlyArray<readonly [string, string, string]>,
   now: new Date(bundle ? '2026-06-11T18:30:00.000Z' : '2026-12-09T20:00:00.000Z'),
   team: (bundle ? { code: 'MEX', name: 'Mexico' } : { id: 'espn:359', code: 'ARS', name: 'Arsenal' }) as Pin,
-  bundled: [...allFixtures().filter((m) => m.home.code === 'MEX' || m.away.code === 'MEX'), ...allFixtures().filter((m) => m.stage !== 'GROUP').slice(0, 5)].map((m) => m.id),
+  bundled: {
+    yours: allFixtures().filter((m) => m.home.code === 'MEX' || m.away.code === 'MEX').map((m) => m.id),
+    knockout: allFixtures().filter((m) => m.stage !== 'GROUP').slice(0, 5).map((m) => m.id),
+  },
 });
 
 /** mulberry32: every step in 32-bit integers, so the sequence does not repeat within a run. */
@@ -92,23 +94,22 @@ describe('the extra reader against the main one', () => {
   for (const bundle of [false, true]) {
     const where = bundle ? 'the World Cup' : 'a club competition';
 
-    it(`${where}: ${RUNS} random snapshots our writers can leave, the same live matches, full times, next fixture and syncing match of your team`, { timeout: 60_000 }, () => {
+    it(`${where}: ${RUNS} random well-formed snapshots, the same live matches, full times, next fixture and syncing match of your team`, { timeout: 60_000 }, () => {
       const { teams, now, team, bundled } = worldOf(bundle);
       const { r, pick, list } = random(bundle ? 2026 : 359);
       const sideOf = ([id, code, name]: readonly [string, string, string]) => ({ id: `espn:${id}`, code, name });
-      // One record per id in a list, and a team never in two matches at one kickoff.
-      const records = (statuses: readonly string[], kickoffs: readonly number[], taken = new Set<string>()) => () => {
-        const id = bundle && r() < 0.6 ? pick(bundled) : String(2000 + Math.floor(r() * 12));
+      // One record per id in a list. The World Cup's cached fixtures are knockout ties still to be played, as its refresher stores them.
+      const records = (statuses: readonly string[], kickoffs: readonly number[], stage: string, taken = new Set<string>()) => () => {
+        const id = bundle && r() < 0.6 ? pick(stage === 'GROUP' ? bundled.yours : bundled.knockout) : String(2000 + Math.floor(r() * 12));
         const kickoff = iso(now.getTime() + (pick(kickoffs) + pick([0, 0, 3])) * MIN);
         const home = pick(teams);
         const status = pick(statuses);
         const away = pick(teams.filter((t) => t !== home));
-        const slots = [home, away].map(([, code]) => `${code} ${kickoff}`);
-        if ([id, ...slots].some((k) => taken.has(k))) return undefined;
-        for (const k of [id, ...slots]) taken.add(k);
+        if (taken.has(id)) return undefined;
+        taken.add(id);
         return {
           id,
-          stage: bundle ? 'GROUP' : 'LEAGUE',
+          stage,
           kickoff,
           venue: 'G',
           home: sideOf(home),
@@ -119,24 +120,25 @@ describe('the extra reader against the main one', () => {
         };
       };
       const present = <T>(a: ReadonlyArray<T | undefined>): T[] => a.filter((x) => x !== undefined);
+      const stage = bundle ? 'GROUP' : 'LEAGUE';
       const seen = { live: 0, finished: 0, next: 0, syncing: 0 };
       const distinct = new Set<string>();
       for (let i = 0; i < RUNS; i++) {
-        const live = present(list(4, records(['LIVE', 'LIVE', 'HT'], [-100, -60, -20])));
+        const live = present(list(4, records(['LIVE', 'LIVE', 'HT'], [-100, -60, -20], stage)));
         // Only a whole live read takes a match back in play out of the finished ones.
         const liveComplete = r() < 0.7;
         const over = new Set(liveComplete ? live.map((m) => m.id) : []);
         const state = snapshot(bundle, iso(now.getTime() - pick([0, 1, 10]) * MIN), {
           live,
-          ahead: present(list(10, records(['SCHEDULED', 'SCHEDULED', 'SCHEDULED', 'POSTPONED', 'FT'], KICKOFFS))),
+          ahead: present(list(10, bundle ? records(['SCHEDULED'], KICKOFFS, 'R32') : records(['SCHEDULED', 'SCHEDULED', 'SCHEDULED', 'POSTPONED', 'FT'], KICKOFFS, stage))),
           play: {
             seen: live.map((m) => ({ id: m.id, at: iso(now.getTime() - MIN) })),
-            finished: present(list(3, records(['FT'], [-130, -110], over))).map((match) => ({ match, at: iso(now.getTime() - MIN) })),
+            finished: present(list(3, records(['FT'], [-130, -110], stage, over))).map((match) => ({ match, at: iso(now.getTime() - MIN) })),
           },
           liveComplete,
           degraded: r() < 0.1,
         });
-        const { main, line, entry } = both(state, team, bundle, now);
+        const { main, line, entry, view } = both(state, team, bundle, now);
         const told = JSON.stringify(state);
         distinct.add(told);
         expect(entry.live.items, told).toEqual(main.live.items.filter((m) => m.picked));
@@ -146,7 +148,10 @@ describe('the extra reader against the main one', () => {
         if (main.live.items.length === 0) {
           const yours = line.syncing && line.lead !== undefined && isPicked(line.lead.match, { team });
           expect(entry.syncing, told).toBe(yours);
-          if (yours) seen.syncing++;
+          if (yours) {
+            seen.syncing++;
+            expect(view.lead?.id, told).toBe(line.lead?.match.id);
+          }
         }
         seen.live += entry.live.items.length;
         seen.finished += entry.finished.length;
@@ -168,7 +173,7 @@ describe('the extra reader against the main one', () => {
         return r() < 0.06 ? pick([...junk, { name }]) : { id: pick(ids), code: pick(codes), name: r() < 0.1 ? pick(hostile) : name, flag: pick(hostile) };
       };
       const match = (statuses: readonly string[]) => ({
-        id: r() < 0.05 ? pick([...junk, ...hostile]) : bundle && r() < 0.6 ? pick(bundled) : String(2000 + Math.floor(r() * 6)),
+        id: r() < 0.05 ? pick([...junk, ...hostile]) : bundle && r() < 0.6 ? pick([...bundled.yours, ...bundled.knockout]) : String(2000 + Math.floor(r() * 6)),
         stage: pick(['GROUP', 'LEAGUE', 'x']),
         kickoff: r() < 0.05 ? pick([...junk, ...hostile]) : iso(now.getTime() + pick(KICKOFFS) * MIN),
         venue: pick(['G', ...hostile]),
