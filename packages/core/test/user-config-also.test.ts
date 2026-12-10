@@ -75,6 +75,14 @@ describe('reading the extra entries', () => {
     });
   });
 
+  it('a World Cup entry is its code and name: a well-formed id written by hand is not read, a malformed one drops the entry', () => {
+    const entry = (id: unknown) => ({ competition: 'fifa.world', team: { ...MEX, id } });
+    expect(readBack({ ...PL, also: [entry('espn:203'), CL_ARS] }).also).toEqual([WC_MEX, CL_ARS]);
+    for (const id of ['203', 'espn:', 'espn:2 03', '', 203, null]) {
+      expect(readBack({ ...PL, also: [entry(id), CL_ARS] }).also, String(id)).toEqual([CL_ARS]);
+    }
+  });
+
   it('an entry for the main competition is dropped, by its slug or by its alias', () => {
     for (const main of ['eng.1', 'premier-league']) {
       for (const extra of ['eng.1', 'premier-league', 'epl']) {
