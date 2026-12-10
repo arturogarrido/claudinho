@@ -3,8 +3,9 @@
  * snapshot. The extra reader takes a shortcut (another club's record is left
  * out before its seal, which is what a seal costs on the hot path), and a
  * shortcut can disagree. On a snapshot our writers can leave (every record
- * sealed, one record per id in a list, no id both live and finished) it never
- * does: the main reader is the oracle. On a damaged one, which only a hand
+ * sealed, one per id in a list, a team in one match at a kickoff, no id both
+ * finished and live in a whole read) it never does: the main reader is the
+ * oracle. On a damaged one, which only a hand
  * edit leaves, the two may choose another match, and the extra reader owes
  * safety alone: it never throws, prints one clean line, shows no other team's
  * match, and reads a bounded number of records.
@@ -34,12 +35,12 @@ const both = (state: CacheState, team: Pin, bundle: boolean, now: Date) => {
 const CLUBS = [['359', 'ARS', 'Arsenal'], ['86', 'RMA', 'Real Madrid'], ['110', 'INT', 'Internazionale'], ['160', 'PSG', 'Paris Saint-Germain']] as const;
 const NATIONS = [['203', 'MEX', 'Mexico'], ['451', 'KOR', 'South Korea'], ['467', 'RSA', 'South Africa'], ['478', 'FRA', 'France']] as const;
 
-/** One competition's world: its teams, your team in it, the clock, and the bundled ids of your team's fixtures. */
+/** One competition's world: its teams, your team in it, the clock, and bundled ids: your team's fixtures, and knockout slots the feed fills. */
 const worldOf = (bundle: boolean) => ({
   teams: (bundle ? NATIONS : CLUBS) as ReadonlyArray<readonly [string, string, string]>,
   now: new Date(bundle ? '2026-06-11T18:30:00.000Z' : '2026-12-09T20:00:00.000Z'),
   team: (bundle ? { code: 'MEX', name: 'Mexico' } : { id: 'espn:359', code: 'ARS', name: 'Arsenal' }) as Pin,
-  bundled: allFixtures().filter((m) => m.home.code === 'MEX' || m.away.code === 'MEX').map((m) => m.id),
+  bundled: [...allFixtures().filter((m) => m.home.code === 'MEX' || m.away.code === 'MEX'), ...allFixtures().filter((m) => m.stage !== 'GROUP').slice(0, 5)].map((m) => m.id),
 });
 
 /** mulberry32: every step in 32-bit integers, so the sequence does not repeat within a run. */
@@ -95,21 +96,23 @@ describe('the extra reader against the main one', () => {
       const { teams, now, team, bundled } = worldOf(bundle);
       const { r, pick, list } = random(bundle ? 2026 : 359);
       const sideOf = ([id, code, name]: readonly [string, string, string]) => ({ id: `espn:${id}`, code, name });
-      // One record per id in a list and one kickoff a minute: a team plays one match at a time.
+      // One record per id in a list, and a team never in two matches at one kickoff.
       const records = (statuses: readonly string[], kickoffs: readonly number[], taken = new Set<string>()) => () => {
         const id = bundle && r() < 0.6 ? pick(bundled) : String(2000 + Math.floor(r() * 12));
-        const kickoff = iso(now.getTime() + (pick(kickoffs) + Math.floor(r() * 9)) * MIN);
+        const kickoff = iso(now.getTime() + (pick(kickoffs) + pick([0, 0, 3])) * MIN);
         const home = pick(teams);
         const status = pick(statuses);
-        if (taken.has(id) || taken.has(kickoff)) return undefined;
-        taken.add(id).add(kickoff);
+        const away = pick(teams.filter((t) => t !== home));
+        const slots = [home, away].map(([, code]) => `${code} ${kickoff}`);
+        if ([id, ...slots].some((k) => taken.has(k))) return undefined;
+        for (const k of [id, ...slots]) taken.add(k);
         return {
           id,
           stage: bundle ? 'GROUP' : 'LEAGUE',
           kickoff,
           venue: 'G',
           home: sideOf(home),
-          away: sideOf(pick(teams.filter((t) => t !== home))),
+          away: sideOf(away),
           status,
           ...(status === 'SCHEDULED' || status === 'POSTPONED' ? {} : { score: { home: 1, away: 0 }, minute: 20 }),
           updatedAt: iso(now.getTime()),
@@ -120,7 +123,9 @@ describe('the extra reader against the main one', () => {
       const distinct = new Set<string>();
       for (let i = 0; i < RUNS; i++) {
         const live = present(list(4, records(['LIVE', 'LIVE', 'HT'], [-100, -60, -20])));
-        const over = new Set(live.map((m) => m.id));
+        // Only a whole live read takes a match back in play out of the finished ones.
+        const liveComplete = r() < 0.7;
+        const over = new Set(liveComplete ? live.map((m) => m.id) : []);
         const state = snapshot(bundle, iso(now.getTime() - pick([0, 1, 10]) * MIN), {
           live,
           ahead: present(list(10, records(['SCHEDULED', 'SCHEDULED', 'SCHEDULED', 'POSTPONED', 'FT'], KICKOFFS))),
@@ -128,7 +133,7 @@ describe('the extra reader against the main one', () => {
             seen: live.map((m) => ({ id: m.id, at: iso(now.getTime() - MIN) })),
             finished: present(list(3, records(['FT'], [-130, -110], over))).map((match) => ({ match, at: iso(now.getTime() - MIN) })),
           },
-          liveComplete: r() < 0.7,
+          liveComplete,
           degraded: r() < 0.1,
         });
         const { main, line, entry } = both(state, team, bundle, now);
