@@ -367,6 +367,20 @@ describe('matches in play: yours first, the others as today', () => {
     }
   });
 
+  it('a competition with a live match read is never also syncing: the main one followed alone says what it always said', () => {
+    // Its live read left a record out, and your match there kicked off ten minutes ago: known limits of one competition.
+    const bou = fixture('1001', ARS, BOU, NOW.getTime() - 10 * MIN);
+    const part = { live: [CITY], ahead: [bou], over: { liveComplete: false } };
+    follow('eng.1', ARS);
+    cache('eng.1', part);
+    const alone = [line(), hook()];
+    expect(alone[0]).toBe("⚽ MCI 2–1 EVE 70'");
+    expect(alone[1]).not.toContain('may not be shown');
+    follow('eng.1', ARS, CL_ARS);
+    cache('uefa.champions', {});
+    expect([line(), hook()]).toEqual(alone);
+  });
+
   it('an extra snapshot too old to show: its score is gone, as the main one\'s would be', () => {
     follow('eng.1', ARS, CL_ARS);
     cache('eng.1', { ahead: [LEAGUE] });
@@ -803,6 +817,15 @@ describe('`ambient --json` for a reader that asks', () => {
     follow('eng.1', undefined, ['fifa.world', { code: 'MEX', name: 'Mexico' }]);
     cache('eng.1', { now });
     expect(line(now)).toBe('⚽ 🇲🇽 vs 🇿🇦 live · syncing…');
+  });
+
+  it('the World Cup as the main competition, its snapshot too old and a match due there: an extra team\'s live line says "more" on both surfaces', () => {
+    const now = new Date('2026-06-11T19:05:00.000Z');
+    follow('fifa.world', undefined, CL_ARS);
+    cache('fifa.world', { now, ago: 10 * MIN, over: { schedule: undefined } });
+    cache('uefa.champions', { now, live: [{ ...CUP_LIVE, kickoff: new Date(now.getTime() - 34 * MIN).toISOString() }] });
+    expect(line(now)).toBe("⚽ ARS 1–0 RMA 34' +more");
+    expect(hook(now).split('\n').at(-1)).toBe('(more live matches may not be shown)');
   });
 
   it('a syncing line whose tie nobody can name yet: no `lead`', () => {

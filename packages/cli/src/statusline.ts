@@ -505,11 +505,8 @@ const MAX_LIVE_EXAMINED = 512;
  * `kind` is the competition's written team kind: a nation side keeps its
  * generated flag, a club side has none (the call states it; nothing is
  * inferred from the records).
- *
- * `team`: an extra team's reader, that team's fixtures alone. Another club's is
- * examined, never sealed, and is no reason to call the list incomplete.
  */
-export function sealFixtures(raw: unknown, kind: TeamKind, team?: Pin): BoundedList<Match> {
+export function sealFixtures(raw: unknown, kind: TeamKind): BoundedList<Match> {
   if (raw === undefined) {
     return { items: [], total: 0, shown: 0, truncated: false, complete: true };
   }
@@ -522,14 +519,13 @@ export function sealFixtures(raw: unknown, kind: TeamKind, team?: Pin): BoundedL
   for (const rec of raw) {
     if (out.length >= MAX_LIVE_CONSIDERED || inspected >= MAX_LIVE_EXAMINED) break;
     inspected++;
-    if (team !== undefined && isOthersMatch(rec, team)) continue;
     if (!isMatchShaped(rec)) {
       readable = false;
       continue;
     }
     const sealed = parsedValue(parseCachedMatch(rec, { events: false, teamKind: kind }));
-    if (sealed && (team === undefined || isPicked(sealed, { team }))) out.push(sealed);
-    else if (!sealed || team === undefined || !isOthersMatch(sealed, team)) readable = false;
+    if (sealed) out.push(sealed);
+    else readable = false;
   }
   const exhausted = inspected === raw.length;
   const complete = exhausted && readable;
@@ -549,7 +545,7 @@ export function liveMatchesFromCache(
   nowMs: number,
   /** The competition's written team kind (see `sealFixtures`), stated by every caller. */
   kind: TeamKind,
-  /** An extra team's reader (see `sealFixtures`): that team's matches alone. */
+  /** An extra team's reader: that team's matches alone. Another club's is examined, never sealed, and is no reason to call the list incomplete. */
   team?: Pin,
 ): BoundedList<Match> {
   return liveRecordsFromCache(state, nowMs, kind, team).list;
@@ -618,9 +614,11 @@ export function liveRecordsFromCache(
   const out: Match[] = [];
   const sources: object[] = [];
   let inspected = 0;
+  // Every record that sealed, kept or not: an extra team's reader pays for the ones that turn out another club's.
+  let sealedCount = 0;
   let readable = true;
   for (let i = 0; i < liveArr.length; i++) {
-    if (out.length >= MAX_LIVE_CONSIDERED || inspected >= MAX_LIVE_EXAMINED) break;
+    if (sealedCount >= MAX_LIVE_CONSIDERED || inspected >= MAX_LIVE_EXAMINED) break;
     inspected++;
     const raw = liveArr[i];
     if (team !== undefined && isOthersMatch(raw, team)) continue;
@@ -635,6 +633,7 @@ export function liveRecordsFromCache(
       continue;
     }
     const sealed = parsedValue(parseCachedMatch(m, { events: false, teamKind: kind }));
+    if (sealed) sealedCount++;
     if (sealed && (team === undefined || isPicked(sealed, { team }))) {
       out.push(sealed);
       sources.push(raw);
@@ -891,13 +890,38 @@ function fitLiveLine(segments: readonly Segment[], overflow: number, complete: b
 }
 
 /**
+ * {@link countdownSchedule} for an extra team: the same cached list merged over
+ * the same schedule, holding that team's fixtures alone. Another team's record
+ * is sealed only when its id is one of this team's fixtures: the feed replaced
+ * that pairing, and the fixture is this team's no longer. Every other one is
+ * examined and left out, so none costs a seal or takes a place in the list.
+ */
+function teamSchedule(raw: unknown, kind: TeamKind, team: Pin, defaultCompetition: boolean): ScheduleRead {
+  const yours = (m: Match) => isPicked(m, { team });
+  const byId = new Map((defaultCompetition ? allFixtures().filter(yours) : []).map((m): [string, Match | undefined] => [m.id, m]));
+  const cachedFixtures: Match[] = [];
+  let inspected = 0;
+  let sealed = 0;
+  for (const rec of Array.isArray(raw) ? raw : []) {
+    if (sealed >= MAX_LIVE_CONSIDERED || inspected >= MAX_LIVE_EXAMINED) break;
+    inspected++;
+    if (!isMatchShaped(rec) || (isOthersMatch(rec, team) && !byId.has(rec.id))) continue;
+    const m = parsedValue(parseCachedMatch(rec, { events: false, teamKind: kind }));
+    if (m) sealed++;
+    if (!m || (!defaultCompetition && !hasLiveWindow(m.status))) continue;
+    byId.set(m.id, yours(m) ? m : undefined);
+    if (yours(m)) cachedFixtures.push(m);
+  }
+  return { cachedFixtures, schedule: [...byId.values()].filter((m) => m !== undefined) };
+}
+
+/**
  * What the countdown and the syncing line read: on the bundled competition
  * the static schedule merged with the refresher's resolved knockout pairings,
  * off it the schedule slice's display records alone (never the bundle). With
- * `team`, an extra team's reader: both hold that team's fixtures alone, and
- * the schedule is always stated (an absent one means the whole bundle); on the
- * bundle they are narrowed AFTER the merge, or a pairing the feed replaced by
- * one without that team would come back from the static schedule.
+ * `team`, an extra team's reader ({@link teamSchedule}): both hold that team's
+ * fixtures alone, and the schedule is always stated (an absent one means the
+ * whole bundle).
  */
 export function countdownSchedule(
   state: CacheState | undefined,
@@ -905,6 +929,8 @@ export function countdownSchedule(
   kind: TeamKind,
   team?: Pin,
 ): ScheduleRead {
+  const raw = defaultCompetition ? state?.fixtures : state?.schedule?.fixtures;
+  if (team !== undefined) return teamSchedule(raw, kind, team, defaultCompetition);
   // Sanitized like the live slice: cached fixtures render on the
   // countdown/syncing lines, so they get the same poisoned-cache defense.
   // Malformed entries (null, {}, missing kickoff/teams) are dropped, never
@@ -912,9 +938,7 @@ export function countdownSchedule(
   // On the bundled competition they are the refresher's resolved knockout
   // pairings; off it, the schedule slice's display records (the knockout slice
   // is the bundle's and is never filled there).
-  const cachedFixtureList = defaultCompetition
-    ? sealFixtures(state?.fixtures, kind)
-    : sealFixtures(state?.schedule?.fixtures, kind, team);
+  const cachedFixtureList = sealFixtures(raw, kind);
   // A partial fixture overlay cannot prove a pairing is absent, but every
   // sealed pairing it does contain is safe to display. Off the bundle, a
   // display record the provider says is postponed, cancelled or FINISHED has
@@ -931,10 +955,6 @@ export function countdownSchedule(
     : defaultCompetition
       ? undefined
       : [];
-  if (team !== undefined) {
-    const yours = (ms: readonly Match[]) => ms.filter((m) => isPicked(m, { team }));
-    return { cachedFixtures: yours(cachedFixtures), schedule: yours(schedule ?? bundle) };
-  }
   return { cachedFixtures, schedule };
 }
 

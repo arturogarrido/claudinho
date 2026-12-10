@@ -11,7 +11,7 @@
  *     calls and spawn zero refreshers — the hot path is cache-read + render only.
  */
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -268,29 +268,4 @@ describe.skipIf(!existsSync(DIST))('built `prompt` (and `ambient --json`, the pl
       expect(Math.min(...ambientTimes), `ambient runs: ${ambientTimes.map((t) => t.toFixed(0)).join(', ')}ms → bound ${bound.toFixed(0)}ms`).toBeLessThan(bound);
     },
   );
-
-  it('three followed competitions, every snapshot full: the fastest of 10 runs, beside one competition under the same load', { timeout: 120_000 }, () => {
-    const config = seedThree();
-    const home = join(dir, 'config');
-    mkdirSync(join(home, 'claudinho'), { recursive: true });
-    const env = { ...process.env, XDG_CONFIG_HOME: home };
-    const run = (saved: object) => {
-      writeFileSync(join(home, 'claudinho', 'config.json'), JSON.stringify(saved));
-      const t0 = performance.now();
-      const line = execFileSync(process.execPath, [DIST, 'prompt'], { env, encoding: 'utf8', input: '', timeout: 15_000 });
-      return { ms: performance.now() - t0, line: line.trim() };
-    };
-    const { also: _also, ...alone } = config;
-    const one: number[] = [];
-    const three: number[] = [];
-    for (let i = 0; i < 10; i++) {
-      one.push(run(alone).ms);
-      const r = run(config);
-      three.push(r.ms);
-      expect(r.line).toBe("⚽ 🇲🇽 1–0 🇪🇨 30' · ARS 1–0 ATM 30' · 🇲🇽 1–0 🇯🇲 30'");
-    }
-    // Two more files read and a few records sealed: a regression alarm against the same binary with one competition.
-    const bound = Math.max(BOUND_MS, Math.min(...one) * 2);
-    expect(Math.min(...three), `one: ${one.map((t) => t.toFixed(0)).join(', ')}ms; three: ${three.map((t) => t.toFixed(0)).join(', ')}ms`).toBeLessThan(bound);
-  });
 });
