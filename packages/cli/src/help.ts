@@ -38,7 +38,7 @@ export const HELP_GROUPS: ReadonlyArray<{ readonly title: string; readonly rows:
   {
     title: 'Setup',
     rows: [
-      ['follow [competition]', 'choose what to follow; --team pins a team, --list shows all, `follow off` forgets'],
+      ['follow [competition]', 'choose what to follow; --team pins a team, --also adds one elsewhere, --list shows all, `follow off` forgets'],
       ['init claude|cursor|codex', 'one-step setup for Claude Code, Cursor CLI or Codex CLI'],
       ['init plugin', 'make room for the Claude Code plugin'],
       ['star', 'how to support Claudinho'],

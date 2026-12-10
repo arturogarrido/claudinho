@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Effective date:** 2026-12-05
+**Effective date:** 2026-12-09
 
 Claudinho is an independent, open-source project: a CLI, a Claude Code / Cursor
 statusline, a Codex CLI footer, a score-aware hook, an MCP server, and a Claude Code plugin that show live
@@ -75,7 +75,8 @@ The behavior differs by component:
 - Your **choice** is a small **config file on your own machine**: `config.json` in your config
   directory (`$XDG_CONFIG_HOME/claudinho`, falling back to `%APPDATA%\claudinho` on Windows and
   `~/.config/claudinho` elsewhere). It holds the competition you chose and, if you pinned one, a
-  team (its provider id, code and name). It is written only by `claudinho follow` (readable by
+  team (its provider id, code and name), and up to two more teams, each with its own competition,
+  if you added them. It is written only by `claudinho follow` (readable by
   you alone), read locally by the CLI, the statusline, the hook and the MCP server, never sent
   anywhere, and `claudinho follow off` deletes it.
 - The **MCP server** keeps its cache **in memory only**: a short-lived in-process cache for
@@ -149,12 +150,16 @@ no file of its own.
 
 ## Data sharing and retention
 
-Claudinho does not sell or share your data, and does not transmit any **user-supplied** data.
-Its only third-party disclosures are the provider request parameters and the transport
+Claudinho does not sell your data or share it with a third party, and sends a third party no
+**user-supplied** data beyond the provider request parameters described above (the competition you
+chose is one). Its only third-party disclosures are those parameters and the transport
 metadata (such as IP address and HTTP headers) described above, inherent to any HTTP request.
 Beside those, the hook and the plugin's `context` option add a short note of public live scores
 beside your prompts, which Claude Code sends to the model with them; the note carries public
-match data alone, though its order can put the team you picked first. It retains nothing on any
+match data alone, though its order can put the team you picked first. The MCP server's replies go
+to the coding client that asked, which may send them to its model: a reply names the competition it
+answers for, the one you saved included, and one to a request for the next match with no team can
+name the teams you saved. It retains nothing on any
 server (there is no server). The only data it retains is local and on your own device: the cache
 and the config file described above, the plugin's last readings in the state Claude Code holds
 for the session and, if you ran a setup command, the one-time settings backup, all under your

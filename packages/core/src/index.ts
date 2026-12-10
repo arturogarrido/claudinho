@@ -331,6 +331,7 @@ export {
   competitionValue,
   deriveTables,
   entryOf,
+  followedTeamsLabel,
   listCompetitions,
   suggestCompetitions,
   SUPPORTED,
@@ -343,7 +344,7 @@ export type {
   ListedCompetition,
 } from './supported';
 export { attachFetchMeta, fetchMeta, type FetchMeta } from './adapters/meta';
-// The user's config file (the saved choice and the pinned team) and the one
+// The user's config file (the saved choice and the pinned teams) and the one
 // bounded reader every file kept on disk goes through: read the same way by the
 // CLI and the MCP server.
 export {
@@ -358,10 +359,13 @@ export {
 export {
   cacheDirFor,
   configPath,
+  MAX_ALSO,
   MAX_CONFIG_BYTES,
+  pinsElsewhere,
   pinUnder,
   readUserConfig,
   savedSlug,
+  type FollowedTeam,
   type NoConfigReason,
   type Pin,
   type UserConfig,

@@ -29,6 +29,7 @@ const EN = {
   'follow.following': "Following: {competition}",
   'follow.saved': "Saved choice: {competition}",
   'follow.team': "Team: {team}",
+  'follow.also': 'Also: {team} in {competition}',
   'follow.path': "Saved in {path}",
   'follow.file': "Config file: {path}",
   'follow.envWins': "CLAUDINHO_COMPETITION is set, and it wins over the saved choice while it is.",
@@ -36,6 +37,7 @@ const EN = {
   'follow.flagWins': '--competition decides this command; the saved choice decides the next one without it.',
   'follow.flagEnvWins': '--competition decides this command; without it CLAUDINHO_COMPETITION decides, then the saved choice.',
   'follow.savedTeam': 'Saved team: {team}',
+  'follow.savedAlso': 'Saved extra team: {team} in {competition}',
   'follow.teamEnvWins': 'CLAUDINHO_TEAM is set, and it wins over the saved team while it is.',
   'follow.teamEnv': 'CLAUDINHO_TEAM is set, and the team-taking commands take it as their team while it is.',
   'follow.teamEnvRefused': 'CLAUDINHO_TEAM is set but names no team; the team-taking commands refuse it while it is set.',
@@ -57,8 +59,16 @@ const EN = {
   'follow.removed': "Saved choice removed ({path}).",
   'follow.nothingToRemove': "No saved choice to remove ({path} does not exist).",
   'follow.cannotRemove': "Could not remove {path}: it is not a file.",
-  'follow.usage': "Usage: claudinho follow <alias> [--team <name>] · claudinho follow --list · claudinho follow off",
+  'follow.dropped': 'Removed from your saved teams: {team} in {competition}.',
+  'follow.usage': "Usage: claudinho follow <alias> [--team <name>] · claudinho follow --also <alias> --team <name> · claudinho follow --drop <alias> · claudinho follow --list · claudinho follow off",
   'follow.teamUsage': "Usage: claudinho follow <alias> --team <name> (no saved competition to pin a team in).",
+  'follow.mainChanged': 'The saved competition changed while the team was being looked up, so nothing was saved. Run it again.',
+  'follow.alsoNeedsTeam': 'An extra competition needs a team: claudinho follow --also {alias} --team <name>',
+  'follow.alsoIsMain': '{competition} is your saved competition: claudinho follow {alias} --team <name> pins a team there.',
+  'follow.alsoFull': 'You have three saved already ({list}). Drop one first: claudinho follow --drop <competition>',
+  'follow.alsoNoMain': 'Save a competition first: claudinho follow <alias>. Then add this one.',
+  'follow.dropMain': '{competition} is your saved competition: claudinho follow <alias> changes it, and claudinho follow off forgets it.',
+  'follow.dropNone': 'You have no extra team in {competition}: claudinho follow shows the ones you have.',
   'follow.reason.absent': "No saved choice: there is no config file yet.",
   'follow.reason.symlink': "No saved choice: the config file is a symlink, which is never followed.",
   'follow.reason.unreadable': "No saved choice: the config file could not be read (not a regular file, too large, or no permission).",
@@ -66,6 +76,7 @@ const EN = {
   'follow.reason.version': "No saved choice: the config file has no supported version (version 1 expected).",
   'follow.reason.competition': "No saved choice: the config file names no competition Claudinho knows.",
   'follow.list.title': "Competitions (claudinho follow <alias>; › the one followed):",
+  'follow.list.titleAlso': 'Competitions (claudinho follow <alias>; › the one followed, + an extra one, with your team):',
   'follow.list.nations': "nations",
   'follow.list.clubs': "clubs",
   'follow.list.notYet': "not yet: {list}",
@@ -109,6 +120,7 @@ const ES: Dict = {
   'follow.following': "Siguiendo: {competition}",
   'follow.saved': "Elección guardada: {competition}",
   'follow.team': "Equipo: {team}",
+  'follow.also': 'También: {team} en {competition}',
   'follow.path': "Guardado en {path}",
   'follow.file': "Archivo de configuración: {path}",
   'follow.envWins': "CLAUDINHO_COMPETITION está definida y manda sobre la elección guardada mientras lo esté.",
@@ -116,6 +128,7 @@ const ES: Dict = {
   'follow.flagWins': '--competition decide este comando; la elección guardada decide el siguiente sin él.',
   'follow.flagEnvWins': '--competition decide este comando; sin él decide CLAUDINHO_COMPETITION, y después la elección guardada.',
   'follow.savedTeam': 'Equipo guardado: {team}',
+  'follow.savedAlso': 'Equipo adicional guardado: {team} en {competition}',
   'follow.teamEnvWins': 'CLAUDINHO_TEAM está definida y manda sobre el equipo guardado mientras lo esté.',
   'follow.teamEnv': 'CLAUDINHO_TEAM está definida y los comandos que toman un equipo la toman como su equipo mientras lo esté.',
   'follow.teamEnvRefused': 'CLAUDINHO_TEAM está definida pero no nombra ningún equipo; los comandos que toman un equipo la rechazan mientras esté definida.',
@@ -137,8 +150,16 @@ const ES: Dict = {
   'follow.removed': "Elección guardada eliminada ({path}).",
   'follow.nothingToRemove': "No hay elección guardada que eliminar ({path} no existe).",
   'follow.cannotRemove': "No se pudo eliminar {path}: no es un archivo.",
-  'follow.usage': "Uso: claudinho follow <alias> [--team <nombre>] · claudinho follow --list · claudinho follow off",
+  'follow.dropped': 'Quitado de tus equipos guardados: {team} en {competition}.',
+  'follow.usage': "Uso: claudinho follow <alias> [--team <nombre>] · claudinho follow --also <alias> --team <nombre> · claudinho follow --drop <alias> · claudinho follow --list · claudinho follow off",
   'follow.teamUsage': "Uso: claudinho follow <alias> --team <nombre> (no hay competición guardada en la que fijar un equipo).",
+  'follow.mainChanged': 'La competición guardada cambió mientras se buscaba el equipo, así que no se guardó nada. Repite el comando.',
+  'follow.alsoNeedsTeam': 'Una competición adicional necesita un equipo: claudinho follow --also {alias} --team <nombre>',
+  'follow.alsoIsMain': '{competition} es tu competición guardada: claudinho follow {alias} --team <nombre> fija un equipo en ella.',
+  'follow.alsoFull': 'Ya tienes tres guardadas ({list}). Quita una antes: claudinho follow --drop <competición>',
+  'follow.alsoNoMain': 'Guarda primero una competición: claudinho follow <alias>. Después añade esta.',
+  'follow.dropMain': '{competition} es tu competición guardada: claudinho follow <alias> la cambia, y claudinho follow off la olvida.',
+  'follow.dropNone': 'No tienes ningún equipo adicional en {competition}: claudinho follow muestra los que tienes.',
   'follow.reason.absent': "Sin elección guardada: aún no hay archivo de configuración.",
   'follow.reason.symlink': "Sin elección guardada: el archivo de configuración es un enlace simbólico, que nunca se sigue.",
   'follow.reason.unreadable': "Sin elección guardada: no se pudo leer el archivo de configuración (no es un archivo normal, es demasiado grande o no hay permiso).",
@@ -146,6 +167,7 @@ const ES: Dict = {
   'follow.reason.version': "Sin elección guardada: el archivo de configuración no tiene una versión admitida (se espera la versión 1).",
   'follow.reason.competition': "Sin elección guardada: el archivo de configuración no nombra ninguna competición que Claudinho conozca.",
   'follow.list.title': "Competiciones (claudinho follow <alias>; › la que sigues):",
+  'follow.list.titleAlso': 'Competiciones (claudinho follow <alias>; › la que sigues, + una adicional, con tu equipo):',
   'follow.list.nations': "selecciones",
   'follow.list.clubs': "clubes",
   'follow.list.notYet': "aún no: {list}",
@@ -181,6 +203,7 @@ const PT: Dict = {
   'follow.following': "Seguindo: {competition}",
   'follow.saved': "Escolha salva: {competition}",
   'follow.team': "Time: {team}",
+  'follow.also': 'Também: {team} em {competition}',
   'follow.path': "Salvo em {path}",
   'follow.file': "Arquivo de configuração: {path}",
   'follow.envWins': "CLAUDINHO_COMPETITION está definida e prevalece sobre a escolha salva enquanto estiver.",
@@ -188,6 +211,7 @@ const PT: Dict = {
   'follow.flagWins': '--competition decide este comando; a escolha salva decide o próximo sem ele.',
   'follow.flagEnvWins': '--competition decide este comando; sem ele decide CLAUDINHO_COMPETITION, e depois a escolha salva.',
   'follow.savedTeam': 'Time salvo: {team}',
+  'follow.savedAlso': 'Time adicional salvo: {team} em {competition}',
   'follow.teamEnvWins': 'CLAUDINHO_TEAM está definida e prevalece sobre o time salvo enquanto estiver.',
   'follow.teamEnv': 'CLAUDINHO_TEAM está definida e os comandos que recebem um time a usam como seu time enquanto estiver.',
   'follow.teamEnvRefused': 'CLAUDINHO_TEAM está definida mas não nomeia nenhum time; os comandos que recebem um time a recusam enquanto estiver definida.',
@@ -209,8 +233,16 @@ const PT: Dict = {
   'follow.removed': "Escolha salva removida ({path}).",
   'follow.nothingToRemove': "Nenhuma escolha salva para remover ({path} não existe).",
   'follow.cannotRemove': "Não foi possível remover {path}: não é um arquivo.",
-  'follow.usage': "Uso: claudinho follow <alias> [--team <nome>] · claudinho follow --list · claudinho follow off",
+  'follow.dropped': 'Removido dos seus times salvos: {team} em {competition}.',
+  'follow.usage': "Uso: claudinho follow <alias> [--team <nome>] · claudinho follow --also <alias> --team <nome> · claudinho follow --drop <alias> · claudinho follow --list · claudinho follow off",
   'follow.teamUsage': "Uso: claudinho follow <alias> --team <nome> (nenhuma competição salva para fixar um time).",
+  'follow.mainChanged': 'A competição salva mudou enquanto o time era procurado, então nada foi salvo. Repita o comando.',
+  'follow.alsoNeedsTeam': 'Uma competição adicional precisa de um time: claudinho follow --also {alias} --team <nome>',
+  'follow.alsoIsMain': '{competition} é a sua competição salva: claudinho follow {alias} --team <nome> fixa um time nela.',
+  'follow.alsoFull': 'Você já tem três salvas ({list}). Remova uma antes: claudinho follow --drop <competição>',
+  'follow.alsoNoMain': 'Salve primeiro uma competição: claudinho follow <alias>. Depois adicione esta.',
+  'follow.dropMain': '{competition} é a sua competição salva: claudinho follow <alias> a troca, e claudinho follow off a esquece.',
+  'follow.dropNone': 'Você não tem nenhum time adicional em {competition}: claudinho follow mostra os que você tem.',
   'follow.reason.absent': "Sem escolha salva: ainda não há arquivo de configuração.",
   'follow.reason.symlink': "Sem escolha salva: o arquivo de configuração é um link simbólico, que nunca é seguido.",
   'follow.reason.unreadable': "Sem escolha salva: não foi possível ler o arquivo de configuração (não é um arquivo comum, é grande demais ou sem permissão).",
@@ -218,6 +250,7 @@ const PT: Dict = {
   'follow.reason.version': "Sem escolha salva: o arquivo de configuração não tem uma versão suportada (espera-se a versão 1).",
   'follow.reason.competition': "Sem escolha salva: o arquivo de configuração não nomeia nenhuma competição que o Claudinho conheça.",
   'follow.list.title': "Competições (claudinho follow <alias>; › a que você segue):",
+  'follow.list.titleAlso': 'Competições (claudinho follow <alias>; › a que você segue, + uma adicional, com o seu time):',
   'follow.list.nations': "seleções",
   'follow.list.clubs': "clubes",
   'follow.list.notYet': "ainda não: {list}",
@@ -253,6 +286,7 @@ const FR: Dict = {
   'follow.following': "Suivie : {competition}",
   'follow.saved': "Choix enregistré : {competition}",
   'follow.team': "Équipe : {team}",
+  'follow.also': 'Aussi : {team} en {competition}',
   'follow.path': "Enregistré dans {path}",
   'follow.file': "Fichier de configuration : {path}",
   'follow.envWins': "CLAUDINHO_COMPETITION est définie et l'emporte sur le choix enregistré tant qu'elle l'est.",
@@ -260,6 +294,7 @@ const FR: Dict = {
   'follow.flagWins': '--competition décide de cette commande ; le choix enregistré décide de la suivante sans lui.',
   'follow.flagEnvWins': '--competition décide de cette commande ; sans lui CLAUDINHO_COMPETITION décide, puis le choix enregistré.',
   'follow.savedTeam': 'Équipe enregistrée : {team}',
+  'follow.savedAlso': 'Équipe supplémentaire enregistrée : {team} en {competition}',
   'follow.teamEnvWins': "CLAUDINHO_TEAM est définie et l'emporte sur l'équipe enregistrée tant qu'elle l'est.",
   'follow.teamEnv': "CLAUDINHO_TEAM est définie et les commandes qui prennent une équipe la prennent comme équipe tant qu'elle l'est.",
   'follow.teamEnvRefused': "CLAUDINHO_TEAM est définie mais ne nomme aucune équipe ; les commandes qui prennent une équipe la refusent tant qu'elle est définie.",
@@ -281,8 +316,16 @@ const FR: Dict = {
   'follow.removed': "Choix enregistré supprimé ({path}).",
   'follow.nothingToRemove': "Aucun choix enregistré à supprimer ({path} n'existe pas).",
   'follow.cannotRemove': "Impossible de supprimer {path} : ce n'est pas un fichier.",
-  'follow.usage': "Usage : claudinho follow <alias> [--team <nom>] · claudinho follow --list · claudinho follow off",
+  'follow.dropped': 'Retiré de vos équipes enregistrées : {team} en {competition}.',
+  'follow.usage': "Usage : claudinho follow <alias> [--team <nom>] · claudinho follow --also <alias> --team <nom> · claudinho follow --drop <alias> · claudinho follow --list · claudinho follow off",
   'follow.teamUsage': "Usage : claudinho follow <alias> --team <nom> (aucune compétition enregistrée où épingler une équipe).",
+  'follow.mainChanged': "La compétition enregistrée a changé pendant la recherche de l'équipe : rien n'a été enregistré. Relancez la commande.",
+  'follow.alsoNeedsTeam': 'Une compétition supplémentaire demande une équipe : claudinho follow --also {alias} --team <nom>',
+  'follow.alsoIsMain': '{competition} est votre compétition enregistrée : claudinho follow {alias} --team <nom> y épingle une équipe.',
+  'follow.alsoFull': "Vous en avez déjà trois enregistrées ({list}). Retirez-en une d'abord : claudinho follow --drop <compétition>",
+  'follow.alsoNoMain': "Enregistrez d'abord une compétition : claudinho follow <alias>. Ajoutez ensuite celle-ci.",
+  'follow.dropMain': "{competition} est votre compétition enregistrée : claudinho follow <alias> la change, et claudinho follow off l'oublie.",
+  'follow.dropNone': "Vous n'avez pas d'équipe supplémentaire en {competition} : claudinho follow montre celles que vous avez.",
   'follow.reason.absent': "Aucun choix enregistré : il n'y a pas encore de fichier de configuration.",
   'follow.reason.symlink': "Aucun choix enregistré : le fichier de configuration est un lien symbolique, qui n'est jamais suivi.",
   'follow.reason.unreadable': "Aucun choix enregistré : le fichier de configuration n'a pas pu être lu (pas un fichier ordinaire, trop grand ou sans permission).",
@@ -290,6 +333,7 @@ const FR: Dict = {
   'follow.reason.version': "Aucun choix enregistré : le fichier de configuration n'a pas de version prise en charge (version 1 attendue).",
   'follow.reason.competition': "Aucun choix enregistré : le fichier de configuration ne nomme aucune compétition que Claudinho connaît.",
   'follow.list.title': "Compétitions (claudinho follow <alias> ; › celle suivie) :",
+  'follow.list.titleAlso': 'Compétitions (claudinho follow <alias> ; › celle suivie, + une supplémentaire, avec votre équipe) :',
   'follow.list.nations': "sélections",
   'follow.list.clubs': "clubs",
   'follow.list.notYet': "pas encore : {list}",
@@ -300,7 +344,10 @@ const FR: Dict = {
 const CATALOGS: Record<string, Dict> = { en: EN, es: ES, pt: PT, fr: FR };
 
 /**
- * Translator bound to a locale, with simple {placeholder} interpolation. A key
+ * Translator bound to a locale, with simple {placeholder} interpolation, in
+ * ONE pass over the template, as core's `t` does it: a value is inserted as it
+ * is and never read again as a template, so a team's name that looks like a
+ * placeholder is printed as it is; a placeholder with no value stays. A key
  * this catalog does not hold is core's (`t`): the strings the CLI and the MCP
  * text both print (a match line's status tokens, the list titles, `next`'s
  * label) live there once, never spelled here too.
@@ -315,10 +362,8 @@ export function makeT(lang: string) {
   return (key: string, vars?: Record<string, string>): string => {
     const own = dict[key] ?? en[key];
     if (own === undefined) return coreT(coreLang, key, vars);
-    let s = own;
-    // replaceAll (matching core's t()) so a repeated placeholder fills every slot.
-    if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, v);
-    return s;
+    if (!vars) return own;
+    return own.replace(/\{(\w+)\}/g, (whole, name: string) => (Object.hasOwn(vars, name) ? (vars[name] as string) : whole));
   };
 }
 

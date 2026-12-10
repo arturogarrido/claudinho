@@ -127,6 +127,8 @@ export function buildProgram(): Command {
     .description('choose the competition every surface follows (saved); `follow` shows it, `follow off` forgets it')
     .argument('[competition]', 'an alias such as premier-league, its name or a short form (epl), an ESPN slug such as eng.1, or "off"')
     .option('--team <name>', "pin a team of that competition (the default for `next`, first on the statusline)")
+    .option('--also <competition>', 'also follow a team in another competition (with --team); up to two')
+    .option('--drop <competition>', 'stop following an extra team')
     .option('--list', 'list the supported competitions, the one followed marked')
     .action(async (competition, opts, cmd) => {
       try {

@@ -460,6 +460,15 @@ export function competitionLabel(slug: string, table: readonly CompetitionEntry[
   return entryOf(slug, table)?.name ?? slug;
 }
 
+/**
+ * Several saved teams in one sentence, each with the competition it is pinned
+ * in: `Guadalajara (Liga MX), Arsenal (Champions League)`. The one spelling
+ * the CLI's usage sentence and the MCP server's no-team error share.
+ */
+export function followedTeamsLabel(teams: ReadonlyArray<{ readonly competition: string; readonly team: { readonly name: string } }>): string {
+  return teams.map(({ competition, team }) => `${team.name} (${competitionLabel(competition)})`).join(', ');
+}
+
 /** One competition as a listing states it. */
 export interface ListedCompetition {
   readonly slug: string;

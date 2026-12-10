@@ -11,7 +11,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { cacheDirFor, configPath, lookAtSmallFile, readSmallFile, readUserConfig, resolveCompetition } from '../src';
+import { cacheDirFor, configPath, lookAtSmallFile, MAX_CONFIG_BYTES, readSmallFile, readUserConfig, resolveCompetition } from '../src';
 
 const tmp = mkdtempSync(join(tmpdir(), 'claudinho-config-'));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -84,8 +84,8 @@ describe('the read', () => {
     const bom = readUserConfig(write('bom.json', `\uFEFF${JSON.stringify({ version: 1, competition: 'eng.1' })}`));
     expect(bom).toEqual({ kind: 'read', config: { version: 1, competition: 'eng.1' } });
     expect(readUserConfig(write('strv.json', JSON.stringify({ version: '1', competition: 'eng.1' })))).toEqual({ kind: 'none', reason: 'version' });
-    const exact = JSON.stringify({ version: 1, competition: 'eng.1', pad: 'x'.repeat(4096 - 60) }).padEnd(4096, ' ');
-    expect(exact.length).toBe(4096);
+    const exact = JSON.stringify({ version: 1, competition: 'eng.1', pad: 'x'.repeat(MAX_CONFIG_BYTES - 60) }).padEnd(MAX_CONFIG_BYTES, ' ');
+    expect(exact.length).toBe(MAX_CONFIG_BYTES);
     expect(readUserConfig(write('exact.json', exact))).toEqual({ kind: 'read', config: { version: 1, competition: 'eng.1' } });
     expect(readUserConfig(write('over.json', `${exact} `))).toEqual({ kind: 'none', reason: 'unreadable' });
   });
@@ -137,7 +137,7 @@ describe('the read', () => {
     const dir = join(tmp, 'dir.json');
     mkdirSync(dir);
     expect(readUserConfig(dir)).toEqual({ kind: 'none', reason: 'unreadable' });
-    const big = write('big.json', JSON.stringify({ ...valid, pad: 'x'.repeat(5000) }));
+    const big = write('big.json', JSON.stringify({ ...valid, pad: 'x'.repeat(MAX_CONFIG_BYTES) }));
     expect(readUserConfig(big)).toEqual({ kind: 'none', reason: 'unreadable' });
   });
 

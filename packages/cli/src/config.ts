@@ -44,12 +44,13 @@ export interface CliConfig {
    */
   selection: CompetitionSelection;
   /**
-   * The team the user pinned with `claudinho follow <alias> --team <name>`,
-   * set ONLY when the selected competition IS the file's competition (an alias
-   * and its slug are one), whoever chose it: the file, the flag or the
-   * environment. The pin belongs to its competition, not to the source that
-   * chose it; under another competition it does not apply. Absent on a config
-   * built by hand.
+   * The team the user pinned in the selected competition, set ONLY when the
+   * file pins one there (core `pinUnder`): the main team (`claudinho follow
+   * <alias> --team <name>`) when that competition IS the file's main one (an
+   * alias and its slug are one), an extra entry's (`follow --also`) when it is
+   * the entry's, whoever chose it: the file, the flag or the environment. A
+   * pin belongs to its competition, not to the source that chose it; under
+   * another competition it does not apply. Absent on a config built by hand.
    */
   pin?: Pin;
   /**
@@ -114,8 +115,11 @@ function pickMarkets(explicit?: boolean): boolean {
 /**
  * The user's config file, read ONCE per invocation, here at the edge: its path
  * (core `configPath`, from this process's environment and home) and core's
- * one no-follow bounded read of it (`readUserConfig`). Never throws, never
- * waits; the file is never written here (only `follow` writes it).
+ * one no-follow bounded read of it (`readUserConfig`). `follow` alone reads it
+ * a second time, when it resolved a team: that can take seconds, and it makes
+ * its change to the file as it is then, so what it does not name stays as a
+ * `follow` wrote it meanwhile (`cmdFollow`). Never throws, never waits; the
+ * file is never written here (only `follow` writes it).
  */
 export function readSavedChoice(): { path: string; read: UserConfigRead } {
   const path = configPath(process.env, process.platform, homedir());
@@ -142,8 +146,9 @@ export function resolveConfig(opts: RawGlobalOpts, saved = readSavedChoice()): C
     opts.lang && !isLang(opts.lang) ? opts.lang : undefined;
   // The ONE place the CLI decides the competition (see `edgeSelection`).
   const selection = edgeSelection(opts, saved.read);
-  // The pin belongs to its competition (core `pinUnder`, MCP's rule too): it
-  // applies whenever the selected competition is the file's, whoever chose it.
+  // A pin belongs to its competition (core `pinUnder`, MCP's rule too): it
+  // applies whenever the selected competition is the one the file pins it in,
+  // the main one or an extra entry's, whoever chose it.
   const team = pinUnder(selection.kind === 'selected' ? selection.slug : undefined, saved.read.kind === 'read' ? saved.read.config : undefined);
   const pin = team ? { pin: team } : {};
   return {
