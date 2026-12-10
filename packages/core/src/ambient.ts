@@ -14,6 +14,18 @@
  *   - a value that is no competition, or a failure anywhere: `line` (the
  *     statusline's empty line) and `empty: true` alone, no view;
  *   - a selected competition: an {@link AmbientView}.
+ *
+ * A reader that ASKS for the extra teams the user saved (`claudinho follow
+ * --also`), with `CLAUDINHO_AMBIENT_ALSO=1` in the command's environment, gets
+ * them while they are in effect (the saved choice decided the competition and
+ * `CLAUDINHO_TEAM` is unset): what describes the LINE is then across every
+ * followed team (`line`, `lineParts`, `idle`, `empty`, `syncing`, `context`,
+ * `attribution`), what describes a SNAPSHOT stays the main competition's, and
+ * two keys come last, `lead` and `also`. Any other reader, and any other value,
+ * gets the object of the main competition alone, without them. It is a
+ * program's request for the command it runs, never a setting of the user's: who
+ * makes it reads `lead` and `also`, because the line can name a match that the
+ * main competition's keys (`live`, `next`) do not hold.
  */
 import type { CompetitionKey } from './competition';
 import type { Lang, MomentWords } from './i18n';
@@ -105,6 +117,27 @@ export type AmbientMatch = Match & {
  */
 export const AMBIENT_API = 1;
 
+/**
+ * An extra saved team (`claudinho follow --also`) as the view lists it
+ * (`also`): its competition, the team, and its own snapshot, every key read by
+ * the rules of the view's key of the same name. You follow a team there, not
+ * the competition: `live`, `finished` and `next` hold that team's matches
+ * alone, and say nothing of any other club's.
+ */
+export interface AmbientAlso
+  extends Pick<
+    AmbientView,
+    'competition' | 'live' | 'finished' | 'current' | 'next' | 'degraded' | 'source' | 'updatedAt' | 'staleAfter'
+  > {
+  /** The saved team, which every record of `live` has as `picked` and `pinned`. */
+  readonly pick: Pin;
+  /**
+   * This team's own fixture is inside its window and no live match of its own was read: what the view's `syncing`
+   * says of the LINE, said of this entry (the line may name another match). Its `current` is then false.
+   */
+  readonly syncing: boolean;
+}
+
 /** The ambient view of a selected competition, its keys in this order. */
 export interface AmbientView {
   /** The contract's number, {@link AMBIENT_API}. */
@@ -148,11 +181,16 @@ export interface AmbientView {
   /**
    * The line is the syncing line (`live · syncing…`): a fixture is inside its window and no live match was read
    * whole. Said by the line's own rule (`syncingWindow`), never read from the text; `next` is decided apart from it,
-   * so a syncing view can carry a later fixture there. A program polls at the live pace while this is true. An added
-   * key: `api` stays 1; a CLI before it states none.
+   * so a syncing view can carry a later fixture there. A program polls at the live pace while this is true. With extra
+   * teams asked for, it is still the LINE's: true for an extra team's fixture, false while the line shows any live
+   * match, the main competition syncing behind it or not (`current` says that). An added key: `api` stays 1; a CLI
+   * before it states none.
    */
   readonly syncing: boolean;
-  /** The hook's block, as `claudinho hook` prints it while a match is live; `null` when it prints nothing. */
+  /**
+   * The hook's block, as `claudinho hook` prints it while a match is live; `null` when it prints nothing. With extra
+   * teams asked for, their matches are in it, each of those lines ending with its competition's name.
+   */
   readonly context: string | null;
   /**
    * The live matches the statusline reads (a believed snapshot's, inside the
@@ -161,8 +199,8 @@ export interface AmbientView {
    * is "not known". An empty list is "nothing on" ONLY beside `current: true`:
    * with `current: false` (no snapshot, a stale one, a stamp the reader does
    * not believe, a degraded one, one whose read was not whole or that does
-   * not say, the syncing window) it says nothing about
-   * play, a match may be on (`line` is the authority: it prints
+   * not say, an empty list whose scan was not whole, the syncing window) it
+   * says nothing about play, a match may be on (`line` is the authority: it prints
    * `live · syncing…` in the window), and a program must never read
    * `complete && items.length === 0` alone as "nothing on". A degraded
    * snapshot (the last read failed) may still carry a live record: it is
@@ -189,8 +227,13 @@ export interface AmbientView {
    * snapshot states that the read that filled its live slice was whole (a read
    * that was not, an unreadable record left out beside readable ones, is never
    * current; nor is a snapshot that does not say, written before 0.11.2, until
-   * one refresh cycle rewrites it), and the line is not syncing: then, and
-   * only then, an empty list means the feed said nothing is in play.
+   * one refresh cycle rewrites it), an empty list was scanned whole (one cut
+   * at the reader's cap, or left empty by a record nobody could read, is not
+   * current), and this snapshot is not in its own syncing window: then, and only then, an empty list means the feed said
+   * nothing is in play. With no extra team that window is the line's
+   * (`syncing`); with extra teams asked for it is still the main competition's
+   * alone, so another team syncing does not make this false, nor another
+   * team's live match hide that the main competition syncs.
    */
   readonly current: boolean;
   /**
@@ -198,7 +241,9 @@ export interface AmbientView {
    * preference's first), whether or not a match is in play now; `null` when
    * there is none to count down to. A fixture ahead, or a DUE one (still
    * scheduled, its kickoff passed by at most 30 minutes, not held by the
-   * snapshot's record of play: the line reads "now"); never one in play.
+   * snapshot's record of play: the line reads "now"); never one in play. With
+   * extra teams asked for, the main competition's own; the line may count down
+   * to another team's sooner match (`lead`).
    */
   readonly next: Match | null;
   /**
@@ -249,9 +294,10 @@ export interface AmbientView {
   /**
    * The provider's attribution sentence, in English as every ambient string:
    * core's `live.data` copy with `liveSourceLabel(source)` (`Live data:
-   * ESPN`), when the snapshot names a provider (`source` is a string) AND
-   * the line is neither the sign-off (`idle`) nor nothing known (`empty`);
-   * `null` otherwise: no snapshot, the sign-off (made from the bundled clock),
+   * ESPN`), when the snapshot (with extra teams asked for, the one that holds
+   * the match the line names first, or the main one when it names none) names a provider (`source` is a string) AND the line is
+   * neither the sign-off (`idle`) nor nothing known (`empty`); `null`
+   * otherwise: no snapshot, the sign-off (made from the bundled clock),
    * nothing known. `degraded` does not decide: a degraded snapshot still shows
    * a live row an earlier read served, or a countdown to a fixture discovery
    * read; nor does a read that was not whole. A limit: on the bundled
@@ -260,4 +306,18 @@ export interface AmbientView {
    * edition is over.
    */
   readonly attribution: string | null;
+  /**
+   * The match the line names FIRST (in play, syncing or counted down to): its
+   * competition's slug and its id, or `null` when it names none (nothing known,
+   * the sign-off, a syncing line with no matchup). Said of the line before any
+   * fit, so a reader that opens it never works out the line's order. Present
+   * only with {@link also}.
+   */
+  readonly lead?: { readonly competition: string; readonly id: string } | null;
+  /**
+   * The extra saved teams in effect, in the file's order, each with its own
+   * snapshot. Present only for a reader that asked, with at least one in effect
+   * (see the module's header): absent, never empty.
+   */
+  readonly also?: readonly AmbientAlso[];
 }

@@ -585,6 +585,24 @@ describe('club rendering — the cache-only surfaces (statusline, hook, vibe)', 
       expect(text()).toContain("⚽ 🇦🇱 2–1 🇱🇻 50'");
     });
 
+    it('a club followed beside a nations competition (`follow --also`): its own line by codes and names, the nation by flags', () => {
+      const at = new Date();
+      const stamped = (m: Match) => ({ ...m, kickoff: new Date(at.getTime() - 50 * 60_000).toISOString(), updatedAt: at.toISOString() });
+      writeState(snapshot('uefa.nations', [stamped(albania())], at));
+      writeState(snapshot('eng.1', [stamped(live({ id: '800000011' }))], at));
+      const config = { version: 1 as const, competition: 'uefa.nations', also: [{ competition: 'eng.1', team: { id: 'espn:359', code: 'ARS', name: 'Arsenal' } }] };
+      const both = ctxOf('uefa.nations', { userConfig: { path: '', read: { kind: 'read', config } } });
+      cmdPrompt(both, { cursor: undefined });
+      expect(text().trim()).toBe("⚽ ARS 2–1 CHE 50' · 🇦🇱 2–1 🇱🇻 50'");
+      writes = [];
+      cmdHook(both);
+      expect(text()).toContain("\nArsenal 2–1 Chelsea (50') · Premier League\n🇦🇱 Albania 2–1 Latvia 🇱🇻 (50')");
+      noLeak(text(), 'hook');
+      writes = [];
+      cmdVibe({ ...both, cfg: { ...both.cfg, json: true } });
+      expect(parsedOut().live).toBe("ARS 2–1 CHE 50'");
+    });
+
     it('`vibe`: the live segment by codes in text and `--json`; by flags for a nation off the bundle', () => {
       seed('eng.1', [live()]);
       cmdVibe(ctxOf('eng.1'));

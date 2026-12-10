@@ -655,7 +655,7 @@ describe('a request for an extra entry\'s competition uses the team pinned there
     expect(await refused(() => cmdNext(undefined, ctxOf(undefined, { competition: 'laliga' })))).toBe("Usage: claudinho next <team> (the pinned team, Arsenal, is Champions League's, not this competition's)");
   });
 
-  it('the ambient surfaces prefer it under an override naming its competition, and are as they were under the saved choice', () => {
+  it('the ambient surfaces prefer it under an override naming its competition, and show it beside the saved choice', () => {
     const live = [
       match({ id: '800000002', kickoff: '2026-10-10T14:10:00.000Z', home: { id: 'espn:83', code: 'BAR', name: 'Barcelona' }, away: { id: 'espn:86', code: 'RMA', name: 'Real Madrid' }, status: 'LIVE', minute: 50, score: { home: 1, away: 0 } }),
       match({ kickoff: '2026-10-10T14:20:00.000Z', status: 'LIVE', minute: 40, score: { home: 2, away: 1 } }),
@@ -682,8 +682,12 @@ describe('a request for an extra entry\'s competition uses the team pinned there
     const before = surfaces();
     for (const said of Object.values(before)) expect(said).toMatch(/BAR|Barcelona/);
     put({ version: 1, competition: 'mex.1', team: GDL, also: [CL_ARS] });
-    // Under the saved choice: byte for byte what they were with no extra entry.
-    expect(surfaces()).toEqual(before);
+    // Under the saved choice they show it too (`ambient-across.test.ts` is theirs); `ambient --json` for a reader that did not ask does not.
+    const beside = surfaces();
+    expect(beside.ambient).toBe(before.ambient);
+    expect(beside.prompt).toMatch(/^⚽ ARS 2–1 CHE 40' · BAR/);
+    expect(beside.hook.split('\n')[1]).toBe("Arsenal 2–1 Chelsea (40') · Champions League");
+    expect(beside.vibe).toContain("ARS 2–1 CHE 40'");
     process.env.CLAUDINHO_COMPETITION = 'champions-league';
     const now = surfaces();
     draw.mockRestore();

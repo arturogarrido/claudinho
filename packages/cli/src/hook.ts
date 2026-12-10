@@ -10,9 +10,9 @@
  * only, no network) and must NEVER fail in a way that blocks the prompt. The
  * caller always exits 0.
  */
-import { lookupTeam, scoreline, withFlag, type Match, type Team, type TeamKind } from '@claudinho/core';
+import { competitionLabel, lookupTeam, scoreline, withFlag, type Match, type Team, type TeamKind } from '@claudinho/core';
 import type { readState } from './cache';
-import { type AmbientPick, defaultTeamKind, liveMatchesFromCache, pickAmbientMatch } from './statusline';
+import { alsoLive, type AlsoTeam, type AmbientPick, defaultTeamKind, liveListsWhole, liveMatchesFromCache, yoursFirst } from './statusline';
 
 /**
  * Live matches listed in the hook's context. Well above any real simultaneity
@@ -49,10 +49,16 @@ function boundContext(text: string, marker = ''): string {
 
 export interface HookOpts {
   /**
-   * Whose match is listed first (`pickAmbientMatch`, the statusline's one
-   * rule): `CLAUDINHO_TEAM` by code, else the saved pin. The others follow.
+   * Whose match is listed first (`yoursFirst`, the statusline's one order):
+   * `CLAUDINHO_TEAM` by code, else the saved pin. The others follow.
    */
   pick?: AmbientPick;
+  /**
+   * The extra saved teams in effect, each with its own competition's snapshot
+   * (`PromptOpts.also`): their matches come next, each line naming its
+   * competition, since the block no longer speaks of one alone.
+   */
+  also?: readonly AlsoTeam[];
   /** Render emoji flags (default true); false → names only, for flagless terminals. */
   flags?: boolean;
   now?: Date;
@@ -132,11 +138,12 @@ export function renderHook(
   const kind = opts.teamKind ?? defaultTeamKind(opts.defaultCompetition);
 
   const liveList = liveMatchesFromCache(state, now.getTime(), kind);
+  const extras = alsoLive(opts.also, now.getTime());
+  // The user's teams first, if any; the others kept (the one ambient order).
+  const { ordered: live } = yoursFirst(liveList.items, opts.pick, extras);
   // A malformed cache record does not establish that live scores are down.
   // Outside a match window the hook's contract is still zero added tokens.
-  if (liveList.items.length === 0) return '';
-  // The user's team first, if any; the others kept (the one ambient rule).
-  const live: Match[] = pickAmbientMatch(liveList.items, opts.pick);
+  if (live.length === 0) return '';
 
   // Bound the RECORD COUNT. This text is injected into Claude's context on
   // every prompt submit, and while each field is capped, nothing capped how
@@ -145,10 +152,16 @@ export function renderHook(
   // the hook, the surface that actually writes into the model, had none.
   const shown = live.slice(0, MAX_HOOK_MATCHES);
   const overflow = live.length - shown.length;
-  const lines = shown.map((mm) => hookLine(mm, { flags, pin })).join('\n');
+  // An extra team's names are pinned to the bundled roster by ITS competition, never by the main one's.
+  const lines = shown
+    .map(({ match, also }) =>
+      also ? `${hookLine(match, { flags, pin: also.defaultCompetition })} · ${competitionLabel(also.competition)}` : hookLine(match, { flags, pin }),
+    )
+    .join('\n');
   // Truncation is stated, never silent (English-only, like the rest of the
   // hook — see the ambient-surface carve-out in AGENTS.md).
-  const more = !liveList.complete
+  const main = { of: { state, defaultCompetition: pin, teamKind: kind }, items: liveList.items, complete: liveList.complete };
+  const more = !liveListsWhole(main, extras, now.getTime())
     ? '\n(more live matches may not be shown)'
     : overflow > 0
       ? `\n(+${overflow} more not shown)`

@@ -7,6 +7,13 @@ the live context into a prompt (`claudinho hook`), and the structured twin of bo
 --json`: the line, the context, the sealed live list, the selection, the snapshot's deadline, the disclaimer). Both read the local micro-cache only, in under 150 ms, and never
 the network; a refresher is spawned when the cache is stale, and that spawn is what the drive records.
 
+With extra teams saved (`claudinho follow --also`) and neither `--competition`, `CLAUDINHO_COMPETITION` nor
+`CLAUDINHO_TEAM` given, the line and the hook show each extra team's matches too (that team's alone), from its own competition's
+snapshot: yours first, the hook naming the competition at the end of an extra team's line; `vibe` names the first match
+of that order. `ambient
+--json` does so only for a reader that sets `CLAUDINHO_AMBIENT_ALSO=1`, and then adds `lead` and `also`; for any other
+reader the object is the main competition's alone.
+
 ## How a user reaches it
 
 `claudinho init claude` or `init cursor` install them; the statusline runs `claudinho prompt` on every tick, the
@@ -36,6 +43,9 @@ hook on every prompt submit, after `claudinho follow <alias>`.
 The `offline:` lines above, run by `packages/core/test/verify-cli.test.ts`. There is no replay line: the ambient
 surfaces are cache-only. The `ambient` lines prove the structured twin prints the same line and context as the two
 text surfaces, carries the disclaimer and the selection, and triggers the refresher as `prompt` does.
+
+There is no `offline:` line for extra teams either: the drive follows one competition. They are pinned by
+`packages/cli/test/ambient-across.test.ts`, through the commands, on seeded snapshots.
 
 ## The gotchas paid for
 

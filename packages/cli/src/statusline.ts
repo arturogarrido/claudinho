@@ -22,6 +22,7 @@ import {
   LIVE_WINDOW_MS,
   mergeLive,
   isUpcoming,
+  isOtherTeam,
   isPinnedSide,
   displayWidth,
   parseCachedMatch,
@@ -78,12 +79,12 @@ export const FIRST_RUN_LINE = '⚽ claudinho follow';
 export type AmbientPick = { readonly code: string } | { readonly team: Pin } | undefined;
 
 /**
- * THE preference of the ambient surfaces (the statusline's live line, its
- * syncing matchup and its countdown; the hook's list; `vibe`'s segment): the
- * picked team's matches FIRST, the others after them, each group in the order
- * given. A preference, never a filter: nothing is dropped (the statusline's
- * `+N` and the hook's list keep the others). No pick, or a pick that matches
- * nothing: the order as given.
+ * THE preference of the ambient surfaces inside ONE competition: the picked
+ * team's matches FIRST, the others after them, each group in the order given.
+ * A preference, never a filter: nothing is dropped (the statusline's `+N` and
+ * the hook's list keep the others). No pick, or a pick that matches nothing:
+ * the order as given. What a surface SHOWS is ordered by {@link yoursFirst},
+ * which asks this one for the main competition's.
  */
 export function pickAmbientMatch<M extends Match>(matches: readonly M[], pick: AmbientPick): M[] {
   if (!pick) return [...matches];
@@ -105,6 +106,101 @@ export function isPicked(m: Match, pick: AmbientPick): boolean {
   // nations carry no id; a nation's FIFA code is unique there, and the feed's
   // name need not equal the bundle's); by `isTeam` for one with an id.
   return (m.home !== undefined && isPinnedSide(m.home, pick.team)) || (m.away !== undefined && isPinnedSide(m.away, pick.team));
+}
+
+/**
+ * An extra saved team (`claudinho follow --also`) as the ambient surfaces read
+ * it beside the main competition: the team, its own competition's snapshot and
+ * that competition's written facts, all resolved by the caller (this module
+ * reads no file and no environment). The readers below are the main
+ * competition's own, over this snapshot and narrowed to the team: you follow
+ * one team there, not the competition, so another club's match is neither
+ * shown, counted nor synced. The caller hands in the teams IN EFFECT; with
+ * none, every answer is the main competition's alone.
+ */
+export interface AlsoTeam {
+  /** The competition's slug. */
+  readonly competition: string;
+  readonly team: Pin;
+  /** That competition's own snapshot, as `state` is the main one's. */
+  readonly state: CacheState | undefined;
+  /** Whether the bundled schedule describes THAT competition (`PromptOpts.defaultCompetition`, its own). */
+  readonly defaultCompetition: boolean;
+  /** THAT competition's written kind: a club and a nation can share a line. */
+  readonly teamKind: TeamKind;
+}
+
+/** A match and whose it is: an extra team's (`also`), or, with none, the main competition's. */
+export interface FollowedMatch {
+  readonly match: Match;
+  readonly also?: AlsoTeam;
+}
+
+/** An extra team's matches: the live ones read, or the ones in their window. */
+interface AlsoMatches {
+  readonly of: AlsoTeam;
+  readonly items: readonly Match[];
+}
+
+/** What {@link countdownSchedule} reads of a snapshot. */
+interface ScheduleRead {
+  readonly cachedFixtures: Match[];
+  readonly schedule: Match[] | undefined;
+}
+
+/** A followed snapshot's live matches, and whether its cached list was scanned to its end and readable. */
+interface SnapshotLive {
+  /** Whose snapshot: the main competition's has no `team`. */
+  readonly of: Pick<AlsoTeam, 'state' | 'defaultCompetition' | 'teamKind'> & { readonly team?: Pin };
+  readonly items: readonly Match[];
+  readonly complete: boolean;
+  /** Its schedule, for a caller that already read it. */
+  readonly read?: ScheduleRead;
+}
+
+/** An extra team's live matches, from its own snapshot. */
+export interface AlsoLive extends SnapshotLive {
+  readonly of: AlsoTeam;
+}
+
+/**
+ * THE order of your matches and everyone's, on every ambient surface (the
+ * statusline's live line and its syncing matchup, the hook's list, `vibe`'s
+ * segment): the main competition's picked match, each extra team's in the
+ * file's order, then the rest, the main competition's others as given. `yours`
+ * is how many lead: one per team, because a team plays one match at a time (a
+ * second one a snapshot claims is with the rest, so no file can make the part
+ * of the line that is never cut longer than your teams). `mainPicked`: the
+ * first is the main pick's. With no extra team it is
+ * {@link pickAmbientMatch}'s order, whole.
+ */
+export function yoursFirst(
+  main: readonly Match[],
+  pick: AmbientPick,
+  also: readonly AlsoMatches[],
+): { ordered: FollowedMatch[]; yours: number; mainPicked: boolean } {
+  const mine = pickAmbientMatch(main, pick).map((match): FollowedMatch => ({ match }));
+  const mainPicked = mine[0] !== undefined && isPicked(mine[0].match, pick);
+  const lead = mainPicked ? 1 : 0;
+  const extras = also.map(({ of, items }) => items.map((match): FollowedMatch => ({ match, also: of })));
+  const first = [...mine.slice(0, lead), ...extras.flatMap((e) => e.slice(0, 1))];
+  return { ordered: [...first, ...mine.slice(lead), ...extras.flatMap((e) => e.slice(1))], yours: first.length, mainPicked };
+}
+
+/**
+ * Whether a cached record, RAW or sealed, can only be a match of two teams
+ * other than `team` (core's `isOtherTeam`, of both sides). Asked before any
+ * seal, it is the cheap half of an extra team's narrowing: a league's list
+ * holds twenty other clubs' matches, and a seal is the hot path's cost. Every
+ * other record is sealed, as the main competition's are, and the sealed one
+ * says whose it is ({@link isPicked}); one that still does not say (a side with
+ * no id, under another label) is unreadable to that team's reader, never
+ * another club's.
+ */
+export function isOthersMatch(record: unknown, team: Pin): boolean {
+  if (!record || typeof record !== 'object') return false;
+  const { home, away } = record as { home?: unknown; away?: unknown };
+  return isOtherTeam(home, team) && isOtherTeam(away, team);
 }
 
 /**
@@ -217,11 +313,17 @@ export interface PromptOpts {
    * the line is what it is with no pick.
    */
   pick?: AmbientPick;
+  /**
+   * The extra saved teams in effect, in the file's order ({@link AlsoTeam}).
+   * Absent or empty: the main competition alone, as ever.
+   */
+  also?: readonly AlsoTeam[];
   /** Compact (flags + score only). When false, includes 3-letter codes. */
   compact?: boolean;
   /**
    * Max live matches to show inline before collapsing the rest into "+N".
    * Capped at DEFAULT_MAX_SEGMENTS regardless — this is a one-line surface.
+   * It limits the others, never one of YOUR matches ({@link yoursFirst}).
    */
   max?: number;
   /** Render emoji flags (default true); false → 3-letter codes (flagless terminals). */
@@ -312,10 +414,14 @@ interface Segment {
 interface Rendered {
   readonly text: string;
   readonly strong: readonly Range[];
+  /** The match it names first, before any cut; absent on a line that names none. */
+  readonly lead?: FollowedMatch;
+  /** It is the syncing line. */
+  readonly syncing?: true;
 }
 
 /** A line with no score token in it: the countdown, the syncing line, nothing known, the sign-off. */
-const plain = (text: string): Rendered => ({ text, strong: [] });
+const plain = (text: string, of: Pick<Rendered, 'lead' | 'syncing'> = {}): Rendered => ({ text, strong: [], ...of });
 
 /** How many leading code units two strings share. */
 function sharedPrefix(a: string, b: string): number {
@@ -439,8 +545,39 @@ export function liveMatchesFromCache(
   nowMs: number,
   /** The competition's written team kind (see `sealFixtures`), stated by every caller. */
   kind: TeamKind,
+  /** An extra team's reader: that team's matches alone. Another club's is examined, never sealed, and is no reason to call the list incomplete. */
+  team?: Pin,
 ): BoundedList<Match> {
-  return liveRecordsFromCache(state, nowMs, kind).list;
+  return liveRecordsFromCache(state, nowMs, kind, team).list;
+}
+
+/** Each extra team's live matches, from its own snapshot: what the line, the hook and `vibe` add to the main list. */
+export function alsoLive(also: readonly AlsoTeam[] | undefined, nowMs: number): AlsoLive[] {
+  return (also ?? []).map((of) => {
+    const { items, complete } = liveMatchesFromCache(of.state, nowMs, of.teamKind, of.team);
+    return { of, items, complete };
+  });
+}
+
+/** A followed snapshot's own syncing window ({@link syncingWindow}), an extra team's being that team's alone. */
+function ownWindow({ of, complete, read }: SnapshotLive, nowMs: number, pick?: AmbientPick): Match[] | undefined {
+  const { cachedFixtures, schedule } = read ?? countdownSchedule(of.state, of.defaultCompetition, of.teamKind, of.team);
+  return syncingWindow(of.state, nowMs, liveWhole(complete, of.state), of.defaultCompetition, cachedFixtures, schedule, pick, of.team);
+}
+
+/**
+ * Whether the live matches a surface shows are ALL it can say of the followed
+ * competitions (else it says "more", with no number: `+more`, the hook's last
+ * line). Not when a cached list was not scanned whole (an extra team's that
+ * holds that team's match is enough: it is all you follow there), and not when
+ * a snapshot with no live match read is in its own syncing window: by itself
+ * it would say "syncing", and another competition's live match must not hide
+ * that. With one competition followed the second never applies (a live line has
+ * a match read from it).
+ */
+export function liveListsWhole(main: SnapshotLive, also: readonly AlsoLive[], nowMs: number): boolean {
+  const syncing = (s: SnapshotLive) => s.items.length === 0 && ownWindow(s, nowMs) !== undefined;
+  return main.complete && !syncing(main) && also.every((a) => a.items.length > 0 || (a.complete && !syncing(a)));
 }
 
 /**
@@ -453,6 +590,7 @@ export function liveRecordsFromCache(
   state: CacheState | undefined,
   nowMs: number,
   kind: TeamKind,
+  team?: Pin,
 ): { list: BoundedList<Match>; sources: readonly object[] } {
   const fresh = state && ageMs(state, nowMs) < DISPLAY_STALE_MS;
   const rawLive = fresh ? state?.live : [];
@@ -476,11 +614,14 @@ export function liveRecordsFromCache(
   const out: Match[] = [];
   const sources: object[] = [];
   let inspected = 0;
+  // Every record that sealed, kept or not: an extra team's reader pays for the ones that turn out another club's.
+  let sealedCount = 0;
   let readable = true;
   for (let i = 0; i < liveArr.length; i++) {
-    if (out.length >= MAX_LIVE_CONSIDERED || inspected >= MAX_LIVE_EXAMINED) break;
+    if (sealedCount >= MAX_LIVE_CONSIDERED || inspected >= MAX_LIVE_EXAMINED) break;
     inspected++;
     const raw = liveArr[i];
+    if (team !== undefined && isOthersMatch(raw, team)) continue;
     if (!raw || typeof raw !== 'object') {
       readable = false;
       continue;
@@ -492,10 +633,11 @@ export function liveRecordsFromCache(
       continue;
     }
     const sealed = parsedValue(parseCachedMatch(m, { events: false, teamKind: kind }));
-    if (sealed) {
+    if (sealed) sealedCount++;
+    if (sealed && (team === undefined || isPicked(sealed, { team }))) {
       out.push(sealed);
       sources.push(raw);
-    } else readable = false;
+    } else if (!sealed || team === undefined || !isOthersMatch(sealed, team)) readable = false;
   }
   const exhausted = inspected === liveArr.length;
   const complete = exhausted && readable;
@@ -540,7 +682,10 @@ export function renderPrompt(state: CacheState | undefined, opts: PromptOpts = {
  * before the width's final cut (so `TOURNAMENT_COMPLETE_LINE` and
  * `NOTHING_KNOWN_LINE` are themselves there, whatever the width), and `line`,
  * that string fitted to the width (`renderPrompt`'s answer). `ambient --json`
- * says what the line is from the first and prints the second.
+ * says what the line is from the first and prints the second. With them, what
+ * only the renderer knows of the line it chose, whatever the width: whether it
+ * is the syncing line, and the match it names first (`lead`), so no reader
+ * works out the order again.
  */
 export function promptLine(
   state: CacheState | undefined,
@@ -552,13 +697,19 @@ export function promptLine(
    * countdown (a live or syncing line reads none).
    */
   played?: ReadonlySet<string>,
-): { line: string; unfitted: string; parts: AmbientLinePart[] } {
+): { line: string; unfitted: string; parts: AmbientLinePart[]; syncing: boolean; lead: FollowedMatch | undefined } {
   const rendered = renderPromptLine(state, opts, played);
   const unfitted = rendered.text;
   const line = truncateVisible(unfitted, lineColumns(opts));
   // The band's parts, from the score ranges the fitter placed, through the
   // final cut as through every other: a token it went through is not strong.
-  return { line, unfitted, parts: partsOf(line, keptRanges(unfitted, line, rendered.strong)) };
+  return {
+    line,
+    unfitted,
+    parts: partsOf(line, keptRanges(unfitted, line, rendered.strong)),
+    syncing: rendered.syncing === true,
+    lead: rendered.lead,
+  };
 }
 
 function renderPromptLine(state: CacheState | undefined, opts: PromptOpts = {}, played?: ReadonlySet<string>): Rendered {
@@ -571,34 +722,33 @@ function renderPromptLine(state: CacheState | undefined, opts: PromptOpts = {}, 
   const kind = opts.teamKind ?? defaultTeamKind(defaultCompetition);
 
   const liveList = liveMatchesFromCache(state, nowMs, kind);
-  const live = liveList.items;
+  const extras = alsoLive(opts.also, nowMs);
+  const { ordered: live, yours, mainPicked } = yoursFirst(liveList.items, pick, extras);
 
   // The static bundle MERGED with the refresher's cached resolved knockout
   // fixtures — the bundle's KO slots are 🏳️ placeholders the hot path can't
   // resolve itself, so this overlay is how the statusline shows real pairings
   // (still NETWORK-FREE: reads only the cache). Used by both the syncing and
   // next-fixture branches below.
-  const { cachedFixtures, schedule } = countdownSchedule(state, defaultCompetition, kind);
+  const read = countdownSchedule(state, defaultCompetition, kind);
+  const main: SnapshotLive = { of: { state, defaultCompetition, teamKind: kind }, items: liveList.items, complete: liveList.complete, read };
+  const { schedule } = read;
   const width = lineColumns(opts);
 
   if (live.length > 0) {
-    // The picked team's match first (a preference, never a filter). When it is
-    // in play the line shows it and COUNTS the others (`+N`): the one match the
-    // user asked about, and nothing dropped silently. Otherwise every live
-    // match inline, separated by " · ".
+    // Yours first (a preference, never a filter). When the main pick is in play
+    // the line shows it, and the extra teams' beside it, and COUNTS the others
+    // (`+N`): the matches the user asked about, and nothing dropped silently.
+    // Otherwise every live match inline, separated by " · ".
     // CLAUDINHO_MAX caps how many render before the rest collapse to "+N", but
     // it is opt-IN: with no filter and no env var, `max` defaulted to
     // live.length, so the count was UNBOUNDED. A poisoned cache listing 500
     // matches produced a single ~850 KB "line", and this surface's entire
     // contract is that it is one short line in the user's prompt.
-    const ordered = pickAmbientMatch(live, pick);
-    const picked = ordered[0] !== undefined && isPicked(ordered[0], pick);
-    const max = picked
-      ? 1
-      : opts.max && opts.max > 0
-        ? Math.min(opts.max, DEFAULT_MAX_SEGMENTS)
-        : DEFAULT_MAX_SEGMENTS;
-    const shown = ordered.slice(0, max);
+    // The cap is for the others: `yours` (at most one per saved team) is bounded
+    // by itself, and none of it is cut for a count.
+    const cap = opts.max && opts.max > 0 ? Math.min(opts.max, DEFAULT_MAX_SEGMENTS) : DEFAULT_MAX_SEGMENTS;
+    const shown = live.slice(0, mainPicked ? yours : Math.max(yours, cap));
     // "+N" is only used when the reader finished and therefore knows the exact
     // set. An incomplete scan gets a nonnumeric marker: unexamined records may
     // be junk or valid matches, so no exact count exists.
@@ -608,25 +758,38 @@ function renderPromptLine(state: CacheState | undefined, opts: PromptOpts = {}, 
     // whole line afterwards cut the marker off the end, turning a truncated
     // list back into one that looks complete. Reserve its room and append it;
     // a segment that does not fit beside it is counted in it.
-    return fitLiveLine(shown.map((m) => matchSegment(m, compact, flags, opts.lang)), overflow, liveList.complete, width);
+    const segments = shown.map(({ match }) => matchSegment(match, compact, flags, opts.lang));
+    return { ...fitLiveLine(segments, overflow, liveListsWhole(main, extras, nowMs), width), lead: live[0] };
   }
+
+  // What each extra team has in its own snapshot: its syncing window (below)
+  // and its countdown. Read only now: a live match beats both.
+  const ahead = extras.map((a) => ({ ...a, read: countdownSchedule(a.of.state, a.of.defaultCompetition, a.of.teamKind, a.of.team) }));
 
   // Cold/stale cache during a live window: say "live · syncing" (see
   // `syncingWindow`, the one rule, which the ambient view asks too).
-  const win = syncingWindow(state, nowMs, liveWhole(liveList.complete, state), defaultCompetition, cachedFixtures, schedule, pick);
-  if (win) {
-    const first = win[0];
+  const win = ownWindow(main, nowMs, pick);
+  const alsoWin = ahead.flatMap((a) => {
+    const items = ownWindow(a, nowMs);
+    return items ? [{ of: a.of, items }] : [];
+  });
+  if (win || alsoWin.length > 0) {
+    const { ordered } = yoursFirst(win ?? [], pick, alsoWin);
+    const first = ordered[0];
     // Drop the matchup when the first fixture in its window is still a
     // placeholder (a knockout the overlay hasn't resolved), or when off the
     // bundle there is none (the gate alone says a match can be on): never paste
     // a placeholder pairing; just say a match is on and we're syncing.
     const matchup =
-      first && isResolvedFixture(first)
-        ? `${teamTok(first.home, flags)} vs ${teamTok(first.away, flags)} `
+      first && isResolvedFixture(first.match)
+        ? `${teamTok(first.match.home, flags)} vs ${teamTok(first.match.away, flags)} `
         : '';
-    const more = win.length - 1;
+    const more = ordered.length - 1;
     const syncing = opts.lang === undefined ? 'live · syncing…' : i18n(opts.lang, 'ambient.syncing');
-    return plain(fitWithMarker(`⚽ ${matchup}${syncing}`, more > 0 ? ` +${more}` : '', width));
+    return plain(fitWithMarker(`⚽ ${matchup}${syncing}`, more > 0 ? ` +${more}` : '', width), {
+      syncing: true,
+      ...(matchup ? { lead: first } : {}),
+    });
   }
 
   // Nothing (relevant) live → next-fixture countdown over the merged schedule
@@ -638,15 +801,21 @@ function renderPromptLine(state: CacheState | undefined, opts: PromptOpts = {}, 
   // must not jump to next week's match meanwhile. A kickoff at or before the
   // request's clock reads "⚽ <home> vs <away> now" (core's `countdown` decides).
   // The record of play's ids are read here, once, and only here (the cheap
-  // reader: its bounds, no seal), unless the caller already read them.
-  const next = countdownFixture(nowMs, schedule, pick, played ?? playRecordIds(state?.play, nowMs));
-  if (next) {
+  // reader: its bounds, no seal), unless the caller already read them. An
+  // extra team's fixture is asked against its OWN snapshot's record.
+  const lead = soonestOfYours(
+    countdownFixture(nowMs, schedule, pick, played ?? playRecordIds(state?.play, nowMs)),
+    pick,
+    ahead.map(({ of, read: own }) => ({ of, next: countdownFixture(nowMs, own.schedule, undefined, playRecordIds(of.state?.play, nowMs)) })),
+  );
+  if (lead) {
+    const next = lead.match;
     const matchup = `${teamTok(next.home, flags)} vs ${teamTok(next.away, flags)}`;
     // In `lang` (`ambient --json`), core's one countdown phrase: the language's bare word for a kickoff at or before
     // the clock (`ahora`), else its `in`-phrase (`en 17m`). With none (`prompt`, `hook`, `vibe`), the English literals.
-    if (opts.lang !== undefined) return plain(`⚽ ${matchup} ${countdownPhrase(opts.lang, next.kickoff, now)}`);
+    if (opts.lang !== undefined) return plain(`⚽ ${matchup} ${countdownPhrase(opts.lang, next.kickoff, now)}`, { lead });
     const left = countdown(next.kickoff, now);
-    return plain(left === COUNTDOWN_NOW ? `⚽ ${matchup} ${COUNTDOWN_NOW}` : `⚽ ${matchup} in ${left}`);
+    return plain(left === COUNTDOWN_NOW ? `⚽ ${matchup} ${COUNTDOWN_NOW}` : `⚽ ${matchup} in ${left}`, { lead });
   }
 
   // Tournament provably over (every bundled fixture's window has closed) → sign
@@ -661,7 +830,8 @@ function renderPromptLine(state: CacheState | undefined, opts: PromptOpts = {}, 
   // Gated on the bundled competition: the bundled schedule describes the World
   // Cup, so with CLAUDINHO_COMPETITION pointing elsewhere its "windows elapsed"
   // answer says nothing about that feed — signing off there would be a permanent
-  // wrong line on a live competition. Falls back to "⚽ —".
+  // wrong line on a live competition. Falls back to "⚽ —". It is the MAIN
+  // competition's alone: a finished World Cup followed beside another says nothing.
   if (defaultCompetition && isTournamentWindowOver(nowMs, schedule)) {
     return plain(TOURNAMENT_COMPLETE_LINE);
   }
@@ -720,15 +890,48 @@ function fitLiveLine(segments: readonly Segment[], overflow: number, complete: b
 }
 
 /**
+ * {@link countdownSchedule} for an extra team: the same cached list merged over
+ * the same schedule, holding that team's fixtures alone. Another team's record
+ * is sealed only when its id is one of this team's fixtures: the feed replaced
+ * that pairing, and the fixture is this team's no longer. Every other one is
+ * examined and left out, so none costs a seal or takes a place in the list.
+ */
+function teamSchedule(raw: unknown, kind: TeamKind, team: Pin, defaultCompetition: boolean): ScheduleRead {
+  const yours = (m: Match) => isPicked(m, { team });
+  // Every bundled id keeps its place, another team's as undefined: two ties at one kickoff are told apart by this order, the main reader's.
+  const byId = new Map((defaultCompetition ? allFixtures() : []).map((m): [string, Match | undefined] => [m.id, yours(m) ? m : undefined]));
+  const cachedFixtures: Match[] = [];
+  let inspected = 0;
+  let sealed = 0;
+  for (const rec of Array.isArray(raw) ? raw : []) {
+    if (sealed >= MAX_LIVE_CONSIDERED || inspected >= MAX_LIVE_EXAMINED) break;
+    inspected++;
+    if (!isMatchShaped(rec) || (isOthersMatch(rec, team) && !byId.get(rec.id))) continue;
+    const m = parsedValue(parseCachedMatch(rec, { events: false, teamKind: kind }));
+    if (m) sealed++;
+    if (!m || (!defaultCompetition && !hasLiveWindow(m.status))) continue;
+    byId.set(m.id, yours(m) ? m : undefined);
+    if (yours(m)) cachedFixtures.push(m);
+  }
+  return { cachedFixtures, schedule: [...byId.values()].filter((m) => m !== undefined) };
+}
+
+/**
  * What the countdown and the syncing line read: on the bundled competition
  * the static schedule merged with the refresher's resolved knockout pairings,
- * off it the schedule slice's display records alone (never the bundle).
+ * off it the schedule slice's display records alone (never the bundle). With
+ * `team`, an extra team's reader ({@link teamSchedule}): both hold that team's
+ * fixtures alone, and the schedule is always stated (an absent one means the
+ * whole bundle).
  */
 export function countdownSchedule(
   state: CacheState | undefined,
   defaultCompetition: boolean,
   kind: TeamKind,
-): { cachedFixtures: Match[]; schedule: Match[] | undefined } {
+  team?: Pin,
+): ScheduleRead {
+  const raw = defaultCompetition ? state?.fixtures : state?.schedule?.fixtures;
+  if (team !== undefined) return teamSchedule(raw, kind, team, defaultCompetition);
   // Sanitized like the live slice: cached fixtures render on the
   // countdown/syncing lines, so they get the same poisoned-cache defense.
   // Malformed entries (null, {}, missing kickoff/teams) are dropped, never
@@ -736,7 +939,7 @@ export function countdownSchedule(
   // On the bundled competition they are the refresher's resolved knockout
   // pairings; off it, the schedule slice's display records (the knockout slice
   // is the bundle's and is never filled there).
-  const cachedFixtureList = sealFixtures(defaultCompetition ? state?.fixtures : state?.schedule?.fixtures, kind);
+  const cachedFixtureList = sealFixtures(raw, kind);
   // A partial fixture overlay cannot prove a pairing is absent, but every
   // sealed pairing it does contain is safe to display. Off the bundle, a
   // display record the provider says is postponed, cancelled or FINISHED has
@@ -770,7 +973,9 @@ export function countdownSchedule(
  * must not turn into a false live-score outage claim. Returns the fixtures in
  * their window, the picked team's first, or undefined when there is no
  * window. Off the bundle the list may be empty: the gate alone says a match
- * can be on.
+ * can be on. An extra team's (`team`) is never empty, and names both sides:
+ * that competition's gate may be open for another club's match, so without a
+ * fixture of the team's to name there is nothing of yours to sync.
  */
 /**
  * Whether the live slice the line read is WHOLE: the scan was
@@ -793,7 +998,13 @@ export function syncingWindow(
   cachedFixtures: readonly Match[],
   schedule: Match[] | undefined,
   pick: AmbientPick,
+  /** An extra team's window: `cachedFixtures` and `schedule` are that team's alone (`countdownSchedule`). */
+  team?: Pin,
 ): Match[] | undefined {
+  if (team !== undefined) {
+    const own = syncingWindow(state, nowMs, liveComplete, defaultCompetition, cachedFixtures, schedule, pick)?.filter(isResolvedFixture);
+    return own?.length ? own : undefined;
+  }
   const cacheFresh = !!state && state.degraded !== true && ageMs(state, nowMs) < DISPLAY_STALE_MS;
   if (cacheFresh && liveComplete) return undefined;
   if (!defaultCompetition) {
@@ -837,4 +1048,26 @@ export function countdownFixture(
   played: ReadonlySet<string>,
 ): Match | undefined {
   return pickAmbientMatch(countdownCandidates(nowMs, schedule, played), pick)[0];
+}
+
+/**
+ * The match the countdown names across the saved teams: the SOONEST of yours,
+ * a tie to the main competition's, then in the file's order. The main
+ * competition's counts as yours when it is the pick's, or when there is no pick
+ * (with no team there, the competition is what you follow). Only with nothing
+ * of yours ahead is it the main competition's next of anyone, as it is for a
+ * pick alone: a preference, never a filter.
+ */
+function soonestOfYours(
+  main: Match | undefined,
+  pick: AmbientPick,
+  also: ReadonlyArray<{ readonly of: AlsoTeam; readonly next: Match | undefined }>,
+): FollowedMatch | undefined {
+  const yours: FollowedMatch[] = also.flatMap(({ of, next }) => (next ? [{ match: next, also: of }] : []));
+  if (main && (!pick || isPicked(main, pick))) yours.unshift({ match: main });
+  let soonest = yours[0];
+  for (const y of yours) {
+    if (soonest && Date.parse(y.match.kickoff) < Date.parse(soonest.match.kickoff)) soonest = y;
+  }
+  return soonest ?? (main && { match: main });
 }

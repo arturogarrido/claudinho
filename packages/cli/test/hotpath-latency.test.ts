@@ -77,6 +77,56 @@ function seedFreshCache(): void {
   });
 }
 
+const ARSENAL = { id: 'espn:359', code: 'ARS', name: 'Arsenal' };
+const MEXICO = { id: 'espn:203', code: 'MEX', name: 'Mexico' };
+const JAMAICA = { id: 'espn:1038', code: 'JAM', name: 'Jamaica' };
+const ATLETICO = { id: 'espn:1068', code: 'ATM', name: 'Atlético Madrid' };
+/** A club's match in play in a competition off the bundle. */
+function liveOff(id: string, home: Match['home'], away: Match['away'], now: Date): Match {
+  return { ...liveMex(now), id, stage: 'LEAGUE', group: undefined, home, away };
+}
+
+/**
+ * Three followed competitions, each snapshot fresh and as full as the
+ * refresher leaves one on a busy day (a live list, 64 display records), with
+ * your team's match in each. Returns the config `follow --also` would have
+ * written.
+ */
+function seedThree() {
+  const now = new Date();
+  const at = now.toISOString();
+  seedFreshCache();
+  for (const [competition, mine, rival] of [['uefa.champions', ARSENAL, ATLETICO], ['concacaf.nations.league', MEXICO, JAMAICA]] as const) {
+    const other = (i: number) => ({ id: `espn:${9000 + i}`, code: `C${i}`, name: `Club ${i}` });
+    const others = Array.from({ length: 64 }, (_, i) => liveOff(String(800000 + i), other(2 * i), other(2 * i + 1), now));
+    writeState({
+      updatedAt: at,
+      live: [...others.slice(0, 20), liveOff('900001', mine, rival, now)],
+      liveComplete: true,
+      degraded: false,
+      source: 'espn',
+      competition,
+      schedule: {
+        index: others.map((m) => ({ id: m.id, kickoff: m.kickoff, on: true })),
+        fixtures: others.map((m) => ({ ...m, status: 'SCHEDULED' as const })),
+        updatedAt: at,
+        attemptedAt: at,
+        failures: 0,
+        complete: true,
+      },
+    });
+  }
+  return {
+    version: 1 as const,
+    competition: 'fifa.world',
+    team: { code: 'MEX', name: 'Mexico' },
+    also: [
+      { competition: 'uefa.champions', team: ARSENAL },
+      { competition: 'concacaf.nations.league', team: MEXICO },
+    ],
+  };
+}
+
 let dir: string;
 const origEnv = {
   cache: process.env.XDG_CACHE_HOME,
@@ -121,6 +171,32 @@ describe('hot path performs no I/O beyond the cache read (in-process)', () => {
     } finally {
       outSpy.mockRestore();
     }
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(vi.mocked(spawn)).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+});
+
+describe('three followed competitions', () => {
+  it('cmdPrompt/cmdHook/cmdAmbient with every snapshot fresh: your three matches, zero fetches, zero refresher spawns', () => {
+    const config = seedThree();
+    const three = () => ({ cfg: cfg({ pin: config.team, userConfig: { path: '', read: { kind: 'read', config } } }), t: makeT('en') });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    let printed = '';
+    const outSpy = vi.spyOn(process.stdout, 'write').mockImplementation((c: unknown) => {
+      printed += String(c);
+      return true;
+    });
+    process.env.CLAUDINHO_AMBIENT_ALSO = '1';
+    try {
+      cmdPrompt(three());
+      cmdHook(three());
+      cmdAmbient(three());
+    } finally {
+      delete process.env.CLAUDINHO_AMBIENT_ALSO;
+      outSpy.mockRestore();
+    }
+    expect(printed.split('\n')[0]).toBe("⚽ 🇲🇽 1–0 🇪🇨 30' · ARS 1–0 ATM 30' · 🇲🇽 1–0 🇯🇲 30'");
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(vi.mocked(spawn)).not.toHaveBeenCalled();
     fetchSpy.mockRestore();

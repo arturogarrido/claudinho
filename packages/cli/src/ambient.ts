@@ -1,16 +1,18 @@
 /**
  * The ambient reader of `claudinho ambient --json`: the statusline's line, the
  * hook's block and the structured twin of what they read, from one cache
- * snapshot. Its own module, beside the two renderers it calls
+ * snapshot per followed competition. Its own module, beside the two renderers it calls
  * (`statusline.ts`, `hook.ts`), so neither renderer imports the other. The hot
  * path's rules: pure, no network, no market, no file read.
  */
-import type { AmbientFinishedMatch, AmbientMatch, AmbientView, Match, MatchEvent, Pin, TeamKind } from '@claudinho/core';
-import { isPinnedSide, parseCachedMatch, parsedValue, sealEvent, takeBounded } from '@claudinho/core';
+import type { AmbientAlso, AmbientFinishedMatch, AmbientMatch, AmbientView, CompetitionKey, Match, MatchEvent, Pin, TeamKind } from '@claudinho/core';
+import { isPinnedSide, parseCachedMatch, parsedValue, sealEvent, selectedCompetition, selectionExtras, takeBounded } from '@claudinho/core';
 import { type CacheState, stampAgeMs, validStamp } from './cache';
 import { hookLine, hookNames, renderHook } from './hook';
 import { FINISHED_TTL_MS, MAX_PLAY, playRecordIds } from './play';
 import {
+  type AlsoTeam,
+  type AmbientPick,
   countdownFixture,
   countdownSchedule,
   DISPLAY_STALE_MS,
@@ -22,6 +24,7 @@ import {
   pickAmbientMatch,
   promptLine,
   type PromptOpts,
+  isOthersMatch,
   syncingWindow,
   TOURNAMENT_COMPLETE_LINE,
 } from './statusline';
@@ -34,10 +37,12 @@ export interface AmbientOpts extends PromptOpts {
    * picks a match; it never pins one). Absent: the pin `pick` carries, if any.
    */
   pin?: Pin;
+  /** The main competition's slug, which `lead` names for a match of its own (asked for only with `also`). */
+  competition?: string;
 }
 
 /**
- * The ambient view as the cache gives it: the command adds the selection, the language and its words, the
+ * The ambient view as the cache gives it: the command adds the main selection, the language and its words, the
  * disclaimer, the attribution and the pick.
  */
 export type AmbientRead = Omit<AmbientView, 'api' | 'competition' | 'lang' | 'words' | 'disclaimer' | 'attribution' | 'pick' | 'pickUnreadable'>;
@@ -78,13 +83,15 @@ function lastGoalOf(m: Match, raw: unknown): MatchEvent | null {
  * future is not believed. Bounded before any per-entry work; each record
  * sealed by the live records' constructor (`events: false`, the competition's
  * kind), status `FT` with a score; never one the live list holds, never one id
- * twice. A malformed slice or entry lists nothing for it, and never throws.
+ * twice. A malformed slice or entry lists nothing for it, and never throws. An
+ * extra team's (`team`): that team's alone, another club's never sealed.
  */
 function finishedFromCache(
   state: CacheState | undefined,
   nowMs: number,
   kind: TeamKind,
   live: ReadonlySet<string>,
+  team?: Pin,
 ): Match[] {
   if (state?.liveComplete !== true) return [];
   const play = state.play as unknown;
@@ -97,54 +104,63 @@ function finishedFromCache(
     if (!validStamp(at)) continue;
     const atMs = Date.parse(at);
     if (atMs > nowMs || nowMs - atMs >= FINISHED_TTL_MS) continue;
+    if (team !== undefined && isOthersMatch(match, team)) continue;
     const sealed = parsedValue(parseCachedMatch(match, { events: false, teamKind: kind }));
     if (sealed?.status !== 'FT' || !sealed.score || live.has(sealed.id) || ids.has(sealed.id)) continue;
+    if (team !== undefined && !isPicked(sealed, { team })) continue;
     ids.add(sealed.id);
     out.push(sealed);
   }
   return out;
 }
 
+/** What one followed competition's snapshot says: the keys the view and each of its `also` entries share. */
+type SnapshotRead = Pick<
+  AmbientView,
+  'live' | 'finished' | 'current' | 'syncing' | 'next' | 'degraded' | 'source' | 'updatedAt' | 'staleAfter'
+>;
+
+/** What a snapshot is read by: its competition's written facts, whose match it prefers, and the request's clock. */
+interface SnapshotOpts {
+  readonly nowMs: number;
+  readonly defaultCompetition: boolean;
+  readonly kind: TeamKind;
+  readonly flags: boolean;
+  readonly pick: AmbientPick;
+  readonly pin: Pin | undefined;
+  /** The ids its record of play holds (`playRecordIds`), read once by the caller. */
+  readonly played: ReadonlySet<string>;
+  /** An extra team's snapshot: that team's matches alone. */
+  readonly team?: Pin;
+}
+
 /**
- * THE ambient reader of `claudinho ambient --json` (core's `AmbientView`, less
- * what the command knows): the line `prompt` prints and the block `hook`
- * prints (their own renderers, with the SAME options and one clock), what that
- * line IS (`idle`, `empty`: from the one render, before the width's cut), and the
- * structured twin of what they read: the live list from the same reader
- * (`liveMatchesFromCache`: the display window, the examine cap, no `events`),
- * ordered by the one preference (`pickAmbientMatch`), each record marked
- * `picked` (the preference's side) and `pinned` (the saved pin's, by core's
- * `isPinnedSide`, with `pinnedSide` naming which) and carrying the hook's own
- * names and line for it (`hookNames`, `hookLine`, the formatter `claudinho
- * hook` prints with) and its stored `lastGoal` re-sealed (core's `sealEvent`),
- * with the reader's own `total`/`shown`/`truncated`/`complete`; the line's
- * parts as the fitter placed them (`lineParts`); the record of play's
- * finished matches, from a snapshot whose live read was whole, each for its
- * own ten minutes (`finished`); whether that list is `current` (a believed snapshot's inside
- * its display window, not degraded, its read whole as the snapshot states,
- * the line not syncing: the one rule, `syncingWindow`);
- * the fixture the countdown names (`countdownFixture`, the line's own rule:
- * an upcoming fixture or a DUE one, a kickoff the feed has not marked live
- * yet, the record of play's ids read ONCE, without a seal, and handed to the
- * line and to `next` alike), so `next` is the fixture a countdown line names; the snapshot's own facts and the deadline
- * of its live scores, its stamp judged by the reader's own rule
- * (`stampAgeMs`). Pure and total like `renderPrompt`: no network, no market,
- * no file read, and a malformed snapshot never throws.
+ * ONE followed competition's snapshot as the view states it, the main one's
+ * and each extra team's by the SAME rules: the live list from the statusline's
+ * own reader (`liveRecordsFromCache`: the display window, the examine cap, no
+ * `events`), ordered by the one preference (`pickAmbientMatch`), each record
+ * marked `picked` (the preference's side) and `pinned` (the saved pin's, by
+ * core's `isPinnedSide`, with `pinnedSide` naming which) and carrying the
+ * hook's own names and line for it (`hookNames`, `hookLine`, the formatter
+ * `claudinho hook` prints with) and its stored `lastGoal` re-sealed (core's
+ * `sealEvent`), with the reader's own `total`/`shown`/`truncated`/`complete`;
+ * the record of play's finished matches, from a snapshot whose live read was
+ * whole, each for its own ten minutes (`finished`); whether THIS snapshot is
+ * in its syncing window (`syncingWindow`, the line's one rule), and so whether
+ * its list is `current` (a believed snapshot's inside its display window, not
+ * degraded, its read whole as the snapshot states, not syncing); the fixture
+ * the countdown would name from it (`countdownFixture`, the line's own rule: an
+ * upcoming fixture or a DUE one, a kickoff the feed has not marked live yet);
+ * the snapshot's own facts and the deadline of its live scores, its stamp
+ * judged by the reader's own rule (`stampAgeMs`).
  */
-export function ambientView(state: CacheState | undefined, opts: AmbientOpts = {}): AmbientRead {
-  const now = opts.now ?? new Date();
-  const nowMs = now.getTime();
-  const defaultCompetition = opts.defaultCompetition ?? true;
-  const kind = opts.teamKind ?? defaultTeamKind(opts.defaultCompetition);
-  const pin = opts.pin ?? (opts.pick && 'team' in opts.pick ? opts.pick.team : undefined);
-  // The language is the line's alone (`promptLine`): the hook's block stays English.
-  const { lang, ...rest } = opts;
-  const read = { ...rest, now };
+function snapshotRead(state: CacheState | undefined, opts: SnapshotOpts): SnapshotRead {
+  const { nowMs, defaultCompetition, kind, pick, pin, team } = opts;
   // The hook's own options for each record's line: the same flags, and its
   // roster names on the bundled competition.
-  const hookOpts = { flags: opts.flags ?? true, pin: defaultCompetition };
+  const hookOpts = { flags: opts.flags, pin: defaultCompetition };
 
-  const { list, sources } = liveRecordsFromCache(state, nowMs, kind);
+  const { list, sources } = liveRecordsFromCache(state, nowMs, kind, team);
   // Each sealed record's stored `lastGoal`, re-sealed by core's one event
   // constructor and kept only as a scoring event of its own side (one object
   // per listed record, at most the list's cap); any other value is null.
@@ -152,23 +168,16 @@ export function ambientView(state: CacheState | undefined, opts: AmbientOpts = {
   list.items.forEach((m, i) => {
     lastGoals.set(m, lastGoalOf(m, (sources[i] as { lastGoal?: unknown } | undefined)?.lastGoal));
   });
-  const items: AmbientMatch[] = pickAmbientMatch(list.items, opts.pick).map((m) => ({
+  const items: AmbientMatch[] = pickAmbientMatch(list.items, pick).map((m) => ({
     ...m,
-    picked: isPicked(m, opts.pick),
+    picked: isPicked(m, pick),
     pinned: pin !== undefined && (isPinnedSide(m.home, pin) || isPinnedSide(m.away, pin)),
     pinnedSide: pinnedSideOf(m, pin),
     names: hookNames(m, defaultCompetition),
     line: hookLine(m, hookOpts),
     lastGoal: lastGoals.get(m) ?? null,
   }));
-  // ONE render of the line: what it is is read before the width's cut (a
-  // narrow band cuts the text, never what the view says of it).
-  // The record of play's ids, read once (`playRecordIds`: its bounds, no
-  // seal) for the line's countdown and for `next`.
-  const played = playRecordIds(state?.play, nowMs);
-  const prompt = promptLine(state, { ...read, lang }, played);
-  const context = renderHook(state, read);
-  const { cachedFixtures, schedule } = countdownSchedule(state, defaultCompetition, kind);
+  const { cachedFixtures, schedule } = countdownSchedule(state, defaultCompetition, kind, team);
   // The snapshot's stamp by the reader's own rule (`stampAgeMs`, as
   // `liveMatchesFromCache` judges it): one further in the future than the
   // skew allowance is not believed, and gives neither a stamp nor a deadline.
@@ -183,6 +192,7 @@ export function ambientView(state: CacheState | undefined, opts: AmbientOpts = {
     nowMs,
     kind,
     new Set(list.items.map((m) => m.id)),
+    team,
   ).map((m) => ({ ...m, pinnedSide: pinnedSideOf(m, pin), names: hookNames(m, defaultCompetition), line: hookLine(m, hookOpts) }));
   // The list is current when the reader's window holds the snapshot, the
   // snapshot is not degraded (as the line's own rule has it: a degraded
@@ -190,27 +200,103 @@ export function ambientView(state: CacheState | undefined, opts: AmbientOpts = {
   // record it still carries is listed, best effort, and is not current), the
   // snapshot SAYS the read that filled its live slice was whole
   // (`liveComplete: true`; one that says nothing, written before the field,
-  // is not current until the next refresh), and the line is not syncing
-  // (asked, like the line asks it, only with no live match read).
+  // is not current until the next refresh), and the snapshot is not in its own
+  // syncing window (asked, like the line asks it, only with no live match read
+  // from it): never the line's, which another competition's match may decide.
+  // And an empty list is current only when its scan was whole: one cut at the
+  // cap, or holding a record nobody could read, does not say nothing is on.
   const syncing =
     list.items.length === 0 &&
-    syncingWindow(state, nowMs, liveWhole(list.complete, state), defaultCompetition, cachedFixtures, schedule, opts.pick) !==
+    syncingWindow(state, nowMs, liveWhole(list.complete, state), defaultCompetition, cachedFixtures, schedule, pick, team) !==
       undefined;
   return {
-    line: prompt.line,
-    lineParts: prompt.parts,
-    idle: prompt.unfitted === TOURNAMENT_COMPLETE_LINE,
-    empty: prompt.unfitted === NOTHING_KNOWN_LINE,
-    syncing,
-    context: context === '' ? null : context,
     live: { items, total: list.total, shown: list.shown, truncated: list.truncated, complete: list.complete },
     finished,
     current:
-      stamp !== undefined && age < DISPLAY_STALE_MS && state?.degraded !== true && state?.liveComplete === true && !syncing,
-    next: countdownFixture(nowMs, schedule, opts.pick, played) ?? null,
+      stamp !== undefined &&
+      age < DISPLAY_STALE_MS &&
+      state?.degraded !== true &&
+      state?.liveComplete === true &&
+      (list.complete || items.length > 0) &&
+      !syncing,
+    syncing,
+    next: countdownFixture(nowMs, schedule, pick, opts.played) ?? null,
     degraded: state?.degraded === true,
     source: typeof state?.source === 'string' ? state.source : null,
     updatedAt: stamp === undefined ? null : new Date(stamp).toISOString(),
     staleAfter: staleAt === undefined || Number.isNaN(staleAt.getTime()) ? null : staleAt.toISOString(),
+  };
+}
+
+/** An extra team's entry of the view, in the keys' order: its competition (a saved choice, always), its team, its own snapshot. */
+function alsoEntry(of: AlsoTeam, nowMs: number, flags: boolean): AmbientAlso {
+  const { live, finished, current, syncing, next, degraded, source, updatedAt, staleAfter } = snapshotRead(of.state, {
+    nowMs,
+    defaultCompetition: of.defaultCompetition,
+    kind: of.teamKind,
+    flags,
+    pick: { team: of.team },
+    pin: of.team,
+    played: playRecordIds(of.state?.play, nowMs),
+    team: of.team,
+  });
+  // A selected competition: core's key is present (see `selectionExtras`).
+  const { competition } = selectionExtras(selectedCompetition(of.competition, 'saved')) as { competition: CompetitionKey };
+  return { competition, pick: of.team, live, finished, current, syncing, next, degraded, source, updatedAt, staleAfter };
+}
+
+/**
+ * THE ambient reader of `claudinho ambient --json` (core's `AmbientView`, less
+ * what the command knows): the line `prompt` prints and the block `hook`
+ * prints (their own renderers, with the SAME options and one clock), what that
+ * line IS (`idle`, `empty`, `syncing`: from the one render, before the width's
+ * cut) and its parts as the fitter placed them (`lineParts`), and the
+ * structured twin of what they read: the main competition's snapshot
+ * ({@link snapshotRead}; the record of play's ids read ONCE, without a seal,
+ * and handed to the line and to `next` alike, so with no extra team `next` is
+ * the fixture a countdown line names). With extra teams in effect (`also`, for
+ * a reader that asked): the line and the block are across all of them, the
+ * main snapshot's own keys are not, and two keys are added, the match the line
+ * names first (`lead`) and each extra team's own snapshot (`also`). Pure and
+ * total like `renderPrompt`: no network, no market, no file read, and a
+ * malformed snapshot never throws.
+ */
+export function ambientView(state: CacheState | undefined, opts: AmbientOpts = {}): AmbientRead {
+  const now = opts.now ?? new Date();
+  const nowMs = now.getTime();
+  const defaultCompetition = opts.defaultCompetition ?? true;
+  const flags = opts.flags ?? true;
+  // The language is the line's alone (`promptLine`): the hook's block stays English.
+  const { lang, ...rest } = opts;
+  const read = { ...rest, now };
+  // ONE render of the line: what it is is read before the width's cut (a
+  // narrow band cuts the text, never what the view says of it).
+  // The record of play's ids, read once (`playRecordIds`: its bounds, no
+  // seal) for the line's countdown and for `next`.
+  const played = playRecordIds(state?.play, nowMs);
+  const prompt = promptLine(state, { ...read, lang }, played);
+  const context = renderHook(state, read);
+  const main = snapshotRead(state, {
+    nowMs,
+    defaultCompetition,
+    kind: opts.teamKind ?? defaultTeamKind(opts.defaultCompetition),
+    flags,
+    pick: opts.pick,
+    pin: opts.pin ?? (opts.pick && 'team' in opts.pick ? opts.pick.team : undefined),
+    played,
+  });
+  const also = (opts.also ?? []).map((of) => alsoEntry(of, nowMs, flags));
+  const { lead } = prompt;
+  const competition = lead?.also?.competition ?? opts.competition;
+  return {
+    ...main,
+    line: prompt.line,
+    lineParts: prompt.parts,
+    idle: prompt.unfitted === TOURNAMENT_COMPLETE_LINE,
+    empty: prompt.unfitted === NOTHING_KNOWN_LINE,
+    // The LINE's, not the main snapshot's (which `current` has asked).
+    syncing: prompt.syncing,
+    context: context === '' ? null : context,
+    ...(also.length > 0 ? { lead: lead && competition !== undefined ? { competition, id: lead.match.id } : null, also } : {}),
   };
 }

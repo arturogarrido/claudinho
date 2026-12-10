@@ -207,6 +207,25 @@ export function isPinnedSide(side: Team, pin: { readonly id?: string; readonly c
   return isTeam(side, { id: pin.id, code: pin.code, name: pin.name });
 }
 
+/** A code the seal returns as it came: {@link teamCode} changes nothing in it. */
+const CANONICAL_CODE = /^[A-Z0-9]{1,8}$/;
+
+/**
+ * Can this side, RAW or sealed, only be ANOTHER team than the pinned one? For a
+ * reader that narrows a list to one team without sealing every record of it. A
+ * sure answer needs what the pin is known by, as {@link isPinnedSide} asks it
+ * and in the form {@link sealTeam} keeps: a well-formed id that is not the
+ * pin's, or, for a pin with no id, such a code. Anything else (an id the seal
+ * drops, a code it would upper-case, no id at all) is not sure: seal the record
+ * and ask `isPinnedSide`.
+ */
+export function isOtherTeam(side: unknown, pin: { readonly id?: string; readonly code: string }): boolean {
+  if (!side || typeof side !== 'object') return false;
+  const { id, code } = side as { id?: unknown; code?: unknown };
+  if (pin.id !== undefined) return opaqueId(id, TEAM_ID) !== undefined && id !== pin.id;
+  return opaqueId(code, CANONICAL_CODE) !== undefined && code !== pin.code;
+}
+
 function sealScorePair(raw: unknown): { home: number; away: number } | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const v = raw as { home?: unknown; away?: unknown };

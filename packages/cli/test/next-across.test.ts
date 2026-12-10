@@ -201,6 +201,8 @@ describe('the text: one block per saved team, the soonest first', () => {
     expect(await heads(feedUsa, usa)).toEqual(['Next up for United States of America']);
     expect(await heads(worldCup!('IRN', 'Iran'), friendly!('IRN', 'IR Iran', 'espn:469'))).toEqual(['Next up for Iran']);
     expect(await heads(friendly!('ESP', 'España', 'espn:164'), worldCup!('ESP', 'Spain'))).toEqual(['Next up for España']);
+    // By its code, never by the name it was saved under.
+    expect(await heads(worldCup!('USA', 'Los Yanquis'), feedUsa)).toEqual(['Next up for Los Yanquis']);
 
     // ...and neither does another team's: a club, a youth side (its feed may name it by the code alone), another nation.
     for (const other of [ligaMx!('USA', 'United States', 'espn:9001'), gold!('USA', 'United States U-23', 'espn:9002'), gold!('USA', 'USA', 'espn:9002'), NL_MEX]) {
@@ -211,6 +213,7 @@ describe('the text: one block per saved team, the soonest first', () => {
 
     // A World Cup code core holds no id for proves nothing.
     expect(await heads(worldCup!('JAM', 'Jamaica'), nations!('JAM', 'Jamaica', 'espn:1038'))).toHaveLength(2);
+    expect(await heads(nations!('JAM', 'Jamaica', 'espn:1038'), worldCup!('JAM', 'Jamaica'))).toHaveLength(2);
   });
 
   it('two clubs with one name and one code are two teams: their ids say so', async () => {

@@ -196,7 +196,7 @@ export type {
 // The one non-affiliation sentence, imported by every surface.
 export { DISCLAIMER, FAN_PROJECT, disclaimerLine } from './disclaimer';
 // What `claudinho ambient --json` prints (a type only: the CLI builds it from its cache).
-export type { AmbientFinishedMatch, AmbientLinePart, AmbientMatch, AmbientNames, AmbientView } from './ambient';
+export type { AmbientAlso, AmbientFinishedMatch, AmbientLinePart, AmbientMatch, AmbientNames, AmbientView } from './ambient';
 export { AMBIENT_API } from './ambient';
 
 // The hashtag the CLI's World Cup sign-off prints.
@@ -268,6 +268,7 @@ export {
   definitiveNone,
   emptyBatch,
   isCacheable,
+  isOtherTeam,
   isPinnedSide,
   isTeam,
   humanLabel,
