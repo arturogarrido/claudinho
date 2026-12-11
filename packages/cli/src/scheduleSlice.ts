@@ -201,8 +201,9 @@ type RawRecord = { readonly id?: unknown; readonly status?: unknown } | null | u
  * fixture that is not known to be another club's and that one of its sources
  * has on (the index, or a record of its own: the schedule's or the live
  * list's). One the live list has in play counts also when the schedule already
- * has it finished: only a live read records full time (`advancePlay`) and takes
- * the old score off the line. It is open for:
+ * has it finished: without another live read its old score stays on the line
+ * until the snapshot is too old to show, and full time is recorded by a whole
+ * live read that returns it finished (`advancePlay`). It is open for:
  *   - one in its window (what the statusline can call syncing is always read);
  *   - past it, one that kicked off under `IN_PLAY_HOLD_MS` ago (the hold's own
  *     bound): it is taken to be under way until something says it is over. The
