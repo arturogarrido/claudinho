@@ -66,7 +66,7 @@ Every tool is read-only, and two of them never touch the network.
 | `get_today` | the fixtures for a date (default: today) in the caller's timezone, with live scores |
 | `get_live` | the matches in play right now |
 | `get_match` | one match by id, with the goals and cards the provider sent for a match in play or finished |
-| `get_next_fixture` | a team's next match, by name or code (`Arsenal`, `ARS`, `Mexico`, `MEX`); with no `team`, the server's `CLAUDINHO_TEAM`, else the team the user pinned (`claudinho follow <alias> --team <name>`) when the request is for its competition |
+| `get_next_fixture` | a team's next match, by name or code (`Arsenal`, `ARS`, `Mexico`, `MEX`); with no `team`, the server's `CLAUDINHO_TEAM`, else the team the user pinned (`claudinho follow <alias> --team <name>`, or an extra team's `claudinho follow --also <alias> --team <name>`) when the request is for its competition |
 | `get_standings` | the standings: every table, or one by its key (a group letter, or `A1`, `A-B`, `LEAGUE`) |
 | `get_bracket` | the knockout bracket, World Cup only, from the Round of 32 to the final; an optional `stage` (`R32`, `R16`, `QF`, `SF`, `3P`, `F`) keeps one round |
 | `get_market_signal` | World Cup prediction-market odds for a match (`matchId`), a team's current or next match (`team`, a 3-letter code such as `MEX`), or a date; informational only |
@@ -108,6 +108,10 @@ value is a tool error that suggests the nearest alias when there is one and list
 none of the three, every competition-answering tool answers `noCompetition: true` and
 `competition: null` beside its empty shape, with a sentence saying what to do; `list_competitions`
 answers `current: null`.
+
+**Extra teams.** A user can follow up to two more teams, each in another competition (`claudinho follow
+--also <alias> --team <name>`). A request still answers for one competition: with none named, the main
+one. Name an extra team's competition, and `get_next_fixture` with no `team` answers for that team.
 
 **What every answer carries.** Human-readable text and structured content, validated against each
 tool's declared `outputSchema`. The text starts with the competition it is for, and the structured content carries it as `competition`. Two tools differ:

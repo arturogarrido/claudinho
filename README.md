@@ -117,6 +117,21 @@ schedule. `claudinho team` is refused when `--competition` or `CLAUDINHO_COMPETI
 another competition. `claudinho follow --list` lists every alias with what it offers,
 `claudinho follow` shows your choice, and `claudinho follow off` forgets it.
 
+**Your teams in more than one competition.** Follow one main competition, and up to two more teams,
+each in a competition of its own:
+
+```bash
+claudinho follow premier-league --team Arsenal            # the main competition
+claudinho follow --also champions-league --team Arsenal   # the same club in another competition
+claudinho follow --also laliga --team Barcelona           # and another team
+claudinho next                                            # the next match of each one
+```
+
+The statusline, the prompt hook, the Codex footer and `claudinho next` then cover all of them; from an
+extra competition they show your team's matches and no other club's. Every other command answers for the
+main competition, or for the one `--competition` names. `claudinho follow --drop champions-league`
+removes one. The Claude Code plugin shows the main competition alone for now.
+
 <!-- competitions:start -->
 | Alias | Competition | Teams | Scores | Next | Standings | Bracket | Markets |
 |---|---|---|---|---|---|---|---|

@@ -17,7 +17,9 @@ claudinho init codex
 ```
 
 Restart Codex, open `/statusline` → **Choose a status line provider**, and select **Claudinho**.
-The footer follows the same saved competition and team, language, environment overrides and cache as the CLI.
+The footer follows the same saved competition and team, language, environment overrides and cache as the CLI,
+and the extra teams saved with `claudinho follow --also`: it reads again the next time Codex asks, not a minute later, while any of your
+teams plays, has just finished or kicks off within 2 minutes.
 Environment settings are forwarded by name from the environment that starts Codex; setup does not save their
 values. After changing an exported environment variable, restart Codex from that shell. With no competition,
 the footer says `⚽ claudinho follow`. Before its first refresh and after a failed one the footer shows `⚽ —`;
