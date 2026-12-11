@@ -198,9 +198,11 @@ type RawRecord = { readonly id?: unknown; readonly status?: unknown } | null | u
  * there, so another club's match opens nothing. It is open only INSIDE the
  * competition's own gate ({@link scheduleGateOpen}, the probe included), so a
  * refresher it starts has a read to make, and then for a probe owed or for a
- * fixture that is not known to be another club's (the index's, or a record's
- * own: the schedule's or the live list's) and that the schedule does not have
- * finished, postponed or cancelled:
+ * fixture that is not known to be another club's and that one of its sources
+ * has on (the index, or a record of its own: the schedule's or the live
+ * list's). One the live list has in play counts also when the schedule already
+ * has it finished: only a live read records full time (`advancePlay`) and takes
+ * the old score off the line. It is open for:
  *   - one in its window (what the statusline can call syncing is always read);
  *   - past it, one that kicked off under `IN_PLAY_HOLD_MS` ago (the hold's own
  *     bound): it is taken to be under way until something says it is over. The
