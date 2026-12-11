@@ -946,11 +946,7 @@ async function refreshOffBundle(c: {
     const blocked =
       throttled || backoffInEffect(base, source, competition, clock()) !== undefined || heldBeside(source, beside, clock());
     const viewNow: ScheduleView = { ...view, index, inPlayUntil, probe };
-    const open = scheduleGateOpen(viewNow, nowMs, { probe: true });
-    // With others followed, the gate of an extra team does not ask what discovery read in play (`teamGateOpen`): the
-    // live read that a throttle kept from following it is owed.
-    if (blocked && open && beside.length > 0 && scheduleUpdatedAt === now.toISOString()) probe = true;
-    if (!blocked && open) {
+    if (!blocked && scheduleGateOpen(viewNow, nowMs, { probe: true })) {
       if (ageMs(base, nowMs) >= MIN_REFRESH_MS) {
         // The stamp is the moment the read was ADMITTED, not the start of a
         // cycle that first waited for discovery.

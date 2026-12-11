@@ -34,7 +34,6 @@ import {
   takeBounded,
 } from '@claudinho/core';
 import { type CacheState, MAX_STATE_RECORDS, type ScheduleSlice, stampAgeMs, validStamp } from './cache';
-import { seenInPlayIds } from './play';
 
 /**
  * Full records kept for display (the countdown, the syncing line). The competition's gate never depends on them; an
@@ -199,19 +198,14 @@ type RawRecord = { readonly id?: unknown; readonly status?: unknown } | null | u
  * there, so another club's match opens nothing. It is open only INSIDE the
  * competition's own gate ({@link scheduleGateOpen}, the probe included), so a
  * refresher it starts has a read to make, and then for a probe owed or for a
- * match that is not known to be another club's:
- *   - one in its window: the index's, or a display record's own (what the
- *     statusline can call syncing is always read);
- *   - past it, one the last live list or the record of play's `seen` has in
- *     play, at most `IN_PLAY_HOLD_MS` after its kickoff (the hold's own bound).
- *     When a match seen in play holds the gate and neither has any, nobody can
- *     say whose it is: open;
- *   - past it, while the last live list is not whole (none was read, the read
- *     failed, or it could not read every record), one that kicked off inside
- *     that bound: the list can have left it out, until a whole one does.
- * What discovery read in play is not asked: the live read that follows it in
- * the same cycle (or is owed, a probe, when a throttle came between) is the
- * later word, and a discovery read in part carries an old record along.
+ * fixture that is not known to be another club's (the index's, or a record's
+ * own: the schedule's or the live list's) and that the schedule does not have
+ * finished, postponed or cancelled:
+ *   - one in its window (what the statusline can call syncing is always read);
+ *   - past it, one that kicked off under `IN_PLAY_HOLD_MS` ago (the hold's own
+ *     bound): it is taken to be under way until something says it is over. The
+ *     live list says so by leaving it out, when that list is whole and was read
+ *     after the schedule; one read before it, or not whole, does not.
  * Known to be another club's: every record of that id says so (`isOthers`, the
  * display's own cheap test of a raw record). Yours, one with no record and one
  * whose record does not say open the gate alike: a read too many, never a
@@ -229,20 +223,16 @@ export function teamGateOpen(
   const ahead = takeBounded<RawRecord>(state?.schedule?.fixtures, MAX_STATE_RECORDS);
   const others = new Map<unknown, boolean>();
   for (const record of [...live, ...ahead]) others.set(record?.id, isOthers(record) && others.get(record?.id) !== false);
-  const maybeYours = (id: unknown): boolean => typeof id !== 'string' || others.get(id) !== true;
 
   const named = [...ahead, ...live].flatMap((record) => (record && scheduleEntryOf(record as Match)) ?? []);
-  const entries = [...(view.index ?? []), ...named];
-  const yours = entries.filter((entry) => maybeYours(entry.id));
-  if (yours.some((entry) => entryInLiveWindow(entry, now))) return true;
-
-  const inPlay = [...live.map((record) => record?.id), ...seenInPlayIds(state?.play, now)];
-  if (inPlay.length === 0 && view.inPlayUntil !== undefined) return true;
-  const sinceKickoff = (entry: ScheduleEntry): number => now - Date.parse(entry.kickoff);
-  const past = new Map<unknown, boolean>();
-  for (const entry of entries) past.set(entry.id, sinceKickoff(entry) >= IN_PLAY_HOLD_MS && past.get(entry.id) !== false);
-  if (inPlay.some((id) => maybeYours(id) && past.get(id) !== true)) return true;
-  return state?.liveComplete !== true && yours.some((entry) => entry.on && past.get(entry.id) !== true && sinceKickoff(entry) >= 0);
+  const entries = [...(view.index ?? []), ...named].filter((entry) => entry.on && others.get(entry.id) !== true);
+  const listIsLastWord = state?.liveComplete === true && Date.parse(state.updatedAt) >= Date.parse(view.updatedAt ?? '');
+  const listed = new Set(live.map((record) => record?.id));
+  const maybeUnderWay = ({ id, kickoff }: ScheduleEntry): boolean => {
+    const since = now - Date.parse(kickoff);
+    return since >= 0 && since < IN_PLAY_HOLD_MS && (!listIsLastWord || listed.has(id));
+  };
+  return entries.some((entry) => entryInLiveWindow(entry, now) || maybeUnderWay(entry));
 }
 
 /**

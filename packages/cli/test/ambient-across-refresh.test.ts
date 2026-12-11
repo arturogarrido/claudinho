@@ -446,82 +446,73 @@ describe('an extra competition is read live only while your team can be in play 
     expect(extra({ ahead: [CUP], schedule: { index: [{ id: '2001', kickoff: CUP.kickoff, on: false }] } })).toBeUndefined();
   });
 
-  it('a held match nobody can name: yes; what discovery read in play is not asked, a live read follows it in the same cycle', () => {
+  it('another club\'s match alone opens nothing, however the live list does: failed, not whole, empty, or with no list at all', () => {
+    const late = NOW - 150 * MIN;
+    const hold = { schedule: { inPlayUntil: iso(NOW + HOUR) } };
+    const theirs = live(fixture('2002', INT, PSG, late));
+    const seen = { play: { seen: [{ id: '2002', at: iso(NOW - MIN) }], finished: [] } };
+    for (const ahead of [[live(OTHER)], [theirs], [theirs, fixture('2001', ARS, RMA, NOW + 72 * HOUR)], [theirs, fixture('2001', ARS, RMA, NOW - 6 * HOUR)]]) {
+      for (const over of [{}, { liveComplete: false }, { liveComplete: undefined }, { liveComplete: false, degraded: true }, { liveComplete: false, ...seen }]) {
+        expect(extra({ ahead, age: 10 * MIN, ...hold, over }), JSON.stringify([ahead.length, over])).toBeUndefined();
+      }
+    }
+  });
+
+  it('past its window, a whole live list read after the schedule settles it; one read before it does not', () => {
     const late = NOW - 150 * MIN;
     const hold = { schedule: { inPlayUntil: iso(NOW + HOUR) } };
     const [mine, theirs] = [fixture('2001', ARS, RMA, late), fixture('2002', INT, PSG, late)];
-    const seen = { over: { play: { seen: [{ id: '2002', at: iso(NOW - MIN) }], finished: [] } } };
-    expect(extra({ ahead: [mine, theirs], ...hold })).toBe(UCL);
-    expect(extra({ ahead: [mine, live(theirs)], ...hold, ...seen })).toBeUndefined();
-    // Yours is over (a whole list left it out); a schedule read in part since then carried its old LIVE along.
-    expect(extra({ ahead: [live(mine), live(theirs)], live: [live(theirs)], age: 10 * MIN, discovered: MIN, ...hold })).toBeUndefined();
+    const after = { ahead: [mine, theirs], live: [live(theirs)], age: MIN, ...hold };
+    expect(extra({ ...after, discovered: MIN })).toBeUndefined();
+    expect(extra({ ...after, discovered: MIN - 1 })).toBe(UCL);
+    for (const liveComplete of [false, undefined]) expect(extra({ ...after, discovered: MIN, over: { liveComplete } })).toBe(UCL);
+    expect(extra({ ...after, schedule: { ...hold.schedule, updatedAt: undefined } })).toBe(UCL);
+    // The schedule has yours finished: no list is asked.
+    expect(extra({ ...after, discovered: MIN - 1, schedule: { ...hold.schedule, index: [{ id: '2001', kickoff: mine.kickoff, on: false }, { id: '2002', kickoff: theirs.kickoff, on: true }] }, ahead: [{ ...mine, status: 'FT', score: { home: 1, away: 0 } }, theirs] })).toBeUndefined();
   });
 
-  it('discovery finds your match in play past its window: the same cycle reads it live, or owes that read when a throttle came between', async () => {
+  it('discovery finds your match in play past its window: it is read live in the same cycle, else on the next runs (a throttle came between, or the last live read was seconds old)', async () => {
     const late = NOW - 150 * MIN;
     const event = (m: Match) => {
       const status = { clock: 6000, displayClock: "105'", period: 3, type: { id: '2', name: 'STATUS_IN_PROGRESS', state: 'in', completed: false, shortDetail: "105'" } };
       const side = (homeAway: string, t: Side) => ({ homeAway, score: '1', team: { id: t.id?.split(':')[1], abbreviation: t.code, displayName: t.name } });
       return { id: m.id, date: m.kickoff, name: 'x', season: { year: 2026, slug: 'league-phase' }, status, competitions: [{ id: m.id, date: m.kickoff, venue: { fullName: 'A Ground' }, status, competitors: [side('home', m.home), side('away', m.away)] }] };
     };
-    for (const refusedMeanwhile of [false, true]) {
+    for (const [what, lastRead] of [['nothing', 10 * MIN], ['a throttle', 10 * MIN], ['a live read', 5 * SEC]] as const) {
+      rmSync(join(tmp, 'cache'), { recursive: true, force: true });
       const asked = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
-        if (refusedMeanwhile) writeBackoffNote('espn', EPL, NOW + 5 * MIN, NOW);
+        if (what === 'a throttle') writeBackoffNote('espn', EPL, NOW + 5 * MIN, NOW);
         return new Response(JSON.stringify({ leagues: [{ slug: UCL, season: { year: 2026, displayName: '2026-27', startDate: '2026-07-01T04:00Z', endDate: '2027-07-01T03:59Z' } }], events: [event(fixture('2001', ARS, RMA, late))] }), { status: 200, headers: { 'content-type': 'application/json' } });
       });
       try {
         cache(EPL, { age: 2 * SEC });
         // The last whole list is another club's alone.
-        cache(UCL, { age: 10 * MIN, discovered: 2 * HOUR, ahead: [OTHER], live: [live(OTHER)] });
+        cache(UCL, { age: lastRead, discovered: 2 * HOUR, ahead: [OTHER], live: [live(OTHER)] });
         await runRefresh({ source: 'espn', competition: UCL, now: new Date(NOW), jitterMs: 0, beside: [EPL] });
         const after = JSON.parse(readFileSync(cachePath('espn', UCL), 'utf8')) as CacheState;
-        expect(after.live.map((m) => m.id)).toEqual([refusedMeanwhile ? '2002' : '2001']);
-        expect(after.schedule?.probe).toBe(refusedMeanwhile ? true : undefined);
-        expect(started(NOW + 5 * MIN + SEC)).toBe(UCL);
+        expect(after.live.map((m) => m.id), what).toEqual([what === 'nothing' ? '2001' : '2002']);
+        expect(started(NOW + (what === 'a throttle' ? 5 * MIN : 40 * SEC)), what).toBe(UCL);
       } finally {
         asked.mockRestore();
       }
     }
   });
 
-  it('no live read is owed when the throttle was discovery\'s own, when nothing it read is on, or with one competition followed', async () => {
-    const body = JSON.stringify({ leagues: [{ slug: UCL, season: { year: 2026, displayName: '2026-27', startDate: '2026-07-01T04:00Z', endDate: '2027-07-01T03:59Z' } }], events: [] });
-    const owed = async (seed: Seed, beside: string[], answer: () => Response) => {
-      rmSync(join(tmp, 'cache'), { recursive: true, force: true });
-      cache(UCL, { age: 10 * MIN, discovered: 2 * HOUR, ...seed });
-      const asked = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => answer());
-      try {
-        await runRefresh({ source: 'espn', competition: UCL, now: new Date(NOW), jitterMs: 0, beside });
-        return (JSON.parse(readFileSync(cachePath('espn', UCL), 'utf8')) as CacheState).schedule?.probe;
-      } finally {
-        asked.mockRestore();
-      }
-    };
-    const refusing = (competition: string) => () => {
-      writeBackoffNote('espn', competition, NOW + 5 * MIN, NOW);
-      return new Response(body, { status: 200, headers: { 'content-type': 'application/json' } });
-    };
-    const hold = { schedule: { inPlayUntil: iso(NOW + HOUR) } };
-    expect(await owed(hold, [EPL], refusing(EPL))).toBe(true);
-    expect(await owed(hold, [EPL], () => new Response('{}', { status: 429 }))).toBeUndefined();
-    expect(await owed({}, [EPL], refusing(EPL))).toBeUndefined();
-    expect(await owed(hold, [], refusing(UCL))).toBeUndefined();
-  });
-
   it('two records of one id that disagree: maybe yours', () => {
     expect(extra({ ahead: [CUP, { ...OTHER, id: '2001', kickoff: iso(NOW + HOUR) }] })).toBe(UCL);
   });
 
-  it('a match seen in play that outlasts its window is read while it is yours, or nobody can say whose', () => {
+  it('a match that outlasts its window is read while it is yours: in the live list, or after a read that failed', () => {
     const late = NOW - 150 * MIN;
     const hold = { schedule: { inPlayUntil: iso(NOW + HOUR) } };
     const [mine, theirs] = [fixture('2001', ARS, RMA, late), fixture('2002', INT, PSG, late)];
     expect(extra({ ahead: [mine, theirs], live: [live(theirs), live(mine)], ...hold })).toBe(UCL);
     expect(extra({ ahead: [mine, theirs], live: [live(theirs)], ...hold })).toBeUndefined();
-    // A failed read empties the list; the record of play still holds what was seen.
+    // A failed read empties the list, and says nothing of yours.
     const seen = (id: string) => ({ ...hold, over: { degraded: true, liveComplete: false, play: { seen: [{ id, at: iso(NOW - 5 * MIN) }], finished: [] } } });
     expect(extra({ ahead: [mine, theirs], ...seen('2001') })).toBe(UCL);
-    expect(extra({ ahead: [theirs], ...seen('2999') })).toBe(UCL);
+    // One the record of play alone remembers, in no schedule and no list, is nobody's fixture.
+    expect(extra({ ahead: [theirs], ...seen('2999') })).toBeUndefined();
     // Nothing of yours kicked off in the last six hours, or it is off: the failed read hides nothing of yours.
     expect(extra({ ahead: [theirs], ...seen('2002') })).toBeUndefined();
     expect(extra({ ahead: [fixture('2001', ARS, RMA, NOW - 7 * HOUR), theirs], ...seen('2002') })).toBeUndefined();

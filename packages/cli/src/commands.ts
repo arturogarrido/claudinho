@@ -1512,9 +1512,10 @@ export function cmdPrompt(
     // latter keeps the next-match countdown live outside live windows), of the
     // one followed competition whose turn it is. Pass the already-read states so the
     // checks add no extra cache read. The no-cache
-    // branch is lock-deduped like the others: N concurrent statusline ticks on a
-    // fresh install must fork one refresher, not N (and the refresher always
-    // writes a snapshot, so this branch fires once, never per-tick forever).
+    // branch is lock-deduped like the others: a tick starts none while a
+    // refresher holds the lock, and of several started before that, one takes it
+    // and asks (and the refresher always writes a snapshot, so this branch does
+    // not fire per-tick forever).
     // A snapshot that is written but cannot be READ (mode 000) looks like none
     // on every tick: that branch is paced by the scope's attempt record, one
     // minute doubling to thirty, until a snapshot reads back.
