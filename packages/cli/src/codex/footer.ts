@@ -43,11 +43,17 @@ export function ambientLine(text: string): string {
  * a match is listed live or finished, the line is syncing, or a kickoff is two minutes away or past; else a minute.
  */
 function waitAfter(value: Obj, now: number): number {
+  const also: unknown[] = Array.isArray(value.also) ? value.also : [];
+  return [value, ...also].some((snapshot) => isObj(snapshot) && isSoon(snapshot, now)) ? 0 : MINUTE_MS;
+}
+
+/** A match in play, just finished or syncing, or a kickoff at most 2 minutes away: in the object, or in one `also` entry. */
+function isSoon(value: Obj, now: number): boolean {
   const live = isObj(value.live) && Array.isArray(value.live.items) && value.live.items.length > 0;
   const finished = Array.isArray(value.finished) && value.finished.length > 0;
-  if (live || finished || value.syncing === true) return 0;
+  if (live || finished || value.syncing === true) return true;
   const kickoff = isObj(value.next) && typeof value.next.kickoff === 'string' ? Date.parse(value.next.kickoff) : Number.NaN;
-  return Number.isFinite(kickoff) && kickoff - now <= SOON_MS ? 0 : MINUTE_MS;
+  return Number.isFinite(kickoff) && kickoff - now <= SOON_MS;
 }
 
 export function footerResource(line: string) {
@@ -72,7 +78,8 @@ export function createFooter({ command = 'claudinho', args = [], env = process.e
   const childEnv = demo
     ? Object.fromEntries(['PATH', 'SystemRoot', 'WINDIR', 'TMPDIR', 'TEMP', 'TMP']
       .filter((key) => env[key] !== undefined).map((key) => [key, env[key]]))
-    : env;
+    // The line across every team the user follows (`claudinho follow --also`); a CLI before it ignores the variable.
+    : { ...env, CLAUDINHO_AMBIENT_ALSO: '1' };
   let line = NEUTRAL;
   let validUntil = 0;
   let dueAt = 0;

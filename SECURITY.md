@@ -88,7 +88,8 @@ genuinely offline lookup (it only consults the bundled roster).
 snapshot (`state*.json`) it holds the throttle note (`backoff*.json`, a deadline) and the
 refresher's attempt record (`attempt*.json`, a timestamp and a count), one of each per scope:
 named bare for the World Cup (`state.json`), with the source and competition for another
-(`state.espn.eng.1.json`). The config file
+(`state.espn.eng.1.json`); with extra teams followed, also the record of turns
+(`turns.espn.json`, when each followed competition's last background refresh began). The config file
 `config.json` in `$XDG_CONFIG_HOME/claudinho` (default `~/.config/claudinho`; `%APPDATA%\claudinho`
 on Windows), written only by `claudinho follow`: atomically, with mode 0600 set on every write,
 replacing (never writing through) a symbolic link at its path; the MCP server reads it and writes
@@ -199,7 +200,8 @@ reverted.
 **Subprocesses.** Four kinds, each started from an argument array; Claudinho writes no shell
 command line but the one in (4). (1) The statusline spawns a detached background refresher via
 `spawn(process.execPath, [entry, '_refresh', '--source', source])` (`packages/cli/src/refresh.ts`),
-never with `shell: true`. (2) The Claude Code plugin (`packages/plugin/hooks/register.tsx`) runs the installed
+never with `shell: true`; with extra teams followed, `--beside` and the other followed competitions'
+slugs come after it. (2) The Claude Code plugin (`packages/plugin/hooks/register.tsx`) runs the installed
 CLI through Claude Code's process API (`$.process.run`) at three sites: `claudinho ambient --json`
 for the band and for the `/claudinho` command, and `claudinho match <id> --json` for the match
 pane. Each run is handed an argument array of fixed words and values taken from the CLI's own
@@ -214,7 +216,7 @@ one of the folders above an attacker already controls, `claudinho`
 could resolve to their binary, though such an attacker can generally run code anyway.
 (3) The Codex footer, once selected in Codex, runs `claudinho --no-color ambient --json` with its own Node executable
 and the CLI's own entry file (`packages/cli/src/codex/footer.ts`): one at a time, killed after 700 ms, its output read
-up to 1 MiB, with the environment Codex hands its MCP servers. (4) `claudinho init codex` runs `codex app-server`
+up to 1 MiB, with the environment Codex hands its MCP servers and `CLAUDINHO_AMBIENT_ALSO=1`. (4) `claudinho init codex` runs `codex app-server`
 (`packages/cli/src/codex/rpc.ts`) for at most 15 seconds, its replies read up to 2 MiB; on Windows it starts it
 through the shell, with the constant text `codex app-server` (npm installs Codex as `codex.cmd`).
 

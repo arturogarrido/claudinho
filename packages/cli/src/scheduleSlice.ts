@@ -12,10 +12,10 @@
  *   - a PROBE after a discovery that failed: one live read that asks "is
  *     something in play that the schedule would have told me about?".
  *
- * Everything here is a pure function of a slice and a time. What is read back
- * from the file is believed only within bounds (`scheduleView`): the file is
- * input, and none of it may open the gate for ever, silence discovery, or make
- * the hot path do unbounded work.
+ * Everything here is a pure function of a slice (an extra team's gate: of its
+ * snapshot) and a time. What is read back from the file is believed only within
+ * bounds (`scheduleView`): the file is input, and none of it may open the gate
+ * for ever, silence discovery, or make the hot path do unbounded work.
  */
 import {
   byKickoff,
@@ -31,10 +31,14 @@ import {
   scheduleEntryOf,
   sealSeason,
   type SeasonInfo,
+  takeBounded,
 } from '@claudinho/core';
-import { type ScheduleSlice, stampAgeMs, validStamp } from './cache';
+import { type CacheState, MAX_STATE_RECORDS, type ScheduleSlice, stampAgeMs, validStamp } from './cache';
 
-/** Full records kept for display (the countdown, the syncing line). The gate never depends on them. */
+/**
+ * Full records kept for display (the countdown, the syncing line). The competition's gate never depends on them; an
+ * extra team's asks them whose a match is ({@link teamGateOpen}), and one with no record is maybe that team's.
+ */
 export const SCHEDULE_DISPLAY_MAX = 64;
 /** A fixture is RELEVANT from six hours before now: the match in play is exactly what must not be lost. */
 export const RELEVANT_BACK_MS = 6 * 60 * 60_000;
@@ -183,6 +187,55 @@ export function scheduleGateOpen(view: ScheduleView, now: number, opts: { probe:
   if (view.inPlayUntil !== undefined && now < view.inPlayUntil) return true;
   // A fixture's live window is core's one rule (`entryInLiveWindow`), which the next kickoff asks too.
   return (view.index ?? []).some((entry) => entryInLiveWindow(entry, now));
+}
+
+/** A cached record before any seal: whatever the file holds. */
+type RawRecord = { readonly id?: unknown; readonly status?: unknown } | null | undefined;
+
+/**
+ * The live gate of an EXTRA saved team's competition (`claudinho follow
+ * --also`), off the bundle, for the hot path's trigger: you follow one team
+ * there, so another club's match opens nothing. It is open only INSIDE the
+ * competition's own gate ({@link scheduleGateOpen}, the probe included), so a
+ * refresher it starts has a read to make, and then for a probe owed or for a
+ * fixture that is not known to be another club's and that one of its sources
+ * has on (the index, or a record of its own: the schedule's or the live
+ * list's). One the live list has in play counts also when the schedule already
+ * has it finished: without another live read its old score stays on the line
+ * until the snapshot is too old to show, and full time is recorded by a whole
+ * live read that returns it finished (`advancePlay`). It is open for:
+ *   - one in its window (what the statusline can call syncing is always read);
+ *   - past it, one that kicked off under `IN_PLAY_HOLD_MS` ago (the hold's own
+ *     bound): it is taken to be under way until something says it is over. The
+ *     live list says so by leaving it out, when that list is whole and was read
+ *     after the schedule; one read before it, or not whole, does not.
+ * Known to be another club's: every record of that id says so (`isOthers`, the
+ * display's own cheap test of a raw record). Yours, one with no record and one
+ * whose record does not say open the gate alike: a read too many, never a
+ * frozen score. Both lists are bounded before any record is looked at.
+ */
+export function teamGateOpen(
+  state: CacheState | undefined,
+  view: ScheduleView,
+  now: number,
+  isOthers: (record: unknown) => boolean,
+): boolean {
+  if (!scheduleGateOpen(view, now, { probe: true })) return false;
+  if (view.probe) return true;
+  const live = takeBounded<RawRecord>(state?.live, MAX_STATE_RECORDS);
+  const ahead = takeBounded<RawRecord>(state?.schedule?.fixtures, MAX_STATE_RECORDS);
+  const others = new Map<unknown, boolean>();
+  for (const record of [...live, ...ahead]) others.set(record?.id, isOthers(record) && others.get(record?.id) !== false);
+
+  const named = [...ahead, ...live].flatMap((record) => (record && scheduleEntryOf(record as Match)) ?? []);
+  const entries = [...(view.index ?? []), ...named].filter((entry) => entry.on && others.get(entry.id) !== true);
+  const listIsLastWord = state?.liveComplete === true && Date.parse(state.updatedAt) >= Date.parse(view.updatedAt ?? '');
+  const listed = new Set(live.map((record) => record?.id));
+  const maybeUnderWay = ({ id, kickoff }: ScheduleEntry): boolean => {
+    const since = now - Date.parse(kickoff);
+    return since >= 0 && since < IN_PLAY_HOLD_MS && (!listIsLastWord || listed.has(id));
+  };
+  return entries.some((entry) => entryInLiveWindow(entry, now) || maybeUnderWay(entry));
 }
 
 /**

@@ -43,7 +43,7 @@ export const CACHE_VERSION = 5;
 /** Hard byte ceiling before JSON parsing on the statusline hot path. */
 export const MAX_STATE_BYTES = 1024 * 1024;
 /** Far above any real live/knockout snapshot, but finite before traversal. */
-const MAX_STATE_RECORDS = 1024;
+export const MAX_STATE_RECORDS = 1024;
 
 /**
  * A live record as the snapshot stores it: the match, with no `events` (see
@@ -850,7 +850,8 @@ export function fixturesAgeMs(state: CacheState | undefined, now = Date.now()): 
 
 /**
  * A lock is `<pid> <stamp> <nonce>` (a few dozen bytes): far below this. It is
- * read on every prompt (`isLockFresh`), through the one reader of kept files.
+ * read on every prompt with a refresh due (`isLockFresh`), through the one
+ * reader of kept files.
  */
 const MAX_LOCK_BYTES = 256;
 
@@ -864,9 +865,9 @@ function epochAgeMs(ms: number, now: number): number {
 
 /**
  * Age of the lock in ms, or `undefined` when there is NO lock. Read through ONE
- * descriptor, without waiting: the hot path asks this on every prompt, and a
- * pipe at the lock's path used to block it for ever. What each answer of the
- * reader (`lookAtSmallFile`) means for a lock:
+ * descriptor, without waiting: the hot path asks this whenever a refresh is
+ * due, and a pipe at the lock's path used to block it for ever. What each
+ * answer of the reader (`lookAtSmallFile`) means for a lock:
  * - `absent` (no entry) → `undefined`: `claimLock` creates, it never removes
  *   what is not there;
  * - `unreadable` (a pipe, a device, a directory, a link to nothing, no
@@ -1052,4 +1053,63 @@ export function publishState(
   now?: number,
 ): boolean {
   return holdsLock(token) && writeState(state, now);
+}
+
+// ---- the record of turns ----
+//
+// With more than one competition followed (the main one and the extra saved
+// teams'), each run of a hot-path surface starts a refresher for ONE of them.
+// Whose turn it is cannot be read from what their refreshers managed to write:
+// one that was refused, died, or could not replace its snapshot looks overdue
+// for ever. So a refresher writes down its turn as soon as it holds the lock,
+// before it asks anything. One that finds the lock held had no turn.
+
+/** Three slugs of at most 64 units with a stamp each: far below this. */
+const MAX_TURNS_BYTES = 1024;
+
+/** The record of turns of a source, beside its scopes' files. */
+export function turnRecordPath(source: string): string {
+  return join(cacheDir(), `turns.${source.replace(/[^a-zA-Z0-9._-]/g, '_')}.json`);
+}
+
+/**
+ * When each competition's last refresher had its turn, as the file says it; an
+ * entry that is no stamp of ours is left out (its age is asked of `stampAgeMs`,
+ * like every other stamp's). No usable file: none. Never throws.
+ */
+export function readTurns(source: string): Readonly<Record<string, string>> {
+  try {
+    const bytes = readSmallFile(turnRecordPath(source), MAX_TURNS_BYTES);
+    const parsed: unknown = bytes && JSON.parse(bytes.toString('utf8'));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, string] => validStamp(entry[1])));
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Write down the turn of `competition`, whose refresher took the lock at
+ * `now`, keeping those of the other `followed` ones and nobody else's. Called
+ * under the lock. Never throws: where it cannot be written, the last live read
+ * decides.
+ */
+export function writeTurn(source: string, followed: readonly string[], competition: string, now: number): void {
+  try {
+    const before = readTurns(source);
+    const own = new Date(now).toISOString();
+    const turns = followed.flatMap((c) => {
+      const at = c === competition ? own : before[c];
+      return at === undefined ? [] : [[c, at]];
+    });
+    const path = turnRecordPath(source);
+    const text = JSON.stringify(Object.fromEntries(turns));
+    writeFileAtomic(path, text);
+    // A replacement inherits the mode of the file it replaces: one nobody can read is made anew.
+    if (readTurns(source)[competition] === own) return;
+    rmSync(path, { force: true });
+    writeFileAtomic(path, text);
+  } catch {
+    /* best effort */
+  }
 }

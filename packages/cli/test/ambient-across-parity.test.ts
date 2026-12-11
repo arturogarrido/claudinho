@@ -2,12 +2,14 @@
  * An extra team's answer, against the main competition's reader of the same
  * snapshot. The extra reader takes a shortcut (another club's record is left
  * out before its seal, which is what a seal costs on the hot path), and a
- * shortcut can disagree. On a well-formed snapshot (what a refresh stores of
- * ESPN's answers when each side has its id and a name: sealed records, one per
- * id in a list, at most 64 of them, no id both finished and live in a whole read) it
- * never does: the main reader is the oracle. On any other file the two may
- * differ, and the extra reader owes safety: it never throws, prints one clean
- * line, shows no other team's match, and reads a bounded number of records.
+ * shortcut can disagree. The first half compares the two, the main reader
+ * the oracle, over random snapshots built as a refresh builds them: sealed
+ * records, one per id in a list, the schedule in kickoff order, every side
+ * with its id and a name core knows. The differences known outside that (a
+ * side with no id, a nation core does not know, more than 64 live records) are
+ * in the guide. The second half reads damaged files, where the extra reader
+ * owes safety: it never throws, prints one clean line, shows no other team's
+ * match, and reads a bounded number of records.
  */
 import { allFixtures, hasLiveWindow, type Match, type Pin } from '@claudinho/core';
 import { describe, expect, it } from 'vitest';
@@ -41,7 +43,8 @@ const worldOf = (bundle: boolean) => ({
   team: (bundle ? { code: 'MEX', name: 'Mexico' } : { id: 'espn:359', code: 'ARS', name: 'Arsenal' }) as Pin,
   bundled: {
     yours: allFixtures().filter((m) => m.home.code === 'MEX' || m.away.code === 'MEX').map((m) => m.id),
-    knockout: allFixtures().filter((m) => m.stage !== 'GROUP').slice(0, 5).map((m) => m.id),
+    // Some of every round: a tie's place in the bundle's order is the tie-break at one kickoff.
+    knockout: allFixtures().filter((m) => m.stage !== 'GROUP').map((m) => m.id).filter((_, i, all) => i % 6 === 0 || i === all.length - 1),
   },
 });
 
@@ -95,10 +98,13 @@ describe('the extra reader against the main one', () => {
     const where = bundle ? 'the World Cup' : 'a club competition';
 
     it(`${where}: ${RUNS} random well-formed snapshots, the same live matches, full times, next fixture and syncing match of your team`, { timeout: 60_000 }, () => {
-      const { teams, now, team, bundled } = worldOf(bundle);
+      const { team, bundled, ...world } = worldOf(bundle);
       const { r, pick, list } = random(bundle ? 2026 : 359);
+      // A code ESPN could abbreviate with points: a World Cup pin has no id, so the code alone says whose the match is.
+      const teams = bundle ? [...world.teams, ['660', 'U.S.', 'United States'] as const] : world.teams;
+      let { now } = world;
       const sideOf = ([id, code, name]: readonly [string, string, string]) => ({ id: `espn:${id}`, code, name });
-      // One record per id in a list. The World Cup's cached fixtures are knockout ties still to be played, as its refresher stores them.
+      // One record per id in a list, the schedule in kickoff order. The World Cup's refresher caches knockout ties alone, from the end of its group stage.
       const records = (statuses: readonly string[], kickoffs: readonly number[], stage: string, taken = new Set<string>()) => () => {
         const id = bundle && r() < 0.6 ? pick(stage === 'GROUP' ? bundled.yours : bundled.knockout) : String(2000 + Math.floor(r() * 12));
         const kickoff = iso(now.getTime() + (pick(kickoffs) + pick([0, 0, 3])) * MIN);
@@ -120,17 +126,20 @@ describe('the extra reader against the main one', () => {
         };
       };
       const present = <T>(a: ReadonlyArray<T | undefined>): T[] => a.filter((x) => x !== undefined);
-      const stage = bundle ? 'GROUP' : 'LEAGUE';
       const seen = { live: 0, finished: 0, next: 0, syncing: 0 };
       const distinct = new Set<string>();
       for (let i = 0; i < RUNS; i++) {
+        const knockout = bundle && r() < 0.6;
+        if (bundle) now = new Date(knockout ? '2026-06-28T18:30:00.000Z' : pick(['2026-06-11T18:30:00.000Z', '2026-06-11T19:40:00.000Z']));
+        const stage = knockout ? 'R32' : bundle ? 'GROUP' : 'LEAGUE';
+        const ahead = present(list(10, bundle ? records(['SCHEDULED'], KICKOFFS, 'R32') : records(['SCHEDULED', 'SCHEDULED', 'SCHEDULED', 'POSTPONED', 'FT'], KICKOFFS, stage)));
         const live = present(list(4, records(['LIVE', 'LIVE', 'HT'], [-100, -60, -20], stage)));
         // Only a whole live read takes a match back in play out of the finished ones.
         const liveComplete = r() < 0.7;
         const over = new Set(liveComplete ? live.map((m) => m.id) : []);
         const state = snapshot(bundle, iso(now.getTime() - pick([0, 1, 10]) * MIN), {
           live,
-          ahead: present(list(10, bundle ? records(['SCHEDULED'], KICKOFFS, 'R32') : records(['SCHEDULED', 'SCHEDULED', 'SCHEDULED', 'POSTPONED', 'FT'], KICKOFFS, stage))),
+          ahead: bundle && !knockout ? [] : ahead.sort((a, b) => a.kickoff.localeCompare(b.kickoff)),
           play: {
             seen: live.map((m) => ({ id: m.id, at: iso(now.getTime() - MIN) })),
             finished: present(list(3, records(['FT'], [-130, -110], stage, over))).map((match) => ({ match, at: iso(now.getTime() - MIN) })),

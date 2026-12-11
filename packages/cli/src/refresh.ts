@@ -21,6 +21,7 @@ import {
   sealSeason,
   teamKind,
   type Match,
+  type Pin,
   type ProviderAdapter,
   type SeasonInfo,
   type TeamKind,
@@ -30,6 +31,7 @@ import {
   ageMs,
   attemptDue,
   backoffInEffect,
+  believedDeadline,
   type CachedLiveMatch,
   type CacheState,
   ensureBackoffVisible,
@@ -41,11 +43,14 @@ import {
   readAttemptRecord,
   readCurrentState,
   readState,
+  readTurns,
   releaseLock,
   claimLock,
   publishState,
   settleAttempt,
   snapshotUnhealable,
+  stampAgeMs,
+  writeTurn,
 } from './cache';
 import {
   applyDiscovery,
@@ -55,12 +60,21 @@ import {
   scheduleGateOpen,
   type ScheduleView,
   scheduleView,
+  teamGateOpen,
 } from './scheduleSlice';
 import { advancePlay, NO_READ, type PlayState } from './play';
-import { inLiveWindow, LIVE_TTL_MS, sealFixtures } from './statusline';
+import { inLiveWindow, isOthersMatch, LIVE_TTL_MS, sealFixtures } from './statusline';
 
 /** Don't re-fetch if the cache is younger than this (anti-stampede). */
 const MIN_REFRESH_MS = 12_000;
+
+/**
+ * The live slice of an EXTRA saved team's competition is refreshed when it is
+ * older than this: half the main one's rate (`LIVE_TTL_MS`), because one
+ * provider host answers for all of them ({@link refreshTarget}).
+ */
+const EXTRA_LIVE_TTL_MS = 30_000;
+
 
 /**
  * Knockout pairings change only when a match finishes, so the cached resolved
@@ -194,6 +208,14 @@ export interface RefreshOpts {
    * config of the process that runs it), it never resolves one itself.
    */
   competition: string;
+  /**
+   * The other followed competitions: this one's turn is written down among
+   * theirs once the lock is held. The provider is one host, so a throttle in
+   * the snapshot or the note of any of them stops this cycle, asked then (one
+   * can have been refused since this refresher was chosen) and again before a
+   * second request. Nothing else of theirs is asked, nothing of it is written.
+   */
+  beside?: readonly string[];
   now?: Date;
   /** Backoff jitter in ms (tests inject 0). Default: random up to BACKOFF_JITTER_MS. */
   jitterMs?: number;
@@ -244,6 +266,15 @@ export async function runRefresh(opts: RefreshOpts): Promise<void> {
   const nowMs = now.getTime();
   const source = opts.source ?? 'espn';
   const competition = opts.competition;
+  const beside = opts.beside ?? [];
+  // The lock, and with it this competition's TURN: with others followed
+  // beside it, the turn is written down here, before anything is asked, and
+  // spent whatever the cycle then meets. A lock someone else holds spends none.
+  const takeLock = (): LockToken | undefined => {
+    const token = claimLock();
+    if (token && beside.length > 0) writeTurn(source, [competition, ...beside], competition, nowMs);
+    return token;
+  };
 
   // ARCH-10 applies to the refresher too, not just interactive precheck: an
   // unknown source must never poll a provider it doesn't name (the cache scope
@@ -321,7 +352,7 @@ export async function runRefresh(opts: RefreshOpts): Promise<void> {
    * attempt could be recorded.
    */
   const writeIdleSnapshot = (): void => {
-    const idle = claimLock();
+    const idle = takeLock();
     if (!idle) return;
     let admitted = false;
     try {
@@ -355,7 +386,7 @@ export async function runRefresh(opts: RefreshOpts): Promise<void> {
   // Off the bundled competition the bundled schedule says nothing: the cycle is
   // discovery, then a live read only when a match can be in play.
   if (!bundleApplies(competition)) {
-    await refreshOffBundle({ now, source, competition, readBase, writeIdleSnapshot, jitterMs: opts.jitterMs });
+    await refreshOffBundle({ now, source, competition, beside, takeLock, readBase, writeIdleSnapshot, jitterMs: opts.jitterMs });
     return;
   }
 
@@ -395,7 +426,7 @@ export async function runRefresh(opts: RefreshOpts): Promise<void> {
     return;
   }
 
-  const token = claimLock();
+  const token = takeLock();
   if (!token) return;
   let admitted = false;
   try {
@@ -405,6 +436,7 @@ export async function runRefresh(opts: RefreshOpts): Promise<void> {
     // first look fetched again inside the cadence, right after being told to
     // stop.
     const base = readBase();
+    if (heldBeside(source, beside, nowMs)) return;
     // No usable base: the gate first, before anything else (see `runRefresh`'s
     // order). A record not yet due: nothing is done. An attempt that cannot be
     // recorded: nothing is done where a publish could not heal what is at the
@@ -485,7 +517,8 @@ export async function runRefresh(opts: RefreshOpts): Promise<void> {
     if (
       needFixtures &&
       !throttledThisCycle(adapter) &&
-      backoffInEffect(base, source, competition, clock()) === undefined
+      backoffInEffect(base, source, competition, clock()) === undefined &&
+      !heldBeside(source, beside, clock())
     ) {
       // Fail closed: getKnockoutFixtures returns degraded on a provider error —
       // KEEP the prior cached fixtures + timestamp rather than caching an empty
@@ -764,11 +797,13 @@ async function refreshOffBundle(c: {
   now: Date;
   source: string;
   competition: string;
+  beside: readonly string[];
+  takeLock: () => LockToken | undefined;
   readBase: () => CacheState | undefined;
   writeIdleSnapshot: () => void;
   jitterMs: number | undefined;
 }): Promise<void> {
-  const { now, source, competition, readBase } = c;
+  const { now, source, competition, beside, readBase } = c;
   const nowMs = now.getTime();
   const plan = (snapshot: CacheState | undefined) => {
     const view = scheduleView(snapshot?.schedule, nowMs);
@@ -791,11 +826,12 @@ async function refreshOffBundle(c: {
     return;
   }
 
-  const token = claimLock();
+  const token = c.takeLock();
   if (!token) return;
   let admitted = false;
   try {
     const base = readBase();
+    if (heldBeside(source, beside, nowMs)) return;
     // No usable base: the gate first (see `runRefresh`'s order and the bundle
     // lane's comment): not due, nothing; an attempt that cannot be recorded
     // stops the cycle only where a publish could not heal what is at the
@@ -907,7 +943,8 @@ async function refreshOffBundle(c: {
 
     // The backoff again (a command can have been told to stop while discovery
     // was in flight), then the gate, on the slice as it now is.
-    const blocked = throttled || backoffInEffect(base, source, competition, clock()) !== undefined;
+    const blocked =
+      throttled || backoffInEffect(base, source, competition, clock()) !== undefined || heldBeside(source, beside, clock());
     const viewNow: ScheduleView = { ...view, index, inPlayUntil, probe };
     if (!blocked && scheduleGateOpen(viewNow, nowMs, { probe: true })) {
       if (ageMs(base, nowMs) >= MIN_REFRESH_MS) {
@@ -958,15 +995,49 @@ async function refreshOffBundle(c: {
  * Whether a match can be in play, as far as the hot path can know: on the
  * bundled competition the bundled schedule's windows; off it, the schedule
  * slice's gate (a discovered window, a match seen in play, or a probe owed).
+ * An extra saved team's (`team`), off the bundle: only a match that can be that
+ * team's ({@link teamGateOpen}).
  */
 function liveGateOpen(
   now: number,
   state: CacheState | undefined,
   competition: string,
   view?: ScheduleView,
+  team?: Pin,
 ): boolean {
   if (bundleApplies(competition)) return inLiveWindow(now);
-  return scheduleGateOpen(view ?? scheduleView(state?.schedule, now), now, { probe: true });
+  const slice = view ?? scheduleView(state?.schedule, now);
+  if (team) return teamGateOpen(state, slice, now, (record) => isOthersMatch(record, team));
+  return scheduleGateOpen(slice, now, { probe: true });
+}
+
+// ---- the lanes: whether each read of a competition is due, from its snapshot
+// alone (no file is opened). ----
+
+/** The LIVE lane: the gate open, and the live slice older than its pace (an extra team's, the slower one). */
+function liveDue(now: number, state: CacheState | undefined, competition: string, view?: ScheduleView, team?: Pin): boolean {
+  return ageMs(state, now) > (team ? EXTRA_LIVE_TTL_MS : LIVE_TTL_MS) && liveGateOpen(now, state, competition, view, team);
+}
+
+/** The knockout `fixtures` lane: the bundle's, in its knockout phase. */
+function fixturesDue(now: number, state: CacheState | undefined, competition: string): boolean {
+  return inKnockoutPhase(now, competition) && fixturesStale(state, now);
+}
+
+/** The DISCOVERY lane: off the bundle, its own cadence anchored on the last attempt. */
+function discoveryIsDue(now: number, state: CacheState | undefined, competition: string, view?: ScheduleView): boolean {
+  return !bundleApplies(competition) && discoveryDue(view ?? scheduleView(state?.schedule, now));
+}
+
+/**
+ * Whether a refresh that is due may start now: no refresher is running, and
+ * LAST no backoff is in effect (the snapshot's, or the scope's note). The note
+ * is one more small file, so it is looked at only once a refresh would
+ * otherwise be started, not on every prompt inside a window
+ * (`backoff-hotpath.test.ts` counts the reads).
+ */
+function mayStart(now: number, state: CacheState | undefined, competition: string, source: string): boolean {
+  return !isLockFresh(now) && backoffInEffect(state, source, competition, now) === undefined;
 }
 
 /**
@@ -979,17 +1050,10 @@ export function shouldRefresh(
   state: CacheState | undefined,
   competition: string,
   source = 'espn',
-  /** The schedule slice, already read (the hot path reads it once for both questions). */
+  /** The schedule slice, already read. */
   view?: ScheduleView,
 ): boolean {
-  if (!liveGateOpen(now, state, competition, view)) return false;
-  if (isLockFresh(now)) return false;
-  if (!(ageMs(state, now) > LIVE_TTL_MS)) return false;
-  // LAST: the snapshot's backoff or the scope's note. The note is one more
-  // small file, so it is looked at only once a refresh would otherwise be
-  // started, not on every prompt inside a window (`backoff-hotpath.test.ts`
-  // counts the reads).
-  return backoffInEffect(state, source, competition, now) === undefined;
+  return liveDue(now, state, competition, view) && mayStart(now, state, competition, source);
 }
 
 /**
@@ -1005,11 +1069,7 @@ export function shouldRefreshFixtures(
   competition: string,
   source = 'espn',
 ): boolean {
-  if (!inKnockoutPhase(now, competition)) return false;
-  if (isLockFresh(now)) return false;
-  if (!fixturesStale(state, now)) return false;
-  // Last, like `shouldRefresh`.
-  return backoffInEffect(state, source, competition, now) === undefined;
+  return fixturesDue(now, state, competition) && mayStart(now, state, competition, source);
 }
 
 /**
@@ -1024,68 +1084,114 @@ export function shouldDiscover(
   source = 'espn',
   view?: ScheduleView,
 ): boolean {
-  if (bundleApplies(competition)) return false;
-  if (isLockFresh(now)) return false;
-  if (!discoveryDue(view ?? scheduleView(state?.schedule, now))) return false;
-  return backoffInEffect(state, source, competition, now) === undefined;
+  return discoveryIsDue(now, state, competition, view) && mayStart(now, state, competition, source);
+}
+
+/** A followed competition as the trigger asks of it. */
+export interface RefreshScope {
+  /** The competition's slug. */
+  readonly competition: string;
+  /** Its snapshot, already read by the caller for what it shows. */
+  readonly state: CacheState | undefined;
+  /** An EXTRA saved team's competition: that team. Absent on the main one, whatever team is pinned there. */
+  readonly team?: Pin;
 }
 
 /**
- * THE trigger, for both hot-path surfaces (the statusline and the hook copied
- * one condition; it is one function now): start a refresher when there is no
- * snapshot, or a match can be in play and the live slice is stale, or the
- * knockout slice is due (on the bundle), or discovery is due (off it). Never
- * during a backoff (with a snapshot or without one), never while a refresher
- * is already running, never while the scope's attempt record says the last
- * attempt with no readable snapshot is too recent, and, once its snapshot
- * exists, never for a source nobody can ask. Reads the already-loaded `state`
- * and, last, the scope's throttle note; no network.
- *
- * With no snapshot the order is: the lock (fresh → no), the attempt record
- * (believed and not due → no), the backoff (in effect → no), else start. The
- * record is opened on this branch alone (a readable snapshot never opens it),
- * and the note only once the record is due.
+ * Whether a followed competition has anything due: a match can be in play and
+ * the live slice is stale, the knockout slice is due (on the bundle), discovery
+ * is due (off it), or there is no snapshot at all. A source nobody can ask: the
+ * refresher refuses it and writes one idle, degraded snapshot with no schedule
+ * (`runRefresh`, the same question). Once that exists there is nothing to
+ * start, ever: "no schedule" is not "discovery is due" for a provider that is
+ * never asked.
  */
+function scopeDue(now: number, { competition, state, team }: RefreshScope, source: string): boolean {
+  if (!state) return true;
+  if (!isKnownSource(source)) return false;
+  // Off the bundle the slice is read ONCE for both of its questions.
+  const view = bundleApplies(competition) ? undefined : scheduleView(state.schedule, now);
+  return liveDue(now, state, competition, view, team) || fixturesDue(now, state, competition) || discoveryIsDue(now, state, competition, view);
+}
+
+/** Whether a snapshot already read says the provider refused its last cycle, and to wait until later than `now`. */
+const heldInMemory = ({ state }: RefreshScope, now: number): boolean =>
+  !!state?.backoffUntil && believedDeadline(Date.parse(state.backoffUntil), now) !== undefined;
+
+/**
+ * THE trigger, for every hot-path surface (the statusline, the hook, `ambient
+ * --json`): the ONE followed competition to start a refresher for now, or
+ * nothing. `scopes`: the main competition first, then each extra saved team's
+ * in the file's order; every one in effect, whatever the surface shows, so no
+ * two surfaces choose differently. One refresher per run, whatever is due. In
+ * this order, each step asked only when the one before left something to start:
+ *   1. what is due, and a throttle still running, from the snapshots already
+ *      read;
+ *   2. the lock: never while a refresher is running;
+ *   3. one with no snapshot is passed over while its attempt record says the
+ *      last attempt is too recent (a snapshot nobody can read looks like none
+ *      on every tick; a readable one never opens the record);
+ *   4. of two or more, the one that has waited longest since its last turn
+ *      (`readTurns`: a refresher spends it when it takes its lock) or its last
+ *      live read, whichever is the later; never either, first; equal, the order
+ *      of `scopes`. A turn is spent whatever the refresher then met (a refusal,
+ *      its death, a file that cannot be written), so none has two while another
+ *      that is due waits, however far apart the runs are;
+ *   5. LAST the throttle of EVERY followed competition, in its snapshot or its
+ *      note: the provider is one host, so a backoff met for one holds them all.
+ * No network.
+ */
+export function refreshTarget(now: number, scopes: readonly RefreshScope[], source = 'espn'): string | undefined {
+  const due = scopes.filter((scope) => scopeDue(now, scope, source));
+  if (due.length === 0 || scopes.some((scope) => heldInMemory(scope, now)) || isLockFresh(now)) return undefined;
+  const ready = due.filter(({ competition, state }) => !!state || attemptDue(readAttemptRecord(source, competition, now), now));
+  const turns = ready.length > 1 ? readTurns(source) : {};
+  const waited = ({ competition, state }: RefreshScope): number => Math.min(stampAgeMs(turns[competition], now), ageMs(state, now));
+  const next = ready.reduce<RefreshScope | undefined>((first, scope) => (first && waited(first) >= waited(scope) ? first : scope), undefined);
+  if (!next || scopes.some(({ competition, state }) => backoffInEffect(state, source, competition, now) !== undefined)) return undefined;
+  return next.competition;
+}
+
+/**
+ * For a refresher: whether the snapshot or the note of any of the other
+ * followed competitions holds a throttle. The provider is one host.
+ */
+function heldBeside(source: string, beside: readonly string[], at: number): boolean {
+  return beside.some((competition) => backoffInEffect(undefined, source, competition, at) !== undefined);
+}
+
+/**
+ * {@link refreshTarget}, then the start. The refresher is told of the other
+ * followed competitions: it writes down its turn among them, and asks their
+ * throttles again under its lock (one can be refused between this choice and
+ * the child's first step).
+ */
+export function startRefresh(now: number, scopes: readonly RefreshScope[], source: string): void {
+  const target = refreshTarget(now, scopes, source);
+  if (target === undefined) return;
+  spawnRefresh(source, target, scopes.map(({ competition }) => competition).filter((competition) => competition !== target));
+}
+
+/** {@link refreshTarget} for one competition followed alone: whether to start its refresher now. */
 export function refreshWanted(
   now: number,
   state: CacheState | undefined,
   competition: string,
   source = 'espn',
 ): boolean {
-  // No snapshot: start the refresher that writes one, unless one is running,
-  // or the last attempt to write one is too recent (a snapshot nobody can read
-  // looks like none on every tick: the attempt record paces it), or a throttle
-  // is in the scope's note (the note exists without a snapshot). The backoff
-  // is asked last here too. An unknown source is paced here like any other:
-  // its question comes after this branch.
-  if (!state) {
-    if (isLockFresh(now)) return false;
-    if (!attemptDue(readAttemptRecord(source, competition, now), now)) return false;
-    return backoffInEffect(undefined, source, competition, now) === undefined;
-  }
-  // A source nobody can ask: the refresher refuses it and writes one idle,
-  // degraded snapshot with no schedule (`runRefresh`, the same question). Once
-  // that exists there is nothing to start, ever: "no schedule" is not "discovery
-  // is due" for a provider that is never asked.
-  if (!isKnownSource(source)) return false;
-  // Off the bundle the slice is read ONCE for both of its questions.
-  const view = bundleApplies(competition) ? undefined : scheduleView(state.schedule, now);
-  return (
-    shouldRefresh(now, state, competition, source, view) ||
-    shouldRefreshFixtures(now, state, competition, source) ||
-    shouldDiscover(now, state, competition, source, view)
-  );
+  return refreshTarget(now, [{ competition, state }], source) !== undefined;
 }
 
 /**
  * Fire-and-forget a detached refresher process. Returns immediately; the child
  * outlives this process and writes the cache for the next render.
  */
-export function spawnRefresh(source: string, competition: string): void {
+export function spawnRefresh(source: string, competition: string, beside: readonly string[] = []): void {
   try {
     const entry = process.argv[1];
     if (!entry) return;
-    const child = spawn(process.execPath, [entry, '_refresh', '--source', source], {
+    const told = beside.length > 0 ? ['--beside', beside.join(',')] : [];
+    const child = spawn(process.execPath, [entry, '_refresh', '--source', source, ...told], {
       detached: true,
       stdio: 'ignore',
       // The child resolves its competition at ITS edge, from its environment.
