@@ -637,7 +637,7 @@ describe('an extra competition is read live only while your team can be in play 
     }
   });
 
-  it('the live list alone has your match, the schedule only your next one: it is read', () => {
+  it('the live list alone has your match, the schedule only your next one: its refresher is started', () => {
     const next = fixture('2003', ARS, PSG, NOW + 3 * 24 * HOUR);
     for (const since of [60 * MIN, 150 * MIN]) {
       const [mine, theirs] = [fixture('2001', ARS, RMA, NOW - since), fixture('2002', INT, PSG, NOW - since)];

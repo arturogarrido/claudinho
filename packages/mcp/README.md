@@ -110,8 +110,9 @@ none of the three, every competition-answering tool answers `noCompetition: true
 answers `current: null`.
 
 **Extra teams.** A user can follow up to two more teams, each in another competition (`claudinho follow
---also <alias> --team <name>`). A request still answers for one competition: with none named, the main
-one. Name an extra team's competition, and `get_next_fixture` with no `team` answers for that team.
+--also <alias> --team <name>`). A request still answers for one competition, chosen as above: with none named and no
+`CLAUDINHO_COMPETITION` on the server, the main one. Name an extra team's competition, and
+`get_next_fixture` with no `team` answers for that team, unless the server sets `CLAUDINHO_TEAM`.
 
 **What every answer carries.** Human-readable text and structured content, validated against each
 tool's declared `outputSchema`. The text starts with the competition it is for, and the structured content carries it as `competition`. Two tools differ:

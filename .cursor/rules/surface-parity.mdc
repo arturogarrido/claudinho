@@ -22,7 +22,7 @@ localizes by its own `lang` argument, which the server's `CLAUDINHO_LANG` fills,
 A third: the next-match-day pointer (`nextDay`, `nextKickoff`, `horizon` on an empty `today` or `live`) is CLI and MCP
 only.
 A fourth: the extra teams (`claudinho follow --also`) are on `follow`, `next` with no team, the statusline, the hook, `vibe`, the
-Codex footer and `ambient --json` for a reader that asks. Every other command and every MCP tool answers for one
+Codex footer and `ambient --json` for a reader that asks. Every other command and every competition-answering MCP tool answers for one
 competition (`get_next_fixture` for an extra team when the request names its competition), and the plugin shows the main one
 until it asks. `guides/conventions/selection.md` ("The extra teams on the ambient surfaces") holds the rules.
 

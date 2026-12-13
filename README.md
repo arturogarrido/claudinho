@@ -127,10 +127,12 @@ claudinho follow --also laliga --team Barcelona           # and another team
 claudinho next                                            # the next match of each one
 ```
 
-The statusline, the prompt hook, the Codex footer and `claudinho next` then cover all of them; from an
-extra competition they show your team's matches and no other club's. Every other command answers for the
-main competition, or for the one `--competition` names. `claudinho follow --drop champions-league`
-removes one. The Claude Code plugin shows the main competition alone for now.
+The statusline, the prompt hook, `claudinho vibe`, the Codex footer and `claudinho next` then cover all
+of them; from an extra competition they show your team's matches and no other club's. Every other command
+answers for one competition: the main one, or the one `--competition` or `CLAUDINHO_COMPETITION` names
+(`claudinho ambient --json` too, unless the program reading it asks for all of them).
+`claudinho follow --drop champions-league` removes one. The Claude Code plugin shows the main competition
+alone for now.
 
 <!-- competitions:start -->
 | Alias | Competition | Teams | Scores | Next | Standings | Bracket | Markets |
