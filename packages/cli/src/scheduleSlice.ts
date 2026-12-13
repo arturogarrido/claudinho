@@ -10,18 +10,22 @@
  *     keeps the gate open past the fixture's window until the provider says
  *     the match is over, or six hours after kickoff;
  *   - a PROBE after a discovery that failed: one live read that asks "is
- *     something in play that the schedule would have told me about?".
+ *     something in play that the schedule would have told me about?";
+ *   - FULL TIME, as a whole live read says it (`settleFinished`): a match the
+ *     read returned finished is off in the index, so the gate closes at full
+ *     time.
  *
- * Everything here is a pure function of a slice and a time. What is read back
- * from the file is believed only within bounds (`scheduleView`): the file is
- * input, and none of it may open the gate for ever, silence discovery, or make
- * the hot path do unbounded work.
+ * Everything here is a pure function of a slice (an extra team's gate: of its
+ * snapshot) and a time. What is read back from the file is believed only within
+ * bounds (`scheduleView`): the file is input, and none of it may open the gate
+ * for ever, silence discovery, or make the hot path do unbounded work.
  */
 import {
   byKickoff,
   entryInLiveWindow,
   IN_PLAY_HOLD_MS,
   isLive,
+  MAX_LIVE_FINISHED,
   MAX_SCHEDULE_INDEX,
   type Match,
   readCachedScheduleIndex,
@@ -31,10 +35,15 @@ import {
   scheduleEntryOf,
   sealSeason,
   type SeasonInfo,
+  takeBounded,
 } from '@claudinho/core';
-import { type ScheduleSlice, stampAgeMs, validStamp } from './cache';
+import { type CacheState, MAX_STATE_RECORDS, type ScheduleSlice, stampAgeMs, validStamp } from './cache';
+import { playSeenIds } from './play';
 
-/** Full records kept for display (the countdown, the syncing line). The gate never depends on them. */
+/**
+ * Full records kept for display (the countdown, the syncing line). The competition's gate never depends on them; an
+ * extra team's asks them whose a match is ({@link teamGateOpen}), and one with no record is maybe that team's.
+ */
 export const SCHEDULE_DISPLAY_MAX = 64;
 /** A fixture is RELEVANT from six hours before now: the match in play is exactly what must not be lost. */
 export const RELEVANT_BACK_MS = 6 * 60 * 60_000;
@@ -185,6 +194,68 @@ export function scheduleGateOpen(view: ScheduleView, now: number, opts: { probe:
   return (view.index ?? []).some((entry) => entryInLiveWindow(entry, now));
 }
 
+/** A cached record before any seal: whatever the file holds. */
+type RawRecord = { readonly id?: unknown; readonly status?: unknown } | null | undefined;
+
+/**
+ * The live gate of an EXTRA saved team's competition (`claudinho follow
+ * --also`), off the bundle, for the hot path's trigger: you follow one team
+ * there, so another club's match opens nothing. It is open only INSIDE the
+ * competition's own gate ({@link scheduleGateOpen}, the probe included), so a
+ * refresher it starts has a read to make, and then for a probe owed or for a
+ * fixture that is not known to be another club's and that one of its sources
+ * has on (the index, or a record of its own: the schedule's or the live
+ * list's), or that the record of play still holds as seen in play (`play.seen`,
+ * {@link playSeenIds}: a match a schedule read found over before a whole live
+ * read recorded its full time, which only a whole live read does). The record
+ * of play is the competition's, not the team's: another club's match in it is
+ * known as such only by a record of it, like an entry that is on. One the
+ * live list has in play counts also when the schedule already has it
+ * finished: without another live read its old score stays on the line
+ * until the snapshot is too old to show, and full time is recorded by a whole
+ * live read that returns it finished (`advancePlay`). It is open for:
+ *   - one in its window (what the statusline can call syncing is always read);
+ *   - past it, one that kicked off under `IN_PLAY_HOLD_MS` ago (the hold's own
+ *     bound): it is taken to be under way until something says it is over. The
+ *     live list says so by leaving it out, when that list is whole and was read
+ *     after the schedule; one read before it, or not whole, does not.
+ * Both bounds hold for a match seen in play as for one on: kicked off under
+ * `IN_PLAY_HOLD_MS` ago (the competition's own continuation has the same bound,
+ * so this one never outlives it), and the whole list read after the schedule is
+ * the last word. Once the record of play no longer holds a match (a whole
+ * read recorded its full time, or left it out), it opens the gate only as any
+ * entry does: while one of its sources still has it on, under the bounds
+ * above.
+ * Known to be another club's: every record of that id says so (`isOthers`, the
+ * display's own cheap test of a raw record). Yours, one with no record and one
+ * whose record does not say open the gate alike: a read too many, never a
+ * frozen score. Both lists are bounded before any record is looked at.
+ */
+export function teamGateOpen(
+  state: CacheState | undefined,
+  view: ScheduleView,
+  now: number,
+  isOthers: (record: unknown) => boolean,
+): boolean {
+  if (!scheduleGateOpen(view, now, { probe: true })) return false;
+  if (view.probe) return true;
+  const live = takeBounded<RawRecord>(state?.live, MAX_STATE_RECORDS);
+  const ahead = takeBounded<RawRecord>(state?.schedule?.fixtures, MAX_STATE_RECORDS);
+  const others = new Map<unknown, boolean>();
+  for (const record of [...live, ...ahead]) others.set(record?.id, isOthers(record) && others.get(record?.id) !== false);
+
+  const named = [...ahead, ...live].flatMap((record) => (record && scheduleEntryOf(record as Match)) ?? []);
+  const seen = playSeenIds(state?.play, now);
+  const entries = [...(view.index ?? []), ...named].filter((entry) => (entry.on || seen.has(entry.id)) && others.get(entry.id) !== true);
+  const listIsLastWord = state?.liveComplete === true && Date.parse(state.updatedAt) >= Date.parse(view.updatedAt ?? '');
+  const listed = new Set(live.map((record) => record?.id));
+  const maybeUnderWay = ({ id, kickoff }: ScheduleEntry): boolean => {
+    const since = now - Date.parse(kickoff);
+    return since >= 0 && since < IN_PLAY_HOLD_MS && (!listIsLastWord || listed.has(id));
+  };
+  return entries.some((entry) => entryInLiveWindow(entry, now) || maybeUnderWay(entry));
+}
+
 /**
  * The continuation after a read: the later of what it was (while still ahead)
  * and, for each match the read holds IN PLAY, that match's kickoff plus
@@ -202,6 +273,49 @@ export function raiseInPlay(was: number | undefined, read: readonly Match[], now
     if (deadline > now && (until === undefined || deadline > until)) until = deadline;
   }
   return until;
+}
+
+/**
+ * Full time, as a WHOLE live read says it: each record the read returned
+ * FINISHED with a score (core's `getLiveRead`, `finished`: the three days'
+ * records, at most `MAX_LIVE_FINISHED`) replaces the slice's copy of it. Its index entry becomes the record's own (`scheduleEntryOf`:
+ * `on: false`), and its display record the read's. Without it the schedule,
+ * read about once an hour, still had the match on after full time, and the
+ * gate stayed open to the end of its 140-minute window (measured: 114 to 132
+ * more requests a competition). The display record is replaced as well as the
+ * entry: an extra team's gate, the countdown and the syncing line read the
+ * display records; the competition's gate stays on the index alone (the
+ * records are capped at {@link SCHEDULE_DISPLAY_MAX}, the index is not).
+ *
+ * This is discovery's rule ("whatever an answer read is taken from it") asked
+ * of a live read, and it acts only on what was READ, never on an absence. The
+ * caller passes a whole read's records alone, as only a whole read records
+ * full time (`advancePlay`): a read that is not whole can hold a copy another
+ * of its parts contradicts (a match filed on two days, the first copy kept),
+ * and settling it would stop the reads that record full time. A whole read
+ * whose finished list was cut at its cap settles what the list holds (core
+ * keeps the matches seen in play first; an absence decides nothing). Nothing
+ * is added: an id the slice does not hold, or a record whose entry cannot be
+ * sealed, changes neither list for that id. The slice's season and its
+ * completeness are claims about what discovery read; neither changes. A record
+ * read finished and then in play again is read again when a discovery finds it
+ * in play, as after a discovery that read it finished. Both lists stay in
+ * kickoff order (a moved match takes the read's kickoff); neither is changed
+ * in place.
+ */
+export function settleFinished(
+  slice: { index: readonly ScheduleEntry[] | undefined; fixtures: readonly Match[] },
+  finished: readonly Match[],
+): { index: ScheduleEntry[] | undefined; fixtures: Match[] } {
+  const read = new Map<string, { record: Match; entry: ScheduleEntry }>();
+  for (const record of takeBounded<Match>(finished, MAX_LIVE_FINISHED)) {
+    const entry = record && scheduleEntryOf(record);
+    if (entry && !read.has(entry.id)) read.set(entry.id, { record, entry });
+  }
+  if (read.size === 0) return { index: slice.index && [...slice.index], fixtures: [...slice.fixtures] };
+  const index = slice.index?.map((e) => read.get(e.id)?.entry ?? e).sort((a, b) => a.kickoff.localeCompare(b.kickoff));
+  const fixtures = slice.fixtures.map((m) => read.get(m.id)?.record ?? m).sort(byKickoff);
+  return { index, fixtures };
 }
 
 /** What a slice holds that an answer is compared with. */

@@ -80,20 +80,32 @@ function believedAt(at: unknown, now: number, ttl: number): at is string {
  * `finished` list). A value that is not a record holds no id. Never throws.
  */
 export function playRecordIds(play: unknown, now: number): ReadonlySet<string> {
-  const ids = new Set<string>();
+  const ids = new Set<string>(playSeenIds(play, now));
   if (!play || typeof play !== 'object' || Array.isArray(play)) return ids;
   const p = play as { seen?: unknown; finished?: unknown };
-  for (const raw of takeBounded<unknown>(p.seen, MAX_PLAY)) {
-    if (!raw || typeof raw !== 'object') continue;
-    const { id, at } = raw as { id?: unknown; at?: unknown };
-    if (typeof id === 'string' && ID.test(id) && believedAt(at, now, SEEN_TTL_MS)) ids.add(id);
-  }
   for (const raw of takeBounded<unknown>(p.finished, MAX_PLAY)) {
     if (!raw || typeof raw !== 'object') continue;
     const { match, at } = raw as { match?: unknown; at?: unknown };
     if (!match || typeof match !== 'object' || !believedAt(at, now, FINISHED_TTL_MS)) continue;
     const id = (match as { id?: unknown }).id;
     if (typeof id === 'string' && ID.test(id)) ids.add(id);
+  }
+  return ids;
+}
+
+/**
+ * The `seen` half of {@link playRecordIds}, by the same bounds: the matches the
+ * record holds as seen in play and not yet read finished by a whole read. An
+ * extra team's gate reads it (`teamGateOpen`): full time is recorded by a whole
+ * live read, so a match still seen is still owed one. Never throws.
+ */
+export function playSeenIds(play: unknown, now: number): ReadonlySet<string> {
+  const ids = new Set<string>();
+  if (!play || typeof play !== 'object' || Array.isArray(play)) return ids;
+  for (const raw of takeBounded<unknown>((play as { seen?: unknown }).seen, MAX_PLAY)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const { id, at } = raw as { id?: unknown; at?: unknown };
+    if (typeof id === 'string' && ID.test(id) && believedAt(at, now, SEEN_TTL_MS)) ids.add(id);
   }
   return ids;
 }

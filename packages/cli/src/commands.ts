@@ -148,7 +148,7 @@ import type {
   MarketSignalOptions,
   ProviderAdapter,
 } from '@claudinho/core';
-import { backoffInEffect, readCurrentState } from './cache';
+import { backoffInEffect, type CacheState, readCurrentState } from './cache';
 import { DISCOVERY_TTL_MS, RELEVANT_BACK_MS, scheduleView } from './scheduleSlice';
 import { ambientView } from './ambient';
 import {
@@ -164,7 +164,7 @@ import {
   yoursFirst,
 } from './statusline';
 import { renderHook } from './hook';
-import { refreshWanted, runRefresh, spawnRefresh } from './refresh';
+import { runRefresh, startRefresh } from './refresh';
 import {
   type CursorStatusLinePayload,
   readCursorPayload,
@@ -729,8 +729,8 @@ function ambientPreference(cfg: CliConfig): { pick: AmbientPick; unreadable: boo
  * The extra saved teams the ambient surfaces show beside the main competition
  * ({@link alsoInEffect}, the list `next` answers for), each with its own
  * competition's snapshot read once, here, and what that competition's written
- * facts say of it. With none in effect no other snapshot is opened. The
- * refresher is not asked about them: its trigger is the main competition's.
+ * facts say of it. With none in effect no other snapshot is opened. The same
+ * reads answer what is shown and what is refreshed ({@link refreshFollowed}).
  */
 function ambientAlso(cfg: CliConfig): AlsoTeam[] {
   return alsoInEffect(cfg).map(({ competition, team }) => ({
@@ -740,6 +740,20 @@ function ambientAlso(cfg: CliConfig): AlsoTeam[] {
     defaultCompetition: bundleApplies(competition),
     teamKind: teamKind(competition),
   }));
+}
+
+/**
+ * THE refresher trigger of the statusline, the hook and `ambient --json`, after
+ * each has printed: starts at most one detached refresher, for the followed
+ * competition that `refreshTarget` names. The snapshots are the ones already
+ * read for the output, so it opens none of them again when they read back. The
+ * choice is among every team in effect whatever the surface shows (`also`:
+ * `ambient --json` reads the extra ones' snapshots for it even when its reader
+ * did not ask for them): two surfaces that chose from different sets would each
+ * take the lock from the other's choice.
+ */
+function refreshFollowed(cfg: CliConfig, now: Date | undefined, state: CacheState | undefined, also: readonly AlsoTeam[]): void {
+  startRefresh(now?.getTime() ?? Date.now(), [{ competition: cfg.competition, state }, ...also], cfg.source);
 }
 
 /**
@@ -1477,10 +1491,11 @@ export function cmdPrompt(
     const { compact, max } = promptLineEnv();
     // Only trust a snapshot fetched for this invocation's source + competition.
     const state = readCurrentState(cfg.source, cfg.competition);
+    const also = ambientAlso(cfg);
     const scoreLine = renderPrompt(state, {
       // CLAUDINHO_TEAM by code (offline lookup — hot-path safe), else the saved pin.
       pick: ambientPick(cfg),
-      also: ambientAlso(cfg),
+      also,
       compact,
       max,
       flags: flagsEnabled(),
@@ -1494,17 +1509,17 @@ export function cmdPrompt(
     });
     out(renderPromptOutput(scoreLine, payload));
     // Spawn a background refresh for live scores OR stale knockout fixtures (the
-    // latter keeps the next-match countdown live outside live windows). Pass the
-    // already-read state so the checks add no extra cache read. The no-cache
-    // branch is lock-deduped like the others: N concurrent statusline ticks on a
-    // fresh install must fork one refresher, not N (and the refresher always
-    // writes a snapshot, so this branch fires once, never per-tick forever).
+    // latter keeps the next-match countdown live outside live windows), of the
+    // one followed competition whose turn it is. Pass the already-read states so the
+    // checks add no extra cache read. The no-cache
+    // branch is lock-deduped like the others: a tick starts none while a
+    // refresher holds the lock, and of several started before that, one takes it
+    // and asks (and the refresher always writes a snapshot, so this branch does
+    // not fire per-tick forever).
     // A snapshot that is written but cannot be READ (mode 000) looks like none
     // on every tick: that branch is paced by the scope's attempt record, one
     // minute doubling to thirty, until a snapshot reads back.
-    if (refreshWanted(now?.getTime() ?? Date.now(), state, cfg.competition, cfg.source)) {
-      spawnRefresh(cfg.source, cfg.competition);
-    }
+    refreshFollowed(cfg, now, state, also);
   } catch {
     // The statusline must always succeed; print nothing rather than error.
     out('');
@@ -1525,10 +1540,11 @@ export function cmdHook({ cfg, now }: Ctx): void {
     if (cfg.selection.kind !== 'selected') return;
     // Only trust a snapshot fetched for this invocation's source + competition.
     const state = readCurrentState(cfg.source, cfg.competition);
+    const also = ambientAlso(cfg);
     const ctx = renderHook(state, {
       // CLAUDINHO_TEAM by code (offline lookup — hot-path safe), else the saved pin.
       pick: ambientPick(cfg),
-      also: ambientAlso(cfg),
+      also,
       flags: flagsEnabled(),
       // The bundled roster names World Cup nations only; on another competition
       // a club sharing a nation's code must not be renamed to that nation.
@@ -1542,9 +1558,7 @@ export function cmdHook({ cfg, now }: Ctx): void {
     // Warm the same cache the statusline reads, for parity (the hook itself shows
     // only live scores). Spawn for live OR stale knockout fixtures; the no-cache
     // branch is lock-deduped (see cmdPrompt).
-    if (refreshWanted(now?.getTime() ?? Date.now(), state, cfg.competition, cfg.source)) {
-      spawnRefresh(cfg.source, cfg.competition);
-    }
+    refreshFollowed(cfg, now, state, also);
   } catch {
     // Never block the prompt — emit nothing on any error.
   }
@@ -1603,9 +1617,12 @@ export function cmdAmbient({ cfg, now }: Ctx, opts: { columns?: number } = {}): 
     const lang = normalizeLang(cfg.lang);
     // Only trust a snapshot fetched for this invocation's source + competition.
     const state = readCurrentState(cfg.source, cfg.competition);
+    // The extra teams a reader did not ask for are not shown, nor their snapshots opened before the object is printed.
+    const asked = ambientAlsoAsked();
+    const also = asked ? ambientAlso(cfg) : [];
     const read = ambientView(state, {
       pick: preference.pick,
-      also: ambientAlsoAsked() ? ambientAlso(cfg) : [],
+      also,
       // The SAVED pin, for each record's `pinned` (whatever CLAUDINHO_TEAM picks).
       pin: cfg.pin,
       competition: cfg.competition,
@@ -1658,11 +1675,10 @@ export function cmdAmbient({ cfg, now }: Ctx, opts: { columns?: number } = {}): 
     };
     out(JSON.stringify(view));
     printed = true;
-    // The statusline's trigger, unchanged (see cmdPrompt): the backoff note
-    // consulted, the no-cache branch lock-deduped and paced.
-    if (refreshWanted(now?.getTime() ?? Date.now(), state, cfg.competition, cfg.source)) {
-      spawnRefresh(cfg.source, cfg.competition);
-    }
+    // The statusline's trigger (see cmdPrompt): the backoff notes consulted,
+    // the no-cache branch lock-deduped and paced, and the same choice among
+    // every followed competition, whoever asked.
+    refreshFollowed(cfg, now, state, asked ? also : ambientAlso(cfg));
   } catch {
     // A reader always gets one object, and only one.
     if (!printed) out(AMBIENT_EMPTY);
@@ -1670,11 +1686,16 @@ export function cmdAmbient({ cfg, now }: Ctx, opts: { columns?: number } = {}): 
 }
 
 /** `claudinho _refresh` — internal cold-path cache refresher. */
-export async function cmdRefresh({ cfg }: Ctx): Promise<void> {
+export async function cmdRefresh({ cfg }: Ctx, opts: { beside?: string } = {}): Promise<void> {
   // Spawned with the slug its parent resolved; a selection that is no
   // competition refreshes nothing.
   if (cfg.selection.kind !== 'selected') return;
-  await runRefresh({ source: cfg.source, competition: cfg.competition });
+  // The other followed competitions, as the trigger wrote them: slugs, and no
+  // more of them than a file can follow. Each names a snapshot and a note to look at.
+  const beside = (opts.beside ?? '')
+    .split(',', MAX_ALSO)
+    .filter((value) => value.includes('.') && competitionValue(value) !== undefined);
+  await runRefresh({ source: cfg.source, competition: cfg.competition, beside });
 }
 
 /** Opt-in Codex footer: Codex owns the versioned TOML edit and the user owns selection. */

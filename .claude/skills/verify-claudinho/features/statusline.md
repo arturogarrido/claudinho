@@ -12,7 +12,8 @@ With extra teams saved (`claudinho follow --also`) and neither `--competition`, 
 snapshot: yours first, the hook naming the competition at the end of an extra team's line; `vibe` names the first match
 of that order. `ambient
 --json` does so only for a reader that sets `CLAUDINHO_AMBIENT_ALSO=1`, and then adds `lead` and `also`; for any other
-reader the object is the main competition's alone.
+reader the object is the main competition's alone. A run starts one refresher at most, for one of the
+followed competitions with a read due, each in its turn, whatever it shows.
 
 ## How a user reaches it
 
@@ -45,7 +46,8 @@ surfaces are cache-only. The `ambient` lines prove the structured twin prints th
 text surfaces, carries the disclaimer and the selection, and triggers the refresher as `prompt` does.
 
 There is no `offline:` line for extra teams either: the drive follows one competition. They are pinned by
-`packages/cli/test/ambient-across.test.ts`, through the commands, on seeded snapshots.
+`packages/cli/test/ambient-across.test.ts` (what is shown) and `packages/cli/test/ambient-across-refresh.test.ts` (which
+competition is refreshed), through the commands, on seeded snapshots.
 
 ## The gotchas paid for
 

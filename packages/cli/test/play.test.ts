@@ -6,7 +6,7 @@
  */
 import type { Match } from '@claudinho/core';
 import { describe, expect, it } from 'vitest';
-import { advancePlay, FINISHED_TTL_MS, MAX_PLAY, type PlayRead, type PlayState, SEEN_TTL_MS } from '../src/play';
+import { advancePlay, FINISHED_TTL_MS, MAX_PLAY, type PlayRead, type PlayState, playRecordIds, playSeenIds, SEEN_TTL_MS } from '../src/play';
 
 const T0 = new Date('2026-10-14T19:00:00Z');
 const at = (ms: number) => new Date(T0.getTime() + ms);
@@ -138,5 +138,24 @@ describe('advancePlay expiry and bounds', () => {
       expect(() => advancePlay(bad as never, whole([rec('1', 'LIVE')]), T0)).not.toThrow();
       expect(ids(advancePlay(bad as never, whole([rec('1', 'LIVE')]), T0)).seen).toEqual(['1']);
     }
+  });
+});
+
+describe('playSeenIds: the seen half of the record, as an extra team\'s gate reads it', () => {
+  const now = T0.getTime();
+  const stamp = (ms: number) => at(ms).toISOString();
+  it('the seen ids playRecordIds reads, believed by the same bounds, and no finished one', () => {
+    const play = {
+      seen: [{ id: '1', at: stamp(-60_000) }, { id: '2', at: stamp(60_000) }, { id: '3', at: stamp(-SEEN_TTL_MS) }, { id: 'not an id!', at: stamp(-60_000) }, null, 'x', { id: '4', at: stamp(-SEEN_TTL_MS + 1) }],
+      finished: [{ match: rec('5', 'FT'), at: stamp(-60_000) }],
+    };
+    expect([...playSeenIds(play, now)]).toEqual(['1', '4']);
+    expect([...playRecordIds(play, now)]).toEqual(['1', '4', '5']);
+  });
+  it('bounded before any per-entry work; nothing from what is not a record', () => {
+    const seen = Array.from({ length: MAX_PLAY + 1 }, (_, i) => ({ id: String(i), at: stamp(-60_000) }));
+    expect(playSeenIds({ seen, finished: [] }, now).size).toBe(MAX_PLAY);
+    expect(playSeenIds({ seen, finished: [] }, now).has(String(MAX_PLAY))).toBe(false);
+    for (const bad of [undefined, null, [], 'x', { seen: 'x' }]) expect(playSeenIds(bad, now).size).toBe(0);
   });
 });

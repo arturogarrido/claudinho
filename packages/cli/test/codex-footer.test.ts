@@ -119,7 +119,9 @@ describe('Codex footer refresh boundary', () => {
     demo.close();
     const live = createFooter({ spawn, env });
     live.read(); vi.advanceTimersByTime(0);
-    expect(spawn.mock.calls[1]?.[2].env).toBe(env);
+    // The user's own environment, and the request for every team they follow (an older CLI ignores it).
+    expect(spawn.mock.calls[1]?.[2].env).toEqual({ ...env, CLAUDINHO_AMBIENT_ALSO: '1' });
+    expect(env).not.toHaveProperty('CLAUDINHO_AMBIENT_ALSO');
     live.close();
   });
 
@@ -231,6 +233,17 @@ describe("the footer's pace: the next refresh follows the ambient object's own f
   it('a kickoff 90 s away: the next read refreshes', () => soon({ line: '⚽ ARS vs CHE in 1m', live: { items: [] }, finished: [], syncing: false, next: { kickoff: at(90_000) } }));
   it('a kickoff exactly 2 minutes away: the next read refreshes', () => soon({ line: '⚽ ARS vs CHE in 2m', live: { items: [] }, finished: [], syncing: false, next: { kickoff: at(120_000) } }));
   it('a kickoff 30 s ago, nothing live yet: the next read refreshes', () => soon({ line: '⚽ ARS vs CHE now', live: { items: [] }, finished: [], syncing: false, next: { kickoff: at(-30_000) } }));
+
+  const quiet = { line: '⚽ ARS vs BOU in 3d', live: { items: [] }, finished: [], syncing: false, next: { kickoff: at(3 * 86_400_000) } };
+  const idle = { live: { items: [] }, finished: [], syncing: false, next: null };
+  it("an extra team's match live, finished, syncing or two minutes away: the next read refreshes", () => {
+    for (const entry of [{ live: { items: [{ id: 'm1' }] } }, { finished: [{ id: 'm1' }] }, { syncing: true }, { next: { kickoff: at(120_000) } }]) {
+      soon({ ...quiet, lead: null, also: [{ ...idle }, { ...idle, ...entry }] });
+    }
+  });
+  it('nothing soon for any of the teams, or an `also` of another shape: paced at the minute', () => {
+    for (const also of [[], [{ ...idle, next: { kickoff: at(120_001) } }], 'many', [null, 1, 'live', { live: 'x' }], { live: { items: [{ id: 'm1' }] } }]) minute({ ...quiet, also });
+  });
 
   it('a countdown 3 minutes away: no refresh before the minute, one after it, the line shown meanwhile', () => minute({ line: '⚽ ARS vs CHE in 3m', live: { items: [] }, finished: [], syncing: false, next: { kickoff: at(180_000) } }));
   it('a countdown 2 minutes and 1 ms away: paced at the minute', () => minute({ line: '⚽ ARS vs CHE in 2m', live: { items: [] }, finished: [], syncing: false, next: { kickoff: at(120_001) } }));

@@ -65,7 +65,9 @@ export interface ProviderAdapter {
    * schedule apply and a cached slice stand. `acrossSeasons` asks it to compose
    * them instead (the result then states no `season`, and `seasons` lists
    * both): only for a caller that merges nothing and keeps no slice: the live
-   * read, and off the bundled competition the dated read and the match read.
+   * read (whose finished records the refresher settles into its schedule slice
+   * by id: the same match, so that slice's season claim stands), and off the
+   * bundled competition the dated read and the match read.
    * An adapter that ignores the option behaves as without it.
    */
   fetchWindow?(startDate: string, endDate: string, opts?: FetchWindowOptions): Promise<Match[]>;

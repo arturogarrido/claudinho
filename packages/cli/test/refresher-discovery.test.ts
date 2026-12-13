@@ -944,3 +944,136 @@ describe('on the bundled competition nothing changes', () => {
     expect(asked).toEqual([]);
   });
 });
+
+describe('full time closes the gate: the read that returns a match finished says so in the slice (PR #283, round 5)', () => {
+  // Measured on the live trial (Dec 12, 2026): the read that recorded full time took the match off the line, but the
+  // hourly schedule still had it on, so the competition was read until its 140-minute window ended (114 to 132 more
+  // requests each). Its window here ends at NOW + 25 minutes; discovery is next due at NOW + 40.
+  const KICKOFF = NOW - 115 * MIN;
+  const first = async () => {
+    events = [{ id: '1', at: KICKOFF, state: 'in' }];
+    await refresh(NOW - 20 * MIN); // discovers (the index and a display record) and reads it in play
+    expect(state()?.schedule?.index).toEqual([entry('1', KICKOFF)]);
+    expect(state()?.schedule?.fixtures?.map((m) => m.status)).not.toContain('FT');
+    expect(state()?.play?.seen.map((e) => e.id)).toEqual(['1']);
+    asked = [];
+  };
+  const finalOf = () => state()?.schedule?.fixtures?.map((m) => [m.id, m.status, m.score]);
+
+  it('a whole read: the entry is off, its record is the final one, and nothing is asked again inside its window', async () => {
+    await first();
+    events = [{ id: '1', at: KICKOFF, state: 'post' }];
+    await refresh(NOW);
+    expect(days()).toHaveLength(3);
+    expect(months()).toEqual([]);
+    expect(state()?.schedule?.index).toEqual([entry('1', KICKOFF, false)]);
+    expect(finalOf()).toEqual([['1', 'FT', { home: 1, away: 0 }]]);
+    expect(state()?.schedule?.inPlayUntil).toBeUndefined();
+    expect(state()?.play?.finished.map((e) => e.match.id)).toEqual(['1']);
+    asked = [];
+    // Before and after the record of play lets the match go (10 minutes), all inside the window.
+    for (const later of [20_000, 5 * MIN, 15 * MIN, 24 * MIN]) {
+      expect(wanted(NOW + later), String(later)).toBe(false);
+      await refresh(NOW + later);
+    }
+    expect(asked).toEqual([]);
+  });
+
+  it('…and the line does not say "live · syncing…" again once the snapshot is old (the second backlog item)', async () => {
+    await first();
+    events = [{ id: '1', at: KICKOFF, state: 'post' }];
+    await refresh(NOW);
+    const later = NOW + 15 * MIN; // the snapshot 15 minutes old, the record of play past its 10, the window still open
+    expect(renderPrompt(state(), { defaultCompetition: false, now: new Date(later), flags: false })).not.toContain('syncing');
+    const v = ambientView(state(), { defaultCompetition: false, teamKind: 'club', now: new Date(later) });
+    expect(v.line).not.toContain('syncing');
+    expect(v.syncing).not.toBe(true);
+  });
+
+  it('a read that is not whole settles nothing (it records no full time either); the next whole one does both', async () => {
+    await first();
+    events = [{ id: '1', at: KICKOFF, state: 'post' }];
+    extra = (d) => (d.length === 8 && d === easternDay(NOW) ? [{ id: 'not an id', date: iso(NOW) }] : []);
+    await refresh(NOW);
+    expect(state()?.liveComplete).toBe(false);
+    expect(state()?.schedule?.index).toEqual([entry('1', KICKOFF)]);
+    expect(finalOf()?.map(([, status]) => status)).not.toContain('FT');
+    expect(state()?.play?.finished).toEqual([]);
+    expect(state()?.schedule?.inPlayUntil).toBe(iso(KICKOFF + 6 * HOUR));
+    expect(wanted(NOW + 20_000)).toBe(true);
+    extra = () => [];
+    asked = [];
+    await refresh(NOW + 20_000);
+    expect(days()).toHaveLength(3);
+    expect(state()?.schedule?.index).toEqual([entry('1', KICKOFF, false)]);
+    expect(finalOf()).toEqual([['1', 'FT', { home: 1, away: 0 }]]);
+    expect(state()?.play?.finished.map((e) => e.match.id)).toEqual(['1']);
+    expect(wanted(NOW + 40_000)).toBe(false);
+  });
+
+  it('a competition whose reads are never whole settles nothing: it is read as before (the stated bound)', async () => {
+    await first();
+    events = [{ id: '1', at: KICKOFF, state: 'post' }];
+    extra = (d) => (d.length === 8 && d === easternDay(NOW) ? [{ id: 'not an id', date: iso(NOW) }] : []);
+    for (const later of [0, 10 * MIN, 24 * MIN]) {
+      await refresh(NOW + later);
+      expect(state()?.liveComplete, String(later)).toBe(false);
+      expect(state()?.schedule?.index, String(later)).toEqual([entry('1', KICKOFF)]);
+    }
+    expect(state()?.play?.finished).toEqual([]);
+    // Past its window the continuation keeps it read, as on main: a read that is not whole proves nothing over.
+    expect(state()?.schedule?.inPlayUntil).toBe(iso(KICKOFF + 6 * HOUR));
+    expect(wanted(NOW + 30 * MIN)).toBe(true);
+  });
+
+  it('a match filed on two days, finished on one and in play on the other: the read is not whole, nothing is settled, and the match is read again', async () => {
+    // A contradiction inside one read (found in review): the window keeps the first copy and says it is not whole.
+    const STARTED = NOW - 2 * MIN;
+    events = [{ id: '1', at: STARTED, state: 'in' }];
+    seed(NOW, fresh(NOW, [entry('1', STARTED)]));
+    extra = (d) => (d === easternDay(NOW - 24 * HOUR) ? [event({ id: '1', at: NOW - 24 * HOUR, state: 'post' })] : []);
+    await refresh(NOW);
+    expect(state()?.liveComplete).toBe(false);
+    expect(state()?.schedule?.index).toEqual([entry('1', STARTED)]);
+    extra = () => [];
+    asked = [];
+    expect(wanted(NOW + 20_000)).toBe(true);
+    await refresh(NOW + 20_000);
+    expect(days()).toHaveLength(3);
+    expect(state()?.live.map((m) => m.id)).toEqual(['1']);
+  });
+
+  it('a read that failed changes nothing', async () => {
+    await first();
+    failing = (d) => (d.length === 8 ? json({}, 500) : undefined);
+    await refresh(NOW);
+    expect(state()?.degraded).toBe(true);
+    expect(state()?.schedule?.index).toEqual([entry('1', KICKOFF)]);
+    expect(finalOf()?.map(([, status]) => status)).not.toContain('FT');
+    expect(wanted(NOW + 20_000)).toBe(true);
+  });
+
+  it('control: still in play, it stays on and is read again', async () => {
+    await first();
+    await refresh(NOW);
+    expect(state()?.schedule?.index).toEqual([entry('1', KICKOFF)]);
+    expect(wanted(NOW + 20_000)).toBe(true);
+  });
+
+  it('another match of the competition still on: only the finished one is off, and the competition is still read', async () => {
+    const LATER = NOW - 60 * MIN;
+    events = [
+      { id: '1', at: KICKOFF, state: 'in' },
+      { id: '2', at: LATER, state: 'in' },
+    ];
+    await refresh(NOW - 20 * MIN);
+    asked = [];
+    events = [
+      { id: '1', at: KICKOFF, state: 'post' },
+      { id: '2', at: LATER, state: 'in' },
+    ];
+    await refresh(NOW);
+    expect(state()?.schedule?.index).toEqual([entry('1', KICKOFF, false), entry('2', LATER)]);
+    expect(wanted(NOW + 20_000)).toBe(true);
+  });
+});

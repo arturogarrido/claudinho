@@ -441,6 +441,16 @@ describe('syncing: yours first, and only your match of an extra competition', ()
 });
 
 describe('the countdown: the soonest of yours', () => {
+  it("a nation followed off the World Cup never counts down to the World Cup's bundled schedule", () => {
+    // Mexico opens the bundled World Cup this day; the Nations League's snapshot holds no match of theirs.
+    const june = new Date('2026-06-11T16:00:00.000Z');
+    follow('eng.1', undefined, NL_MEX);
+    cache('eng.1', { now: june });
+    cache('concacaf.nations.league', { now: june });
+    expect(line(june)).toBe('⚽ —');
+    expect(asked({ now: june }).also[0].next).toBeNull();
+  });
+
   const soon = fixture('1004', MCI, EVE, NOW.getTime() + 2 * HOUR);
   const cupLater = { ...CUP, kickoff: iso(NOW.getTime() + 5 * 24 * HOUR) };
 
@@ -645,7 +655,7 @@ describe('vibe', () => {
 });
 
 describe('`ambient --json` for a reader that did not ask', () => {
-  it('prints today\'s bytes, whatever the file and the other snapshots hold, and opens none of them', () => {
+  it('prints today\'s bytes, whatever the file and the other snapshots hold, before it opens any of them', () => {
     const worlds: Array<() => void> = [
       () => undefined,
       () => cache('eng.1', { ahead: [LEAGUE] }),
@@ -664,8 +674,16 @@ describe('`ambient --json` for a reader that did not ask', () => {
         if (value === undefined) delete process.env.CLAUDINHO_AMBIENT_ALSO;
         else process.env.CLAUDINHO_AMBIENT_ALSO = value;
         opened.length = 0;
+        let openedThen: string[] | undefined;
+        const write = outSpy.getMockImplementation();
+        outSpy.mockImplementation((...args) => {
+          openedThen ??= [...opened];
+          return write?.(...args) ?? true;
+        });
         expect(ambient(), `CLAUDINHO_AMBIENT_ALSO=${value}`).toBe(before);
-        expect(opened).not.toContain(cachePath('espn', 'uefa.champions'));
+        expect(openedThen).toContain(cachePath('espn', 'eng.1'));
+        expect(openedThen).not.toContain(cachePath('espn', 'uefa.champions'));
+        if (write) outSpy.mockImplementation(write);
       }
       delete process.env.CLAUDINHO_AMBIENT_ALSO;
     }
