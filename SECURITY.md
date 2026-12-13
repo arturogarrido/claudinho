@@ -210,8 +210,8 @@ a language code), empty stdin, and a timeout (2 seconds for `ambient`, 5 for `ma
 the host's `OS` variable is `Windows_NT`, the plugin hands each run a `PATH` it composes: the
 host's `PATH`, then folders under `HOME` it may add (nvm's version folders, and the user-level
 global-bin folders of Volta, pnpm, Bun, npm and `~/.local/bin`), then `/opt/homebrew/bin`,
-`/usr/local/bin`, `/usr/bin` and `/bin`; when it is, the plugin hands none, and the host's
-environment applies. `PATH`-resolved execution is worth knowing about: on a machine whose `PATH`, home folder or
+`/usr/local/bin`, `/usr/bin` and `/bin`, and beside it `CLAUDINHO_AMBIENT_ALSO=1` (which asks the CLI
+for the extra teams' matches); when it is, the plugin hands none, and the host's environment applies. `PATH`-resolved execution is worth knowing about: on a machine whose `PATH`, home folder or
 one of the folders above an attacker already controls, `claudinho`
 could resolve to their binary, though such an attacker can generally run code anyway.
 (3) The Codex footer, once selected in Codex, runs `claudinho --no-color ambient --json` with its own Node executable
