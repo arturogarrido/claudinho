@@ -81,9 +81,10 @@ The 16 competitions Claudinho follows, by the alias `follow` and `--competition`
 
 ```bash
 claudinho follow [ALIAS]    # choose the competition you follow (saved); --team <name> pins your team; --list; off
+claudinho follow --also <ALIAS> --team <name>  # a team in another competition too, up to two; --drop <ALIAS> removes one
 claudinho today [DATE]      # a day's fixtures in your timezone (default: today), live scores inline; DATE is YYYY-MM-DD, tomorrow, yesterday, a weekday (sat) or +N
 claudinho live              # matches in play right now
-claudinho next [TEAM]       # a team's next match and a countdown; TEAM is a name or a code (Arsenal, ARS, Mexico, MEX); default: CLAUDINHO_TEAM, else your pin
+claudinho next [TEAM]       # a team's next match and a countdown; TEAM is a name or a code (Arsenal, ARS, Mexico, MEX); default: CLAUDINHO_TEAM, else each team you pinned
 claudinho table [KEY]       # standings (default: every table); KEY is a group letter, or A1, A-B, LEAGUE
 claudinho match <id>        # one match, with its goals and cards
 claudinho bracket [STAGE]   # the knockout bracket, World Cup only (R32, R16, QF, SF, 3P, F); --tree for an ASCII tree
@@ -108,7 +109,7 @@ claudinho star              # how to support the project
 Run `claudinho init codex` with Codex on PATH, then restart Codex and select **Claudinho** under
 `/statusline` → **Choose a status line provider**. Choose a competition with `claudinho follow` as usual.
 The footer relays the `line` from this installation’s `claudinho --no-color ambient --json`, including its
-team preference, language and cache behavior. No competition selected shows `⚽ claudinho follow`.
+team preference, your [extra teams](#teams-in-more-than-one-competition), language and cache behavior. No competition selected shows `⚽ claudinho follow`.
 A cold start shows `⚽ —` until its first refresh, which the first read starts. A failed CLI refresh shows `⚽ —` too;
 the next refresh starts a minute later and recovers without reselection.
 
@@ -148,6 +149,7 @@ use a temporary cache and disposable Codex profile.
 ```bash
 claudinho follow premier-league --team Arsenal   # follow a league and pin a team
 claudinho next                                   # Arsenal's next match, with a countdown
+claudinho follow --also champions-league --team Arsenal   # and Arsenal in the cup: `next` now answers for both
 claudinho today sat                              # Saturday's matches (also tomorrow, yesterday, +3)
 claudinho today --tz America/Mexico_City --lang es
 claudinho --competition liga-mx table            # another competition, for one command
@@ -231,6 +233,46 @@ as a name or a code. The statusline and the hook take a code (`ARS`); on the Wor
 name works too (`mexico`). Off the World Cup a club's name there puts no team first, and the pin is
 not used either.
 
+### Teams in more than one competition
+
+One competition is the main one. Beside it you can follow up to two more teams, each in another
+competition:
+
+```bash
+claudinho follow premier-league --team Arsenal
+claudinho follow --also champions-league --team Arsenal
+claudinho follow --also laliga --team Barcelona
+```
+
+```text
+  Following: Premier League
+  Team: Arsenal (ARS)
+  Also: Arsenal (ARS) in Champions League
+  Also: Barcelona (BAR) in LALIGA
+```
+
+`claudinho follow --drop champions-league` removes one.
+
+- **An extra one is a team, not a competition.** The statusline, the hook, `vibe` and the Codex footer
+  show that team's matches and no other team's there. Your teams come first, the main one leading; the
+  hook ends an extra team's line with its competition's name.
+- **`next` with no team** answers for each of your teams, the soonest match first, each under its
+  competition. `--json` keeps the main team's answer at the top and lists the others in `also`.
+- **`today`, `live`, `match`, `table`, `bracket` and `markets`** answer for one
+  competition: the main one, or the one `--competition` or `CLAUDINHO_COMPETITION` names. With `--competition champions-league`,
+  `next` answers for the team you follow there.
+- **`--competition`, `CLAUDINHO_COMPETITION` or `CLAUDINHO_TEAM` set to a value:** one competition, as
+  before; the extra teams wait until it is gone. An empty value counts as unset.
+- **`follow <alias>`** changes the main competition and keeps the extra teams. Move to an extra team's
+  competition, and that team becomes the main one. `follow off` forgets all of them. A `claudinho` older than 0.17.0 ignores
+  the extra teams, and a `follow` of it that saves (a competition or `--team`) removes them from the file.
+- **Requests.** One background refresh runs at a time, and each competition waits its turn. An extra
+  team's competition is read about every 30 seconds while that team can be playing. Outside that, it is
+  read far less often: its schedule about once an hour, sooner while reads fail or are throttled; a World
+  Cup team in the tournament's match windows, and its knockout pairings in that phase.
+
+### What `claudinho follow` shows
+
 **`claudinho follow`** shows the choice and where it came from; `claudinho follow off` forgets it
 (it deletes `config.json`). `follow --json` prints the same facts as its text:
 
@@ -245,7 +287,7 @@ not used either.
   ran under, each competition as its resolved slug (`laliga` is `esp.1`).
 - `refused`: each refused value under `flag`, `env` or `team` (a `CLAUDINHO_TEAM` with nothing
   readable is `"team": ""`).
-- `saved`: the file as read, or as written; `null` when there is none, with `reason` saying why.
+- `saved`: the file as read, or as written, the extra teams in its `also`; `null` when there is none, with `reason` saying why.
 - `path`: the file's path; after `off`, `removed` says whether there was a file.
 
 ### Where it is saved
@@ -313,13 +355,13 @@ claudinho init-statusline --print  # just print the snippet
 
 The statusline reads a local cache and never waits on the network. A background process refreshes
 the cache. When several matches are live it shows up to eight side by side, and counts the rest
-(`+N`): `⚽ ARS 2–1 CHE 67' · LIV 0–0 MNC 12'`. When your team is in play it shows that match
-alone and counts the others.
+(`+N`): `⚽ ARS 2–1 CHE 67' · LIV 0–0 MNC 12'`. When your team is in play it shows that match,
+with your extra teams' matches beside it, and counts the others.
 With nothing in play it counts down to the next match: `⚽ ARS vs LEE in 2d4h`. From kickoff until the data provider
 marks the match live, for up to 30 minutes, it reads `⚽ BET vs BAR now` instead of moving on to the next fixture.
 The statusline is English in every language.
 
-- `CLAUDINHO_TEAM=ARS`: that team's match first, the others counted (`+N`). Give a code; on the World Cup a nation's name works too. A pinned team does the same when this is not set.
+- `CLAUDINHO_TEAM=ARS`: that team's match first, the others counted (`+N`). Give a code; on the World Cup a nation's name works too. A pinned team does the same when this is not set. Your extra teams' matches come first too, after the pinned team's.
 - `CLAUDINHO_MAX=2`: show at most this many live matches when your team is not in play (default and maximum: 8); the rest are counted.
 - `CLAUDINHO_COMPACT=0`: show 3-letter codes beside the flags.
 - `CLAUDINHO_FLAGS=off`: no flag emoji: 3-letter codes on the statusline and in `bracket`, plain names in `today`, `live`, `next`, `match`, `table`, `team` and the hook (automatic in Warp, which cannot draw them). `CLAUDINHO_FLAGS=on` keeps the flags.
@@ -385,7 +427,14 @@ whatever the cache holds.
 | `pick`, `competition` | the team preferred and the competition followed |
 | `lang`, `words` | the CLI's resolved language, and the words of the plugin's goal and full-time moments in it |
 | `degraded`, `source`, `updatedAt`, `staleAfter` | where the data came from, when, and when its live scores stop being shown |
+| `lead`, `also` | only for a program that asks (below), while extra teams are in effect: the match the line names first (before the line is cut to its width), as its competition's slug and its id, or `null`; and each extra team's own `live`, `finished`, `current`, `syncing`, `next` and the rest, its matches alone |
 | `disclaimer`, `attribution` | the non-affiliation sentence, and the provider's (`Live data: ESPN`; `null` with no snapshot, on the end-of-edition line and when nothing is known) |
+
+**Extra teams.** Without `CLAUDINHO_AMBIENT_ALSO=1` in the command's environment, the object is about one
+competition, as before. With it, while the extra teams are in effect (`--competition`,
+`CLAUDINHO_COMPETITION` and `CLAUDINHO_TEAM` unset or empty), `line`, `lineParts`, `idle`, `empty`,
+`syncing`, `context` and `attribution` are across all your teams, `lead` and `also` are added, and every
+other field stays the main competition's. A CLI older than 0.17.0 ignores the variable.
 
 Read `idle`, `empty` and `syncing`, never the text of `line`, to decide what the line is. With nothing chosen
 it prints `{ "api": 1, "competition": null, "noCompetition": true }` and the first-run line.

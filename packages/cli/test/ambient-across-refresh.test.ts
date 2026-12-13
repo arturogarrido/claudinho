@@ -637,6 +637,49 @@ describe('an extra competition is read live only while your team can be in play 
     }
   });
 
+  it('the live list alone has your match, the schedule only your next one: its refresher is started', () => {
+    const next = fixture('2003', ARS, PSG, NOW + 3 * 24 * HOUR);
+    for (const since of [60 * MIN, 150 * MIN]) {
+      const [mine, theirs] = [fixture('2001', ARS, RMA, NOW - since), fixture('2002', INT, PSG, NOW - since)];
+      expect(extra({ ahead: [next, theirs], live: [live(theirs), live(mine)], schedule: { inPlayUntil: iso(NOW + HOUR) } }), String(since)).toBe(UCL);
+      expect(extra({ ahead: [next, theirs], live: [live(theirs)], schedule: { inPlayUntil: iso(NOW + HOUR) } }), String(since)).toBeUndefined();
+    }
+  });
+
+  it('the schedule finds full time seconds after a live read: one more live read takes the score off and records it, then none', async () => {
+    const [mine, theirs] = [fixture('2001', ARS, RMA, NOW - 141 * MIN), fixture('2002', INT, PSG, NOW - 111 * MIN)];
+    const over = { clock: 5400, displayClock: "90'", period: 2, type: { id: '28', name: 'STATUS_FULL_TIME', state: 'post', completed: true, shortDetail: 'FT' } };
+    const on = { clock: 5400, displayClock: "90'", period: 2, type: { id: '2', name: 'STATUS_IN_PROGRESS', state: 'in', completed: false, shortDetail: "90'" } };
+    const event = (m: Match, status: object) => {
+      const side = (homeAway: string, t: Side) => ({ homeAway, score: '1', team: { id: t.id?.split(':')[1], abbreviation: t.code, displayName: t.name } });
+      return { id: m.id, date: m.kickoff, name: 'x', season: { year: 2026, slug: 'league-phase' }, status, competitions: [{ id: m.id, date: m.kickoff, venue: { fullName: 'A Ground' }, status, competitors: [side('home', m.home), side('away', m.away)] }] };
+    };
+    const day = mine.kickoff.slice(0, 10).replaceAll('-', '');
+    let live3 = 0; // a live read is three requests, a day each; the schedule's names a month
+    const asked = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      const dates = new URL(String(url)).searchParams.get('dates') ?? '';
+      if (dates.length === 8) live3++;
+      const events = dates.length === 6 || dates === day ? [event(mine, over), event(theirs, on)] : [];
+      return new Response(JSON.stringify({ leagues: [{ slug: UCL, season: { year: 2026, displayName: '2026-27', startDate: '2026-07-01T04:00Z', endDate: '2027-07-01T03:59Z' } }], events }), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    const stored = () => JSON.parse(readFileSync(cachePath('espn', UCL), 'utf8')) as CacheState;
+    const cycle = (at: number) => runRefresh({ source: 'espn', competition: UCL, now: new Date(at), jitterMs: 0, beside: [EPL] });
+    try {
+      cache(UCL, { age: 4 * SEC, discovered: 2 * HOUR, ahead: [mine, theirs], live: [live(mine), live(theirs)], over: { play: { seen: [{ id: '2001', at: iso(NOW - 4 * SEC) }], finished: [] } } });
+      await cycle(NOW); // the schedule alone: the live list is 4 seconds old
+      expect([stored().schedule?.index?.find((e) => e.id === '2001')?.on, stored().live.map((m) => m.id), live3]).toEqual([false, ['2001', '2002'], 0]);
+      const at = NOW + 40 * SEC;
+      cache(EPL, { at, age: 2 * SEC });
+      expect(started(at)).toBe(UCL);
+      await cycle(at);
+      expect([stored().live.map((m) => m.id), stored().play?.finished.map((f) => f.match.id), live3]).toEqual([['2002'], ['2001'], 3]);
+      cache(EPL, { at: at + 40 * SEC, age: 2 * SEC });
+      expect(started(at + 40 * SEC)).toBeUndefined();
+    } finally {
+      asked.mockRestore();
+    }
+  });
+
   it('two records of one id that disagree: maybe yours', () => {
     expect(extra({ ahead: [CUP, { ...OTHER, id: '2001', kickoff: iso(NOW + HOUR) }] })).toBe(UCL);
   });
