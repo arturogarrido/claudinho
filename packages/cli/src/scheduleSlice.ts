@@ -10,7 +10,9 @@
  *     keeps the gate open past the fixture's window until the provider says
  *     the match is over, or six hours after kickoff;
  *   - a PROBE after a discovery that failed: one live read that asks "is
- *     something in play that the schedule would have told me about?".
+ *     something in play that the schedule would have told me about?";
+ *   - FULL TIME, as a live read says it (`settleFinished`): a match the read
+ *     returned finished is off in the index, so the gate closes at full time.
  *
  * Everything here is a pure function of a slice (an extra team's gate: of its
  * snapshot) and a time. What is read back from the file is believed only within
@@ -22,6 +24,7 @@ import {
   entryInLiveWindow,
   IN_PLAY_HOLD_MS,
   isLive,
+  MAX_LIVE_FINISHED,
   MAX_SCHEDULE_INDEX,
   type Match,
   readCachedScheduleIndex,
@@ -255,6 +258,46 @@ export function raiseInPlay(was: number | undefined, read: readonly Match[], now
     if (deadline > now && (until === undefined || deadline > until)) until = deadline;
   }
   return until;
+}
+
+/**
+ * Full time, as a live read says it: each record the read returned FINISHED
+ * with a score (core's `getLiveRead`, `finished`: the three days' records, at
+ * most `MAX_LIVE_FINISHED`; none from a read that failed) replaces the slice's
+ * copy of it. Its index entry becomes the record's own (`scheduleEntryOf`:
+ * `on: false`), and its display record the read's. Without it the schedule,
+ * read about once an hour, still had the match on after full time, and the
+ * gate stayed open to the end of its 140-minute window (measured: 114 to 132
+ * more requests a competition). The display record is replaced as well as the
+ * entry: an extra team's gate, the countdown and the syncing line read the
+ * display records; the competition's gate stays on the index alone (the
+ * records are capped at {@link SCHEDULE_DISPLAY_MAX}, the index is not).
+ *
+ * This is discovery's rule ("whatever an answer read is taken from it") asked
+ * of a live read, and it acts only on what was READ, never on an absence, so a
+ * read that is not whole settles a record it returned too (the continuation is
+ * not this rule's: only a whole read with none in play ends it). Nothing is
+ * added: an id the slice does not hold, or a record whose entry cannot be
+ * sealed, changes neither list for that id. The slice's season and its
+ * completeness are claims about what discovery read; neither changes. A record
+ * read finished and then in play again is read again when a discovery finds it
+ * in play, as after a discovery that read it finished. Both lists stay in
+ * kickoff order (a moved match takes the read's kickoff); neither is changed
+ * in place.
+ */
+export function settleFinished(
+  slice: { index: readonly ScheduleEntry[] | undefined; fixtures: readonly Match[] },
+  finished: readonly Match[],
+): { index: ScheduleEntry[] | undefined; fixtures: Match[] } {
+  const read = new Map<string, { record: Match; entry: ScheduleEntry }>();
+  for (const record of takeBounded<Match>(finished, MAX_LIVE_FINISHED)) {
+    const entry = record && scheduleEntryOf(record);
+    if (entry && !read.has(entry.id)) read.set(entry.id, { record, entry });
+  }
+  if (read.size === 0) return { index: slice.index && [...slice.index], fixtures: [...slice.fixtures] };
+  const index = slice.index?.map((e) => read.get(e.id)?.entry ?? e).sort((a, b) => a.kickoff.localeCompare(b.kickoff));
+  const fixtures = slice.fixtures.map((m) => read.get(m.id)?.record ?? m).sort(byKickoff);
+  return { index, fixtures };
 }
 
 /** What a slice holds that an answer is compared with. */

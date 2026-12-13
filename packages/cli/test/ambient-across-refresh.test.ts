@@ -498,6 +498,46 @@ describe('an extra competition is read live only while your team can be in play 
     }
   });
 
+  it('your match read finished: its competition is not read again inside its window, whoever else plays there, and its line does not say syncing (PR #283, round 5)', async () => {
+    // The live trial (Dec 12, 2026): LALIGA was read 123 more times in 24 minutes after Barcelona's full time.
+    const late = NOW - 115 * MIN; // its window ends at NOW + 25 minutes
+    const [mine, theirs] = [fixture('2001', ARS, RMA, late), fixture('2002', INT, PSG, NOW - 30 * MIN)];
+    const event = (m: Match, state: 'in' | 'post') => {
+      const type = state === 'in' ? { id: '2', name: 'STATUS_IN_PROGRESS', state: 'in', completed: false, shortDetail: "60'" } : { id: '28', name: 'STATUS_FULL_TIME', state: 'post', completed: true, shortDetail: 'FT' };
+      const status = { clock: 3600, displayClock: state === 'in' ? "60'" : "90'+5'", period: 2, type };
+      const side = (homeAway: string, t: Side, score: string) => ({ homeAway, score, team: { id: t.id?.split(':')[1], abbreviation: t.code, displayName: t.name } });
+      return { id: m.id, date: m.kickoff, name: 'x', season: { year: 2026, slug: 'league-phase' }, status, competitions: [{ id: m.id, date: m.kickoff, venue: { fullName: 'A Ground' }, status, competitors: [side('home', m.home, '2'), side('away', m.away, '1')] }] };
+    };
+    for (const state of ['post', 'in'] as const) {
+      rmSync(join(tmp, 'cache'), { recursive: true, force: true });
+      const asked = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: unknown) => {
+        // ESPN files both under the Eastern day they kick off on (Dec 9); the other two days hold nothing: a whole read.
+        const day = new URL(String(input)).searchParams.get('dates');
+        const events = day === '20261209' ? [event(mine, state), event(theirs, 'in')] : [];
+        return new Response(JSON.stringify({ leagues: [{ slug: UCL, season: { year: 2026, displayName: '2026-27', startDate: '2026-07-01T04:00Z', endDate: '2027-07-01T03:59Z' } }], events }), { status: 200, headers: { 'content-type': 'application/json' } });
+      });
+      try {
+        cache(EPL, { age: 2 * SEC });
+        cache(UCL, { age: 40 * SEC, discovered: 10 * MIN, ahead: [mine, theirs], live: [live(mine), live(theirs)], schedule: { inPlayUntil: iso(NOW + HOUR) } });
+        expect(started(), state).toBe(UCL);
+        await runRefresh({ source: 'espn', competition: UCL, now: new Date(NOW), jitterMs: 0, beside: [EPL] });
+        const after = JSON.parse(readFileSync(cachePath('espn', UCL), 'utf8')) as CacheState;
+        expect(after.liveComplete, state).toBe(true);
+        expect(after.schedule?.index?.find((e) => e.id === '2001')?.on, state).toBe(state === 'in');
+        // Another club's match keeps the competition's own gate open; yours alone decides whether it is read for you.
+        expect(started(NOW + 40 * SEC), state).toBe(state === 'in' ? UCL : undefined);
+        // Six minutes on, the snapshot is no longer fresh: the line names your match as syncing only while it can be on.
+        cache(EPL, { age: 2 * SEC, at: NOW + 6 * MIN });
+        started(NOW + 6 * MIN);
+        const line = String(outSpy.mock.calls.at(-1)?.[0]);
+        if (state === 'in') expect(line).toContain('ARS vs RMA live · syncing…');
+        else expect(line).not.toContain('ARS vs RMA');
+      } finally {
+        asked.mockRestore();
+      }
+    }
+  });
+
   it('two records of one id that disagree: maybe yours', () => {
     expect(extra({ ahead: [CUP, { ...OTHER, id: '2001', kickoff: iso(NOW + HOUR) }] })).toBe(UCL);
   });

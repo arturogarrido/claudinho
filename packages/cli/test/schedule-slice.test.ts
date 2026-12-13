@@ -25,6 +25,7 @@ import {
   SCHEDULE_HORIZON_MS,
   scheduleGateOpen,
   scheduleView,
+  settleFinished,
 } from '../src/scheduleSlice';
 
 const NOW = Date.parse('2026-10-10T15:00:00.000Z');
@@ -419,5 +420,58 @@ describe('round 2 on B2: what a republished slice carries', () => {
     expect(IN_PLAY_HOLD_MS).toBe(CORE_IN_PLAY_HOLD_MS);
     const source = readFileSync(new URL('../src/scheduleSlice.ts', import.meta.url), 'utf8');
     expect(source).not.toMatch(/IN_PLAY_HOLD_MS\s*=/);
+  });
+});
+
+describe('full time, as a live read says it: the record it returned finished replaces the slice\'s copy (PR #283, round 5)', () => {
+  const final = (id: string, offsetMs: number): Match => ({ ...match(id, offsetMs, 'FT'), score: { home: 2, away: 1 } }) as Match;
+
+  it('the entry is off and the display record is the final one; every other id is as it was', () => {
+    const index = [entry('1', -115 * MIN), entry('2', -30 * MIN), entry('3', 2 * HOUR)];
+    const fixtures = [match('1', -115 * MIN, 'LIVE'), match('2', -30 * MIN, 'LIVE'), match('3', 2 * HOUR)];
+    const out = settleFinished({ index, fixtures }, [final('1', -115 * MIN)]);
+    expect(out.index).toEqual([entry('1', -115 * MIN, false), entry('2', -30 * MIN), entry('3', 2 * HOUR)]);
+    expect(out.fixtures.map((m) => [m.id, m.status, m.score])).toEqual([
+      ['1', 'FT', { home: 2, away: 1 }],
+      ['2', 'LIVE', undefined],
+      ['3', 'SCHEDULED', undefined],
+    ]);
+    // Neither list is changed in place.
+    expect(index[0]?.on).toBe(true);
+    expect(fixtures[0]?.status).toBe('LIVE');
+  });
+
+  it('an id the slice does not hold adds nothing: the lists keep their length, and their bounds', () => {
+    const index = [entry('1', -30 * MIN)];
+    const fixtures = [match('1', -30 * MIN, 'LIVE')];
+    const out = settleFinished({ index, fixtures }, [final('9', -3 * HOUR), final('8', -20 * HOUR)]);
+    expect(out).toEqual({ index, fixtures });
+  });
+
+  it('an id the index holds whose display record was cut (the records are capped, the index is not): the entry alone; and the other way round', () => {
+    expect(settleFinished({ index: [entry('1', -115 * MIN)], fixtures: [] }, [final('1', -115 * MIN)])).toEqual({ index: [entry('1', -115 * MIN, false)], fixtures: [] });
+    const out = settleFinished({ index: undefined, fixtures: [match('1', -115 * MIN, 'LIVE')] }, [final('1', -115 * MIN)]);
+    expect(out.index).toBeUndefined(); // no schedule stays no schedule
+    expect(out.fixtures.map((m) => m.status)).toEqual(['FT']);
+  });
+
+  it('a record whose entry cannot be sealed (a kickoff that is no time) changes neither list for its id', () => {
+    const index = [entry('1', -115 * MIN)];
+    const fixtures = [match('1', -115 * MIN, 'LIVE')];
+    expect(settleFinished({ index, fixtures }, [{ ...final('1', 0), kickoff: 'soon' } as Match])).toEqual({ index, fixtures });
+  });
+
+  it('a match moved by the provider takes the read\'s kickoff, and both lists stay in kickoff order', () => {
+    const index = [entry('1', -115 * MIN), entry('2', -100 * MIN)];
+    const fixtures = [match('1', -115 * MIN, 'LIVE'), match('2', -100 * MIN, 'LIVE')];
+    const out = settleFinished({ index, fixtures }, [final('1', -90 * MIN)]);
+    expect(out.index).toEqual([entry('2', -100 * MIN), entry('1', -90 * MIN, false)]);
+    expect(ids(out.fixtures)).toEqual(['2', '1']);
+  });
+
+  it('an empty list (a read that failed) changes nothing', () => {
+    const index = [entry('1', -115 * MIN)];
+    const fixtures = [match('1', -115 * MIN, 'LIVE')];
+    expect(settleFinished({ index, fixtures }, [])).toEqual({ index, fixtures });
   });
 });

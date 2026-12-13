@@ -60,6 +60,7 @@ import {
   scheduleGateOpen,
   type ScheduleView,
   scheduleView,
+  settleFinished,
   teamGateOpen,
 } from './scheduleSlice';
 import { advancePlay, NO_READ, type PlayState } from './play';
@@ -959,6 +960,10 @@ async function refreshOffBundle(c: {
           degraded = r.degraded;
           // Advanced at the moment the read was admitted, the live stamp's time.
           play = playAfterRead(play, r, new Date(liveAt), kind);
+          // Full time, as this read says it: a match it returned finished is
+          // off in the schedule, so the gate closes at full time, not at the
+          // end of the match's window (`settleFinished`).
+          ({ index, fixtures: display } = settleFinished({ index, fixtures: display }, r.finished ?? []));
           if (!r.degraded) season = r.season;
           // An observation never lowers the continuation; only a read that
           // succeeded, was WHOLE and holds no match in play ends it.
