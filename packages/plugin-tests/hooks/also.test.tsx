@@ -168,6 +168,11 @@ const cupOver = (score: [number, number]) => across('⚽ BAR vs SEV in 2d5h', [c
 /** Barcelona live, the line naming it first. */
 const barcelonaLive = () => across("⚽ BAR 2–2 SEV 60'", [cupEntry(), ligaEntry([ligaLive([2, 2])])], LEAD_LIGA)
 
+/** The mascot's three rows, as `mascot.test.tsx` reads them (its legs in either step). */
+const HEAD = '▐▛███▜▌'
+const BODY = '▝▜█████▛▘'
+const LEGS = ['▘▘ ▝▝', '▝▝ ▘▘']
+
 type W = Awaited<ReturnType<typeof world>>
 type On = Parameters<TestBody>[1]
 const toasts = (on: On) => {
@@ -246,6 +251,21 @@ describe('the toasts of an extra team', () => {
     expect(texts).toEqual(["⚽ GOAL! Arsenal · Bukayo Saka 34' · Arsenal 1–0 Real Madrid"])
   })
 
+  test("a main view that is never current (its snapshot old), an entry current: the entry's goal is said", async ($, on) => {
+    const texts = toasts(on)
+    const w = await world($, on, [cupLive([0, 0], {}, { current: false }), cupLive([1, 0], { lastGoal: SAKA }, { current: false })])
+    await later(w)
+    expect(texts).toEqual(["⚽ GOAL! Arsenal · Bukayo Saka 34' · Arsenal 1–0 Real Madrid"])
+  })
+
+  test("an entry's goal in the reader's language: the main view's words", async ($, on) => {
+    const texts = toasts(on)
+    const ES = { goal: '¡GOL!', ownGoal: 'Gol en contra', ownGoalDetail: 'gol en contra', goalFor: 'Gol de {team}', goals: 'Goles', scoreUpdated: 'Marcador corregido', penalties: 'Penales', fullTime: 'Final', win: 'Gana {team}', draw: 'Empate' }
+    const w = await world($, on, [cupLive([0, 0], {}, { lang: 'es', words: ES }), cupLive([1, 0], { lastGoal: SAKA }, { lang: 'es', words: ES })])
+    await later(w)
+    expect(texts).toEqual(["⚽ ¡GOL! Arsenal · Bukayo Saka 34' · Arsenal 1–0 Real Madrid"])
+  })
+
   test('an entry that is not current says nothing and keeps its baseline: the goal is said at its next current reading, once', async ($, on) => {
     const texts = toasts(on)
     const w = await world($, on, [cupLive([0, 0]), cupLive([1, 0], { lastGoal: SAKA }, {}, { current: false }), cupLive([1, 0], { lastGoal: SAKA })])
@@ -309,6 +329,26 @@ describe('the toasts of an extra team', () => {
     expect(texts).toEqual(["⚽ GOAL! Arsenal · Bukayo Saka 34' · Arsenal 1–0 Real Madrid"])
   })
 
+  test('a team moved from an extra one to the main one (`follow champions-league`): the goal between the two readings is said', async ($, on) => {
+    const texts = toasts(on)
+    const promoted = across("⚽ ARS 1–0 RMA 34'", [ligaEntry()], LEAD_CUP, { competition: CL, live: list([cup([1, 0], { lastGoal: SAKA })]), next: null })
+    const w = await world($, on, [cupLive([0, 0]), promoted])
+    await later(w)
+    expect(texts).toEqual(["⚽ GOAL! Arsenal · Bukayo Saka 34' · Arsenal 1–0 Real Madrid"])
+  })
+
+  test('a team moved from the main one to an extra one and back: its goal is said once, when it happens', async ($, on) => {
+    const texts = toasts(on)
+    const asMain = (score: [number, number], rec: Record<string, unknown> = {}) =>
+      across(`⚽ ARS ${score[0]}–${score[1]} RMA 34'`, [ligaEntry()], LEAD_CUP, { competition: CL, live: list([cup(score, rec)]), next: null })
+    const asExtra = across("⚽ ARS 1–0 RMA 34'", [cupEntry([cup([1, 0], { lastGoal: SAKA })]), ligaEntry()], LEAD_CUP, { current: false })
+    const w = await world($, on, [asMain([0, 0]), asExtra, asMain([1, 0], { lastGoal: SAKA })])
+    await w.clock.advance(15_000) // the cup as an extra team, the main view not current: the goal
+    expect(texts).toEqual(["⚽ GOAL! Arsenal · Bukayo Saka 34' · Arsenal 1–0 Real Madrid"])
+    await later(w) // the cup the main one again, unchanged: nothing
+    expect(texts).toHaveLength(1)
+  })
+
   test('a third entry is not read', async ($, on) => {
     const texts = toasts(on)
     const third = (score: [number, number], over: Record<string, unknown> = {}) =>
@@ -318,15 +358,37 @@ describe('the toasts of an extra team', () => {
     expect(texts).toEqual([])
   })
 
-  test('an `also` that is no list, or entries without a competition or a live list, are ignored: the band draws the line', async ($, on) => {
+  test('an `also` that is no list is ignored: the band draws the line, nothing is toasted', async ($, on) => {
     const texts = toasts(on)
-    const w = await world($, on, [
-      across('⚽ ARS vs MUN in 4d2h', 'two', null),
-      across('⚽ ARS vs MUN in 4d2h', [null, {}, { competition: CL, pick: ARS }, { competition: { slug: '' }, live: list([cup([0, 0])]) }], null),
-    ])
+    const w = await world($, on, [across('⚽ ARS vs MUN in 4d2h', 'two', null), across('⚽ ARS vs MUN in 4d2h', 'two', null)])
     expect(await rows(w)).toEqual(['⚽ ARS vs MUN in 4d2h'])
     await later(w)
     expect(await rows(w)).toEqual(['⚽ ARS vs MUN in 4d2h'])
+    expect(texts).toEqual([])
+  })
+
+  for (const [what, bad] of [
+    ['null', null],
+    ['an empty object', {}],
+    ['an entry with no live list', { competition: CL, pick: ARS }],
+  ] as const) {
+    test(`${what} first in \`also\` is skipped: the cup entry after it is read, its goal said once`, async ($, on) => {
+      const texts = toasts(on)
+      const reading = (score: [number, number], over: Record<string, unknown> = {}) =>
+        across(`⚽ ARS ${score[0]}–${score[1]} RMA 34'`, [bad, cupEntry([cup(score, over)])], LEAD_CUP)
+      const w = await world($, on, [reading([0, 0]), reading([1, 0], { lastGoal: SAKA })])
+      await later(w)
+      expect(texts).toEqual(["⚽ GOAL! Arsenal · Bukayo Saka 34' · Arsenal 1–0 Real Madrid"])
+    })
+  }
+
+  test('an entry whose slug is empty is skipped: its goal is never said', async ($, on) => {
+    const texts = toasts(on)
+    const reading = (score: [number, number], over: Record<string, unknown> = {}) =>
+      across('⚽ BAR vs SEV in 2d5h', [{ competition: { ...CL, slug: '' }, live: list([cup(score, over)]), current: true }, ligaEntry()], LEAD_LIGA)
+    const w = await world($, on, [reading([0, 0]), reading([1, 0], { lastGoal: SAKA })])
+    await later(w)
+    expect(await rows(w)).toEqual(['⚽ BAR vs SEV in 2d5h'])
     expect(texts).toEqual([])
   })
 })
@@ -336,8 +398,13 @@ describe("an extra team's goal celebration", () => {
     const w = await world($, on, [cupLive([0, 0]), cupLive([1, 0], { lastGoal: SAKA })])
     await w.clock.advance(15_000)
     const r = await rows(w)
+    expect(r).toHaveLength(4)
+    expect(r[0]?.startsWith(HEAD)).toBe(true)
+    expect(r[1]?.startsWith(BODY)).toBe(true)
     expect(r[1]).toContain('GOAL! Arsenal')
+    expect(LEGS.some((l) => r[2]?.startsWith(l))).toBe(true)
     expect(r[2]).toContain("Bukayo Saka 34'")
+    expect(r[3]).toBe("⚽ ARS 1–0 RMA 34'")
   })
 
   test('held by a turn, it survives the next reading of the main competition and plays when the turn ends', async ($, on) => {
@@ -380,6 +447,14 @@ describe('the pace across your teams', () => {
     expect(w.runTimes).toHaveLength(2)
     expect((w.runTimes[1] ?? 0) - (w.runTimes[0] ?? 0)).toBe(60_000)
   })
+
+  test("an entry's kickoff that cannot be read, beside readable ones days away: a minute", async ($, on) => {
+    const unreadable = { id: CUP_ID, kickoff: 'soon', status: 'SCHEDULED', home: ARS, away: RMA }
+    const w = await world($, on, [across('⚽ BAR vs SEV in 2d5h', [cupEntry([], { next: unreadable }), ligaEntry()], LEAD_LIGA)])
+    await w.clock.advance(60_000)
+    expect(w.runTimes).toHaveLength(2)
+    expect((w.runTimes[1] ?? 0) - (w.runTimes[0] ?? 0)).toBe(60_000)
+  })
 })
 
 describe('the prompt context across your teams', () => {
@@ -391,6 +466,18 @@ describe('the prompt context across your teams', () => {
   test('its deadline is the earliest staleAfter of the current readings (the main one 15:05, the entry 15:02)', async ($, on) => {
     // A main match of other clubs keeps the band's runs 15 s apart today too: the context's age is never what drops it.
     const w = await world($, on, [cupLive([1, 0], {}, { live: list([city([1, 1])]) }, { staleAfter: '2026-10-10T15:02:00.000Z' })])
+    await w.clock.advance(3 * 60_000)
+    expect((await submit($)).context ?? []).toEqual([])
+  })
+
+  test('a current entry that states no staleAfter: no context', async ($, on) => {
+    await world($, on, [cupLive([1, 0], {}, {}, { staleAfter: null })])
+    expect((await submit($)).context ?? []).toEqual([])
+  })
+
+  test("an entry that is not current but lists a live match counts too: the context ends at its staleAfter (15:02), not the current main view's (15:05)", async ($, on) => {
+    const w = await world($, on, [cupLive([1, 0], {}, {}, { current: false, staleAfter: '2026-10-10T15:02:00.000Z' })])
+    expect((await submit($)).context).toEqual([CUP_CONTEXT])
     await w.clock.advance(3 * 60_000)
     expect((await submit($)).context ?? []).toEqual([])
   })
@@ -434,11 +521,39 @@ describe('/claudinho match across your teams', () => {
     expect(w.matchRuns()).toEqual([['claudinho', 'match', '1001', '--json', '--lang', 'en']])
   })
 
-  test('a lead of null: the main view decides, as before', async ($, on) => {
-    const none = () => across('⚽ ARS vs MUN in 4d2h', [cupEntry(), entry(LIGA, BAR)], null)
+  test('a lead of null (the line names no match: the syncing line with no matchup): the main view decides, as before', async ($, on) => {
+    const none = () => across('⚽ live · syncing…', [cupEntry(), entry(LIGA, BAR)], null, { syncing: true })
     const w = await world($, on, [none(), none()], { matchAnswers: [matchAnswer('1001', PL, 'SCHEDULED')] })
     await w.command('match')
     expect(w.matchRuns()).toEqual([['claudinho', 'match', '1001', '--json', '--lang', 'en']])
+  })
+
+  test('a lead naming a competition neither the main view nor an entry lists: the main view decides, as before', async ($, on) => {
+    const stray = () => across("⚽ ARS 1–0 RMA 34'", [cupEntry([cup([1, 0])]), ligaEntry()], { competition: 'ger.1', id: '9876' })
+    const w = await world($, on, [stray(), stray()], { matchAnswers: [matchAnswer('1001', PL, 'SCHEDULED')] })
+    await w.command('match')
+    expect(w.matchRuns()).toEqual([['claudinho', 'match', '1001', '--json', '--lang', 'en']])
+  })
+
+  test("a lead naming an entry's competition and an id it lists nowhere (a syncing line): still that match, in that competition", async ($, on) => {
+    const syncing = () => across('⚽ ARS vs RMA live · syncing…', [cupEntry([], { syncing: true }), ligaEntry()], LEAD_CUP, { syncing: true })
+    const w = await world($, on, [syncing(), syncing()], { matchAnswers: [matchAnswer(CUP_ID, CL)] })
+    await w.command('match')
+    expect(w.matchRuns()).toEqual([['claudinho', 'match', CUP_ID, '--json', '--competition', 'uefa.champions', '--lang', 'en']])
+  })
+
+  test("opened on an entry's match, a reading that changes nothing re-reads nothing", async ($, on) => {
+    const w = await world($, on, [cupLive([1, 0]), cupLive([1, 0]), cupLive([1, 0])], { matchAnswers: [matchAnswer(CUP_ID, CL)] })
+    await w.command('match')
+    await w.clock.advance(30_000)
+    expect(w.matchRuns()).toHaveLength(1)
+  })
+
+  test("an entry's reading that is NOT current, the bound match's score changed: no re-read", async ($, on) => {
+    const w = await world($, on, [cupLive([1, 0]), cupLive([1, 0]), cupLive([2, 0], {}, {}, { current: false })], { matchAnswers: [matchAnswer(CUP_ID, CL)] })
+    await w.command('match')
+    await w.clock.advance(15_000)
+    expect(w.matchRuns()).toHaveLength(1)
   })
 
   test("an entry's current reading with the bound match's score changed re-reads the pane", async ($, on) => {
@@ -472,6 +587,12 @@ describe('the team look across your teams (decision C)', () => {
     expect(sets).toEqual([lookOf('Arsenal', 'espn:359'), lookOf('Barcelona', 'espn:83')])
     await w.clock.advance(15_000) // quiet again
     expect(sets).toEqual([lookOf('Arsenal', 'espn:359'), lookOf('Barcelona', 'espn:83'), lookOf('Arsenal', 'espn:359')])
+  })
+
+  test("`/claudinho theme` names the team the look shows: Barcelona while its match is the one the band names first", ON, async ($, on) => {
+    themes(on)
+    const w = await world($, on, [barcelonaLive(), barcelonaLive()], DESKTOP)
+    expect((await w.command('theme')).text).toBe("Team look: Barcelona.\n\nLive data: ESPN\n\nNot affiliated with FIFA, any confederation, league or club, or Anthropic.")
   })
 
   const PIXEL = { options: { teamTheme: 'on', teamScene: 'pixel' } }
