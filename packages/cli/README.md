@@ -258,18 +258,19 @@ claudinho follow --also laliga --team Barcelona
   hook ends an extra team's line with its competition's name.
 - **`next` with no team** answers for each of your teams, the soonest match first, each under its
   competition. `--json` keeps the main team's answer at the top and lists the others in `also`.
-- **Every other command** (`today`, `live`, `match`, `table`, `bracket`, `markets`) answers for one
+- **`today`, `live`, `match`, `table`, `bracket` and `markets`** answer for one
   competition: the main one, or the one `--competition` or `CLAUDINHO_COMPETITION` names. With `--competition champions-league`,
   `next` answers for the team you follow there.
 - **`--competition`, `CLAUDINHO_COMPETITION` or `CLAUDINHO_TEAM` set to a value:** one competition, as
   before; the extra teams wait until it is gone. An empty value counts as unset.
 - **`follow <alias>`** changes the main competition and keeps the extra teams. Move to an extra team's
   competition, and that team becomes the main one. `follow off` forgets all of them. A `claudinho` older than 0.17.0 ignores
-  the extra teams, and its `follow <alias>` removes them from the file.
+  the extra teams, and a `follow` of it that saves (a competition or `--team`) removes them from the file.
 - **Requests.** One background refresh runs at a time, and each competition waits its turn. An extra
   team's competition is read about every 30 seconds while that team can be playing. Outside that, its
-  schedule is read about once an hour (sooner after a read that failed). A World Cup team is read in the
-  tournament's match windows instead, and the knockout pairings every 15 minutes in that phase.
+  schedule is read about once an hour; after a read that failed, again after 5 minutes, then 10, 20 and 40.
+  A World Cup team is read in the tournament's match windows instead, and in the knockout phase the
+  pairings every 15 minutes once some are filed, every minute before that or while a read fails.
 
 ### What `claudinho follow` shows
 
@@ -361,7 +362,7 @@ With nothing in play it counts down to the next match: `⚽ ARS vs LEE in 2d4h`.
 marks the match live, for up to 30 minutes, it reads `⚽ BET vs BAR now` instead of moving on to the next fixture.
 The statusline is English in every language.
 
-- `CLAUDINHO_TEAM=ARS`: that team's match first, the others counted (`+N`). Give a code; on the World Cup a nation's name works too. A pinned team does the same when this is not set. Your extra teams' matches come first too, after the pinned team's; the others are counted only while the pinned team plays.
+- `CLAUDINHO_TEAM=ARS`: that team's match first, the others counted (`+N`). Give a code; on the World Cup a nation's name works too. A pinned team does the same when this is not set. Your extra teams' matches come first too, after the pinned team's.
 - `CLAUDINHO_MAX=2`: show at most this many live matches when your team is not in play (default and maximum: 8); the rest are counted.
 - `CLAUDINHO_COMPACT=0`: show 3-letter codes beside the flags.
 - `CLAUDINHO_FLAGS=off`: no flag emoji: 3-letter codes on the statusline and in `bracket`, plain names in `today`, `live`, `next`, `match`, `table`, `team` and the hook (automatic in Warp, which cannot draw them). `CLAUDINHO_FLAGS=on` keeps the flags.
@@ -430,9 +431,9 @@ whatever the cache holds.
 | `lead`, `also` | only for a program that asks (below), while extra teams are in effect: the match the line names first (before the line is cut to its width), as its competition's slug and its id, or `null`; and each extra team's own `live`, `finished`, `current`, `syncing`, `next` and the rest, its matches alone |
 | `disclaimer`, `attribution` | the non-affiliation sentence, and the provider's (`Live data: ESPN`; `null` with no snapshot, on the end-of-edition line and when nothing is known) |
 
-**Extra teams.** The object is about the main competition alone unless the program sets
-`CLAUDINHO_AMBIENT_ALSO=1` in the command's environment and the extra teams are in effect (no
-`--competition`, and no `CLAUDINHO_COMPETITION` or `CLAUDINHO_TEAM` with a value). Then `line`, `lineParts`, `idle`, `empty`,
+**Extra teams.** Without `CLAUDINHO_AMBIENT_ALSO=1` in the command's environment, the object is about one
+competition, as before. With it, while the extra teams are in effect (`--competition`,
+`CLAUDINHO_COMPETITION` and `CLAUDINHO_TEAM` unset or empty), `line`, `lineParts`, `idle`, `empty`,
 `syncing`, `context` and `attribution` are across all your teams, `lead` and `also` are added, and every
 other field stays the main competition's. A CLI older than 0.17.0 ignores the variable.
 

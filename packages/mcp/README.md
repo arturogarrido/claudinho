@@ -110,7 +110,7 @@ none of the three, every competition-answering tool answers `noCompetition: true
 answers `current: null`.
 
 **Extra teams.** A user can follow up to two more teams, each in another competition (`claudinho follow
---also <alias> --team <name>`). A request still answers for one competition, chosen as above: with none named and no
+--also <alias> --team <name>`). A competition-answering tool still answers for one competition, chosen as above: with none named and no
 `CLAUDINHO_COMPETITION` on the server, the main one. Name an extra team's competition, and
 `get_next_fixture` with no `team` answers for that team, unless the server sets `CLAUDINHO_TEAM`.
 
