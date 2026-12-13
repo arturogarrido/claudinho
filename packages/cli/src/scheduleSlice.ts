@@ -209,8 +209,9 @@ type RawRecord = { readonly id?: unknown; readonly status?: unknown } | null | u
  * {@link playSeenIds}: a match a schedule read found over before a whole live
  * read recorded its full time, which only a whole live read does). The record
  * of play is the competition's, not the team's: another club's match in it is
- * known as such only by a record of it, like an entry that is on. One the live list has in play counts also when the schedule already
- * has it finished: without another live read its old score stays on the line
+ * known as such only by a record of it, like an entry that is on. One the
+ * live list has in play counts also when the schedule already has it
+ * finished: without another live read its old score stays on the line
  * until the snapshot is too old to show, and full time is recorded by a whole
  * live read that returns it finished (`advancePlay`). It is open for:
  *   - one in its window (what the statusline can call syncing is always read);
@@ -221,8 +222,10 @@ type RawRecord = { readonly id?: unknown; readonly status?: unknown } | null | u
  * Both bounds hold for a match seen in play as for one on: kicked off under
  * `IN_PLAY_HOLD_MS` ago (the competition's own continuation has the same bound,
  * so this one never outlives it), and the whole list read after the schedule is
- * the last word. A match the record of play no longer holds (a whole read
- * recorded its full time, or left it out) opens nothing.
+ * the last word. Once the record of play no longer holds a match (a whole
+ * read recorded its full time, or left it out), it opens the gate only as any
+ * entry does: while one of its sources still has it on, under the bounds
+ * above.
  * Known to be another club's: every record of that id says so (`isOthers`, the
  * display's own cheap test of a raw record). Yours, one with no record and one
  * whose record does not say open the gate alike: a read too many, never a
