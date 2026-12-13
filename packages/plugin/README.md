@@ -128,6 +128,15 @@ Off-match it adds nothing. The `context` option turns it off.
 **`/claudinho`** prints the band's line now, with the data provider's name and the non-affiliation
 sentence under it, or one plain sentence when there is nothing to show.
 
+**Your teams in more than one competition** (plugin 0.14.0, with CLI 0.17.0): when you follow up to two more teams
+with `claudinho follow --also`, the band shows their matches beside your main competition's, as the statusline does.
+An extra team's goal, its full time and its celebration are the ones your main team's give, and the toast names no
+competition, as your main team's does. While a match of any of your teams is live, the band
+reads every 15 seconds and the context beside your prompt carries it. `/claudinho match` opens the match the band
+names first, whichever competition it is in. With the team look on, the look and the stadium are your main team's,
+and an extra team's while its match is live and named first in the band. On Windows the plugin does not ask the CLI
+for the extra teams, so it shows your main competition alone (see [The program it runs](#the-program-it-runs)).
+
 ### The team look
 
 With `teamTheme: on`, the Claude desktop app takes your team's colors: the app's colors in light and dark
@@ -228,6 +237,9 @@ a toast says `To see scores, install the CLI: npm i -g @claudinho/cli`, once per
 toasts its score changes in the CLI's own English line (with no team pinned, 0.11.2 toasts nothing). `/claudinho` answers the same sentence each time you ask. A CLI older than 0.11.2 has no
 `ambient` command: the band stays empty and `/claudinho` answers `The CLI gave no answer.` A newer CLI states the
 number of the contract it prints (`api`; not a version), and the plugin compares it with the lowest it reads.
+
+The extra teams you follow with `claudinho follow --also` need CLI 0.17.0 or later. An older CLI shows your main
+competition alone, as before.
 
 A CLI before 0.14.0 does not say when the band's line is `live · syncing…`. With one, the plugin checks every minute,
 not every five, on a countdown more than an hour out whose reading is not current (the sign-off and the "no
@@ -340,7 +352,9 @@ nothing and answers at once; none of them changes what the band shows. A `/claud
   the competition you follow when you open it. A match whose kickoff passed less than 30 minutes ago and that the data
   provider still lists as scheduled counts as the next fixture, so the pane opens on today's match. The pane stays on
   that match. If you follow another competition while it is open, the pane keeps reading its own with
-  `--competition`, so its row then says "from the command line".
+  `--competition`, so its row then says "from the command line". With extra teams (CLI 0.17.0), it opens the match the
+  band names first; an extra team's match is read with `--competition` from the first run, so its row says "from the
+  command line" at once.
 - **When it reads.** It opens at once with the band's line and fills in when the CLI answers (a few
   seconds on a slow network). It reads again when the band sees the score change, at kickoff, at full
   time, and every two minutes while the match is in play. Before kickoff it waits for the kickoff.
@@ -380,16 +394,19 @@ Four arguments are not fixed text. Each comes from one place:
 - `<N>`: the band's width in columns, as Claude Code reports it (80 until it does).
 - `<xx>`: `en`, `es`, `pt` or `fr`. The `language` option decides it; under `auto`, `CLAUDINHO_LANG` or `LANG` does
   (see [The language](#the-language)). The pane's runs add it once the CLI has said it speaks that language.
-- `<id>`: the id of the match the CLI's own last answer listed (the live match or the next fixture).
+- `<id>`: the id of the match the CLI's own last answer listed (the match its line names first with extra teams,
+  else the live match or the next fixture).
 - `<slug>`: the competition the CLI's own answer named when the pane opened. The pane adds it once a run made
-  without it answers for another competition or for none (you followed another one after opening the pane).
+  without it answers for another competition or for none (you followed another one after opening the pane), and from
+  the first run for an extra team's match.
 
 None of them comes from your prompts, your files or the conversation. The plugin passes the arguments as a list, with
 no shell, and writes nothing to the program's input. A band or `/claudinho` run may take 2 seconds, a pane run 5;
-Claude Code stops a run that takes longer. Off Windows, the plugin hands the run one variable, `PATH`, made of the
-folders in Claude Code's own `PATH` and folders from [Finding the CLI](#finding-the-cli). Every other variable of
-Claude Code's environment reaches the run as it is. On Windows the plugin hands nothing, and the run gets Claude
-Code's environment as it is.
+Claude Code stops a run that takes longer. Off Windows, the plugin hands the run two variables: `PATH`, made of the
+folders in Claude Code's own `PATH` and folders from [Finding the CLI](#finding-the-cli), and
+`CLAUDINHO_AMBIENT_ALSO=1`, which asks the CLI for the extra teams you follow (CLI 0.17.0; an older CLI ignores it).
+Every other variable of Claude Code's environment reaches the run as it is. On Windows the plugin hands nothing, and
+the run gets Claude Code's environment as it is, so the extra teams are not asked for there.
 
 Why a program: the CLI owns the football data. It reads ESPN, keeps the local cache and respects the provider's
 limits. The plugin itself makes no network request. What leaves your machine is the CLI's own requests to ESPN (and
