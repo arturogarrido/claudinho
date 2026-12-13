@@ -6,7 +6,9 @@ import { BARE_PATH, HOME, NVM, view, world } from './world'
  * npm or Homebrew `claudinho` is not found (measured: `ENOENT: Executable not found in $PATH`), and where the CLI by
  * its absolute path fails too (its `#!/usr/bin/env node` finds no node: exit 127). So every run is handed `env.PATH`:
  * the host's own PATH first (its claudinho wins), then the folders npm, Homebrew, nvm, Volta, pnpm and Bun install
- * global commands into; each folder once, the first place kept. On Windows nothing is handed (as before).
+ * global commands into; each folder once, the first place kept. Beside it, `CLAUDINHO_AMBIENT_ALSO=1` (plugin 0.14.0:
+ * the extra teams). On Windows nothing is handed (as before): whether the engine merges a handed `env` with Claude
+ * Code's own there is not measured, so the plugin hands none and the extra teams are not asked for.
  */
 const LINE = "⚽ ARS 2–1 CHE 50'"
 const dir = (name: string) => ({ name, kind: 'dir' as const })
@@ -40,12 +42,12 @@ describe('the PATH handed to the run', () => {
     const { envs } = await world($, on, [view(LINE)], {
       nvm: [dir('v22.17.0'), { name: '.DS_Store', kind: 'file' }, { name: 'current', kind: 'other' }, dir('system'), { name: 'v20.0.0', kind: 'file' }],
     })
-    expect(envs[0]).toEqual({ PATH: [BARE_PATH, `${NVM}/v22.17.0/bin`, ...AFTER_NVM].join(':') })
+    expect(envs[0]).toEqual({ PATH: [BARE_PATH, `${NVM}/v22.17.0/bin`, ...AFTER_NVM].join(':'), CLAUDINHO_AMBIENT_ALSO: '1' })
   })
 
   test('no nvm folder: the other folders alone after the host PATH', async ($, on) => {
     const { envs } = await world($, on, [view(LINE)])
-    expect(envs[0]).toEqual({ PATH: [BARE_PATH, ...AFTER_NVM].join(':') })
+    expect(envs[0]).toEqual({ PATH: [BARE_PATH, ...AFTER_NVM].join(':'), CLAUDINHO_AMBIENT_ALSO: '1' })
   })
 
   test('a folder already on the host PATH is not repeated: the host keeps its place', async ($, on) => {
@@ -58,25 +60,25 @@ describe('the PATH handed to the run', () => {
 
   test('no HOME: the host PATH, then the absolute folders', async ($, on) => {
     const { envs } = await world($, on, [view(LINE)], { env: { PATH: BARE_PATH } })
-    expect(envs[0]).toEqual({ PATH: [BARE_PATH, '/opt/homebrew/bin', '/usr/local/bin'].join(':') })
+    expect(envs[0]).toEqual({ PATH: [BARE_PATH, '/opt/homebrew/bin', '/usr/local/bin'].join(':'), CLAUDINHO_AMBIENT_ALSO: '1' })
   })
 
   test('no host PATH: the folders, then /usr/bin and /bin', async ($, on) => {
     const { envs } = await world($, on, [view(LINE)], { env: { HOME } })
-    expect(envs[0]).toEqual({ PATH: [...AFTER_NVM, '/usr/bin', '/bin'].join(':') })
+    expect(envs[0]).toEqual({ PATH: [...AFTER_NVM, '/usr/bin', '/bin'].join(':'), CLAUDINHO_AMBIENT_ALSO: '1' })
   })
 
   test("an empty segment of the host PATH (the current folder, to a shell) is dropped", async ($, on) => {
     const { envs } = await world($, on, [view(LINE)], { env: { PATH: ':/usr/bin::/bin:', HOME } })
-    expect(envs[0]).toEqual({ PATH: [BARE_PATH, ...AFTER_NVM].join(':') })
+    expect(envs[0]).toEqual({ PATH: [BARE_PATH, ...AFTER_NVM].join(':'), CLAUDINHO_AMBIENT_ALSO: '1' })
   })
 
   test('an empty HOME is no HOME: no folder under it', async ($, on) => {
     const { envs } = await world($, on, [view(LINE)], { env: { PATH: BARE_PATH, HOME: '' } })
-    expect(envs[0]).toEqual({ PATH: [BARE_PATH, '/opt/homebrew/bin', '/usr/local/bin'].join(':') })
+    expect(envs[0]).toEqual({ PATH: [BARE_PATH, '/opt/homebrew/bin', '/usr/local/bin'].join(':'), CLAUDINHO_AMBIENT_ALSO: '1' })
   })
 
-  test('Windows: nothing is handed, as before', async ($, on) => {
+  test('Windows: nothing is handed, as before (so the extra teams are not asked for there)', async ($, on) => {
     const { envs, argvs } = await world($, on, [view(LINE)], { env: { OS: 'Windows_NT', PATH: 'C:\\Windows\\system32;C:\\Windows', HOME } })
     expect(argvs).toHaveLength(1)
     expect(envs[0]).toBeUndefined()
@@ -129,7 +131,7 @@ describe('the nvm lookup is bounded', () => {
   test('a wait that rejects (refused, or aborted on the engine): the first run goes on at once, with no nvm folder', REFUSED_SLEEP, async ($, on) => {
     const { argvs, envs } = await world($, on, [view(LINE)], { nvm: 'hold' })
     expect(argvs).toHaveLength(1)
-    expect(envs[0]).toEqual({ PATH: [BARE_PATH, ...AFTER_NVM].join(':') })
+    expect(envs[0]).toEqual({ PATH: [BARE_PATH, ...AFTER_NVM].join(':'), CLAUDINHO_AMBIENT_ALSO: '1' })
   })
 
   test('a listing that never answers: the first run goes on after a second, with no nvm folder', async ($, on) => {
@@ -138,7 +140,7 @@ describe('the nvm lookup is bounded', () => {
     expect(argvs).toHaveLength(0)
     await clock.advance(200)
     expect(argvs).toHaveLength(1)
-    expect(envs[0]).toEqual({ PATH: [BARE_PATH, ...AFTER_NVM].join(':') })
+    expect(envs[0]).toEqual({ PATH: [BARE_PATH, ...AFTER_NVM].join(':'), CLAUDINHO_AMBIENT_ALSO: '1' })
   })
 
   test('a probe for the CLI that never answers: the first run goes on after a second, with no nvm folder', async ($, on) => {
@@ -147,21 +149,21 @@ describe('the nvm lookup is bounded', () => {
     expect(argvs).toHaveLength(0)
     await clock.advance(200)
     expect(argvs).toHaveLength(1)
-    expect(envs[0]).toEqual({ PATH: [BARE_PATH, ...AFTER_NVM].join(':') })
+    expect(envs[0]).toEqual({ PATH: [BARE_PATH, ...AFTER_NVM].join(':'), CLAUDINHO_AMBIENT_ALSO: '1' })
   })
 
   test("300 version folders: the listing's first 256 are read, and the 8 newest of them kept", async ($, on) => {
     const many = Array.from({ length: 300 }, (_, i) => dir(`v${i + 1}.0.0`))
     const { envs } = await world($, on, [view(LINE)], { nvm: many })
     const kept = Array.from({ length: 8 }, (_, i) => `${NVM}/v${256 - i}.0.0/bin`)
-    expect(envs[0]).toEqual({ PATH: [BARE_PATH, ...kept, ...AFTER_NVM].join(':') })
+    expect(envs[0]).toEqual({ PATH: [BARE_PATH, ...kept, ...AFTER_NVM].join(':'), CLAUDINHO_AMBIENT_ALSO: '1' })
   })
 })
 
 describe("nvm's folders that hold the CLI come first", () => {
   test('the CLI in an older version only: that folder first, so the node beside the CLI is the one it was installed with', async ($, on) => {
     const { envs } = await world($, on, [view(LINE)], { nvm: [dir('v24.11.1'), dir('v22.17.0')], bins: [`${NVM}/v22.17.0/bin/claudinho`] })
-    expect(envs[0]).toEqual({ PATH: [BARE_PATH, `${NVM}/v22.17.0/bin`, `${NVM}/v24.11.1/bin`, ...AFTER_NVM].join(':') })
+    expect(envs[0]).toEqual({ PATH: [BARE_PATH, `${NVM}/v22.17.0/bin`, `${NVM}/v24.11.1/bin`, ...AFTER_NVM].join(':'), CLAUDINHO_AMBIENT_ALSO: '1' })
   })
 
   test('the CLI in no nvm folder (pnpm, bun, npm-global): every nvm version stays, for its node', async ($, on) => {
@@ -173,12 +175,12 @@ describe("nvm's folders that hold the CLI come first", () => {
 describe('a HOME that is no absolute folder adds nothing under it', () => {
   test('a HOME holding the PATH separator', async ($, on) => {
     const { envs } = await world($, on, [view(LINE)], { env: { PATH: BARE_PATH, HOME: '/Users/a:relative-home' } })
-    expect(envs[0]).toEqual({ PATH: [BARE_PATH, '/opt/homebrew/bin', '/usr/local/bin'].join(':') })
+    expect(envs[0]).toEqual({ PATH: [BARE_PATH, '/opt/homebrew/bin', '/usr/local/bin'].join(':'), CLAUDINHO_AMBIENT_ALSO: '1' })
   })
 
   test('a relative HOME', async ($, on) => {
     const { envs } = await world($, on, [view(LINE)], { env: { PATH: BARE_PATH, HOME: 'relative/home' } })
-    expect(envs[0]).toEqual({ PATH: [BARE_PATH, '/opt/homebrew/bin', '/usr/local/bin'].join(':') })
+    expect(envs[0]).toEqual({ PATH: [BARE_PATH, '/opt/homebrew/bin', '/usr/local/bin'].join(':'), CLAUDINHO_AMBIENT_ALSO: '1' })
   })
 })
 
@@ -186,10 +188,10 @@ describe('the nvm lookup after its deadline, and a refused probe', () => {
   test('a listing that answers after the deadline is used by the next run: its folder holding the CLI first', async ($, on) => {
     const { clock, envs, lists, probes, releaseListing } = await world($, on, [view(LINE)], { nvm: 'hold', bins: [`${NVM}/v22.17.0/bin/claudinho`] })
     await clock.advance(1_100)
-    expect(envs[0]).toEqual({ PATH: [BARE_PATH, ...AFTER_NVM].join(':') })
+    expect(envs[0]).toEqual({ PATH: [BARE_PATH, ...AFTER_NVM].join(':'), CLAUDINHO_AMBIENT_ALSO: '1' })
     await releaseListing()
     await clock.advance(15_000)
-    expect(envs[1]).toEqual({ PATH: [BARE_PATH, `${NVM}/v22.17.0/bin`, ...AFTER_NVM].join(':') })
+    expect(envs[1]).toEqual({ PATH: [BARE_PATH, `${NVM}/v22.17.0/bin`, ...AFTER_NVM].join(':'), CLAUDINHO_AMBIENT_ALSO: '1' })
     expect(lists).toEqual([NVM])
     expect(probes).toEqual([`${NVM}/v22.17.0/bin/claudinho`])
   })
@@ -212,7 +214,7 @@ describe('the nvm lookup after its deadline, and a refused probe', () => {
       bins: [`${NVM}/v22.17.0/bin/claudinho`],
       refusedProbes: [`${NVM}/v24.11.1/bin/claudinho`],
     })
-    expect(envs[0]).toEqual({ PATH: [BARE_PATH, `${NVM}/v22.17.0/bin`, `${NVM}/v24.11.1/bin`, ...AFTER_NVM].join(':') })
+    expect(envs[0]).toEqual({ PATH: [BARE_PATH, `${NVM}/v22.17.0/bin`, `${NVM}/v24.11.1/bin`, ...AFTER_NVM].join(':'), CLAUDINHO_AMBIENT_ALSO: '1' })
   })
 })
 
