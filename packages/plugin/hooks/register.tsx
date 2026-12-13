@@ -41,7 +41,8 @@ import { boardCode, pitchSvg, pixelSound, pixelSvg } from './team-scenes'
  * finished (in the main view or any extra team's entry, plugin 0.14.0), from 2 minutes before the next kickoff (the
  * soonest of every entry's `next`) and on the syncing line (`syncing`, CLI 0.14.0; with an older CLI,
  * a countdown more than an hour out whose view is not current waits a minute at most); a minute inside the hour before it, after a
- * failed run and on nothing known; 5 minutes further out, on the sign-off and with nothing chosen. One run is armed at a
+ * failed run and on nothing known; 5 minutes further out, on the sign-off and with nothing chosen. Nothing known
+ * (`empty`) is read before any entry, so it waits a minute whatever an extra team's entry lists. One run is armed at a
  * time, and the next is armed however a run ends. Best effort throughout: a toast says a score change this
  * module observed between two current views, never every goal. The band draws the CLI's `lineParts` (CLI 0.12.0), each
  * `strong` part bold, only when their texts join to the line; else the plain line.
@@ -67,15 +68,24 @@ import { boardCode, pitchSvg, pixelSound, pixelSvg } from './team-scenes'
  * whose `live.items` is a list, and skipped when its slug is the main view's or an earlier entry's. Each entry is read
  * as a view of its own competition (its slug, `live`, `finished`, `current`, `next`, `pick`, `staleAfter`), in the main
  * view's `words`. A view with no `also` (an older CLI, no extra team saved, or `CLAUDINHO_TEAM` set) is its main entry
- * alone, and everything below reads it as before. Per entry, only while it is current, its moments against its own
- * record in the baseline (`talliesFor`), toasted the main entry's first, then the entries' in order, with no
- * competition named; the no-pin taste stays the main view's. The baseline keeps one record per entry by slug
- * (`nextBaseline`): a current entry replaces its record, an entry that is not current keeps it, and an entry absent
- * from a reading that is a view (current or not; a view with no `also` drops every one) is dropped, so its return is
- * a first observation; a failed run, or an answer that is no view, keeps all. The pace counts every entry (below).
- * The prompt context is kept while the main view or any entry is current, the view's own block (across your teams),
- * until the earliest `staleAfter` of those current readings; with none current it is cleared. The celebration, the
- * pane and the team look read the entries too (below).
+ * alone, and everything below reads it as before. Per entry, only while it is current, its moments are compared with
+ * its own competition's record in the baseline. They are toasted the main entry's first, then the entries' in order,
+ * with no competition named. The no-pin taste stays the main view's. The baseline holds at most one record per
+ * competition's slug (`nextBaseline`). A record is found by its competition, never by its slot (`talliesFor`): the
+ * main record or an extra team's record whose slug is the entry's. So a team moved between the main competition and
+ * an extra one keeps its record, and its goal is said once. A current entry writes its fresh record. An entry that is
+ * not current keeps its record, wherever the baseline held it. The main slot holds the main entry's record. One
+ * exception keeps a view of another competition that is not current a gap, as before: when the main entry is not
+ * current and finds no record of its slug, and the previous main record's slug is no entry's slug in this view, that
+ * previous main record stays in the main slot. Every other record whose competition the view lists no entry for is
+ * dropped (a view with no `also` drops every extra team's), so its return is a first observation. A failed run, or
+ * an answer that is no view, keeps the baseline whole. The pixel corner's goal finds its record the same way. The
+ * pace counts every entry (below). The prompt context is kept while the main view or any entry is current. It is the
+ * view's own block, across your teams. Its deadline is the earliest `staleAfter` of the current readings and of every
+ * reading that lists a live match, current or not: the CLI's block shows the live rows of a snapshot that is not
+ * current inside its display window. When one of those readings states no `staleAfter`, there is no deadline and no
+ * context. With no reading current the context is cleared. The celebration, the pane and the team look read the
+ * entries too (below).
  *
  * The band runs while a surface that draws it is attached: the terminal or the desktop app, the two that raise
  * `AbovePrompt`, asked of the session's roster at every run, first and again as the last step before the spawn (the
@@ -124,10 +134,12 @@ import { boardCode, pitchSvg, pixelSound, pixelSvg } from './team-scenes'
  * once, before any run and whatever the option, with the phrases and where the scene is chosen (no view, no footer);
  * any other text is ignored.
  *
- * The match pane: `/claudinho match` binds, from the command's own reading, the view's `lead` when it carries one (the
- * match the line names first, plugin 0.14.0: a lead in an extra team's competition is pinned from the first run, which
- * names `--competition <slug>`, and its observation is that entry's), else a view's competition (its slug) and the
- * first record of its live list (the CLI lists the pick first), else its `next`; nothing to bind, no read and no pane.
+ * The match pane: `/claudinho match` binds, from the command's own reading, the view's `lead` (plugin 0.14.0: the
+ * match the line names first) when the lead's competition is the main view's slug or an entry's. A lead in an extra
+ * team's competition is pinned from the first run, which names `--competition <slug>`, and its observation is that
+ * entry's. The lead's id is not checked: a syncing lead names an id in neither the live list nor `next`. A lead of any
+ * other competition is read as no lead. With no lead bound, it binds a view's competition (its slug) and the first
+ * record of its live list (the CLI lists the pick first), else its `next`. Nothing to bind: no read and no pane.
  * It writes the pane's value under a new generation (`paneGen`), first a provisional one (the view's line and footer),
  * and opens the pane `match` at once inside the hook (an open is the person's only within about 15 s of the command,
  * measured); then it runs `claudinho match <id> --json` once (5 s, the whole stdout ONE JSON value), whose answer
@@ -1207,11 +1219,14 @@ function lookEntryOf(view: View): Entry {
   return entry !== undefined && itemsOf(entry.view).some((m) => m.id === id) ? entry : entries[0]
 }
 
+/** Whether a view (or an entry) lists a match live. */
+function listsLive(view: View): boolean {
+  return isObject(view.live) && Array.isArray(view.live.items) && view.live.items.length > 0
+}
+
 /** Whether a view (or an entry) lists a match live or finished (its full-time window). */
 function listsPlay(view: View): boolean {
-  const live = isObject(view.live) && Array.isArray(view.live.items) ? view.live.items : []
-  const finished = Array.isArray(view.finished) ? view.finished : []
-  return live.length > 0 || finished.length > 0
+  return listsLive(view) || (Array.isArray(view.finished) && view.finished.length > 0)
 }
 
 type Tally = { home: number; away: number }
@@ -1574,27 +1589,42 @@ function baselineOf(view: View): ClaudinhoTallies {
   return { slug: slugOf(view), items }
 }
 
-/** The main view's record in the toasts' baseline (the shape a load before plugin 0.14.0 wrote), or null: none yet. */
+/** The record in the baseline's main slot (the shape a load before plugin 0.14.0 wrote), or null: none yet. */
 function mainTallies(b: ClaudinhoBaseline): ClaudinhoTallies | null {
   if (b === null || !('slug' in b) || typeof b.slug !== 'string' || !Array.isArray(b.items)) return null
   return { slug: b.slug, items: b.items }
 }
 
-/** The extra teams' records in the toasts' baseline (plugin 0.14.0), each with a slug and a list; none from an older load. */
+/**
+ * The extra teams' records in the toasts' baseline (plugin 0.14.0), each with a slug and a list, read as those two
+ * keys alone; none from an older load.
+ */
 function alsoTallies(b: ClaudinhoBaseline): ClaudinhoTallies[] {
   const also: unknown[] = b !== null && Array.isArray(b.also) ? b.also : []
-  return also.filter((t): t is ClaudinhoTallies => isObject(t) && typeof t.slug === 'string' && Array.isArray(t.items))
-}
-
-/** An entry's record in the toasts' baseline: the main record for the main view, else the record of the entry's slug. */
-function talliesFor(b: ClaudinhoBaseline, e: Entry): ClaudinhoTallies | null {
-  return e.main ? mainTallies(b) : (alsoTallies(b).find((t) => t.slug === e.slug) ?? null)
+  return also
+    .filter((t): t is ClaudinhoTallies => isObject(t) && typeof t.slug === 'string' && Array.isArray(t.items))
+    .map((t) => ({ slug: t.slug, items: t.items }))
 }
 
 /**
- * The baseline a reading that is a view leaves (its `entriesOf`): each entry's record replaced when that entry is
- * current (`baselineOf`), else kept; the record of a competition the view lists no entry for dropped (so its return is
- * a first observation). The main record keeps the shape a load before plugin 0.14.0 wrote. Null when nothing is left.
+ * An entry's record in the toasts' baseline, found by its competition, never by its slot: the record among the main
+ * record and the extra teams' records whose slug is the entry's (the main record first). None: null.
+ */
+function talliesFor(b: ClaudinhoBaseline, e: Entry): ClaudinhoTallies | null {
+  const main = mainTallies(b)
+  if (main !== null && main.slug === e.slug) return main
+  return alsoTallies(b).find((t) => t.slug === e.slug) ?? null
+}
+
+/**
+ * The baseline a reading that is a view leaves (its `entriesOf`), at most one record per competition's slug. A current
+ * entry writes its fresh record (`baselineOf`). An entry that is not current keeps the record of its slug
+ * (`talliesFor`), wherever the previous baseline held it. The main slot holds the main entry's record, and the extra
+ * teams' records follow in the entries' order. One exception keeps a view of another competition that is not current
+ * a gap: when the main entry is not current and finds no record of its slug, and the previous main record's slug is no
+ * entry's slug in this view, that previous main record stays in the main slot. Every other record (a competition the
+ * view lists no entry for) is dropped, so its return is a first observation. The main record keeps the shape a load
+ * before plugin 0.14.0 wrote. Null when nothing is left.
  */
 function nextBaseline(prev: ClaudinhoBaseline, entries: Entry[]): ClaudinhoBaseline {
   let main: ClaudinhoTallies | null = null
@@ -1604,18 +1634,26 @@ function nextBaseline(prev: ClaudinhoBaseline, entries: Entry[]): ClaudinhoBasel
     if (e.main) main = rec
     else if (rec !== null) also.push(rec)
   }
+  // The exception: a main entry that is not current and found no record of its slug leaves the previous main record
+  // in the main slot when no entry of this view is of that record's competition.
+  const head = entries.find((e) => e.main)
+  const was = mainTallies(prev)
+  const gap = head !== undefined && head.view.current !== true && main === null
+  if (gap && was !== null && !entries.some((e) => e.slug === was.slug)) main = was
   if (main === null) return also.length > 0 ? { also } : null
   return also.length > 0 ? { ...main, also } : main
 }
 
 /**
- * The prompt context's deadline from a view's current readings (the main view and each extra team's entry that is
- * current): the earliest `staleAfter`, kept as written; null when one of them states none; one that is no date counts
- * as the earliest, so the context is not attached (as with the main view alone).
+ * The prompt context's deadline from a view's readings (its `entriesOf`): the earliest `staleAfter` of the current
+ * readings and of every reading that lists a live match, current or not (the CLI's block shows the live rows of a
+ * snapshot that is not current inside its display window), kept as written. Null when one of them states none. One
+ * that is no date counts as the earliest, so the context is not attached (as with the main view alone).
  */
-function earliestStale(readings: Entry[]): string | null {
+function earliestStale(entries: Entry[]): string | null {
   let earliest: { at: number; text: string } | null = null
-  for (const e of readings) {
+  for (const e of entries) {
+    if (e.view.current !== true && !listsLive(e.view)) continue
     const text = e.view.staleAfter
     if (typeof text !== 'string') return null
     const parsed = Date.parse(text)
@@ -1641,12 +1679,13 @@ function linePartsOf(view: View): Array<{ text: string; style?: 'strong' }> | nu
 }
 
 /**
- * The match a `/claudinho match` binds, from the command's own reading: the view's `lead` when it carries one (CLI
- * 0.17.0: the match the line names first; `leadOf`), pinned from the start (`pinned`: its first run names
- * `--competition`) when its competition is not the main view's; else a view whose competition names a slug, its live
- * list's first record (the CLI lists the pick first), else its `next`. With the band's observation of that id in this
- * reading (whether it is listed, and its tallies), from the entry of the bound competition (none: not listed).
- * Nothing to bind: null.
+ * The match a `/claudinho match` binds, from the command's own reading: the view's `lead` (CLI 0.17.0: the match the
+ * line names first; `leadOf`) when its competition is the main view's slug or an entry's (`entriesOf`), pinned from the
+ * start (`pinned`: its first run names `--competition`) when it is not the main view's. The lead's id is not checked: a
+ * syncing lead names an id in neither the live list nor `next`. A lead of any other competition is read as no lead.
+ * Else a view whose competition names a slug, its live list's first record (the CLI lists the pick first), else its
+ * `next`. With the band's observation of that id in this reading (whether it is listed, and its tallies), from the
+ * entry of the bound competition. Nothing to bind: null.
  */
 function bindingOf(
   reading: Reading,
@@ -1655,10 +1694,9 @@ function bindingOf(
   const { view } = reading
   const slug = slugOf(view)
   const lead = leadOf(view)
-  if (lead !== null) {
-    const entry = entriesOf(view).find((e) => e.slug === lead.competition)
-    const seen = entry === undefined ? { listed: false } : observe(entry.view, lead.id)
-    return { slug: lead.competition, id: lead.id, pinned: lead.competition !== slug, ...seen }
+  const entry = lead === null ? undefined : entriesOf(view).find((e) => e.slug === lead.competition)
+  if (lead !== null && entry !== undefined) {
+    return { slug: lead.competition, id: lead.id, pinned: lead.competition !== slug, ...observe(entry.view, lead.id) }
   }
   if (slug === '') return null
   const items = isObject(view.live) && Array.isArray(view.live.items) ? view.live.items : []
@@ -2202,13 +2240,13 @@ const waitUntil = (boundary: number, pace: number): number => Math.max(LIVE_MS, 
 /**
  * The wait before the band's next run, from this run's reading (its fields, never the line's text) and the clock when
  * it began: no answer, a minute; the first-run object or the sign-off, 5 minutes; an object that is no view, or a view
- * that says nothing is known, a minute; a match listed live or finished (its full-time window) by the view or by any
- * extra team's entry (`entriesOf`, plugin 0.14.0), 15 s; the syncing line (`syncing: true`, whatever `next` names; the
- * view's, across your teams), 15 s; no next fixture in any entry, 15 s; else by the soonest kickoff among every entry's
- * `next`: 15 s from 2 minutes before it (a due kickoff included), a minute inside the hour, 5 minutes further out (a
- * minute when the view states no `syncing` and is not current), each cut at the next boundary and never below 15 s; a
- * kickoff that cannot be read is a minute (with no readable one, a minute; beside one, a minute at most). A view with
- * no extra team is its own entry alone, read as before.
+ * that says nothing is known (whatever an entry lists), a minute; a match listed live or finished (its full-time
+ * window) by the view or by any extra team's entry (`entriesOf`, plugin 0.14.0), 15 s; the syncing line
+ * (`syncing: true`, whatever `next` names; the view's, across your teams), 15 s; no next fixture in any entry, 15 s;
+ * else by the soonest kickoff among every entry's `next`: 15 s from 2 minutes before it (a due kickoff included), a
+ * minute inside the hour, 5 minutes further out (a minute when the view states no `syncing` and is not current), each
+ * cut at the next boundary and never below 15 s; a kickoff that cannot be read is a minute (with no readable one, a
+ * minute; beside one, a minute at most). A view with no extra team is its own entry alone, read as before.
  */
 function delayAfter(reading: Reading, now: number): number {
   if (!reading.answered) return MINUTE_MS
@@ -3038,14 +3076,16 @@ async function bandRun($: EngineInterface, option: ToastsOption, force: boolean,
   const current = entries.filter((e) => e.view.current === true)
   if (current.length > 0) {
     const prev = await read($, baseline)
-    // The look's entry (`lookEntryOf`, decision C): its goal against its own competition's record, when it is current.
+    // The look's entry (`lookEntryOf`, decision C): its goal against its own competition's record (`talliesFor`, by
+    // its slug), when it is current.
     const look = lookEntryOf(view)
     const lookCurrent = look.view.current === true
     const seen = teamThemeOn && teamScene === 'pixel' && celebrateOn && lookCurrent ? pickedGoal(look.view, talliesFor(prev, look)) : null
     // The board's word (plugin 0.12.0): this view's goal word as the toasts read it, kept with the goal.
     if (seen !== null) scored = { ...seen, at: now, word: wordsOf(view).goal }
-    // Each current reading's moments against its own competition's record, the main view first, then the entries in
-    // order (`talliesFor`); an entry that is not current says nothing and keeps its record.
+    // Each current reading's moments against its own competition's record, found by its slug wherever the baseline
+    // holds it (`talliesFor`), the main view first, then the entries in order; an entry that is not current says
+    // nothing and keeps its record.
     const said: Array<{ slug: string; moments: MatchMoments[] }> = []
     let hint: string | null = null
     for (const e of current) {
@@ -3091,8 +3131,8 @@ async function bandRun($: EngineInterface, option: ToastsOption, force: boolean,
         return kept
       })
     }
-    // Each competition's record: replaced by its current reading, kept by one that is not, dropped when the view
-    // lists no entry for it (`nextBaseline`).
+    // Each competition's record, one per slug: replaced by its current reading, kept by one that is not (wherever the
+    // baseline held it), dropped when the view lists no entry for it (`nextBaseline`).
     await update($, baseline, (cur) => nextBaseline(cur, entries))
     // The celebration of the run's LAST match with a play (across the main view and the entries, in their order),
     // decided now: its first play, and full time's queued behind a goal from the same read, under its competition.
@@ -3127,10 +3167,10 @@ async function bandRun($: EngineInterface, option: ToastsOption, force: boolean,
       }
     }
     // The context is the view's (across your teams), kept while any of its readings is current, until the earliest
-    // deadline of those readings.
+    // deadline of the current readings and of every reading that lists a live match (`earliestStale`).
     await update($, lastContext, () => ({
       context: typeof view.context === 'string' && view.context !== '' ? view.context : null,
-      staleAfter: earliestStale(current),
+      staleAfter: earliestStale(entries),
       ranAt: now,
     }))
     // The match pane's news: the current reading of the bound match's competition (the main view or an extra team's
@@ -3140,10 +3180,11 @@ async function bandRun($: EngineInterface, option: ToastsOption, force: boolean,
     if (paneReading !== undefined && paneNews(paneReading.view)) reread($)
   } else {
     // A view with no current reading, of any competition, says nothing about play: the context clears and each
-    // record stays, but the record of an extra team the view no longer lists, which is dropped (`nextBaseline`). Only
-    // a current reading replaces a record (a current view of another competition compares nothing and replaces it; a
-    // disappearance rebases), so a change across the gap is said at the next current reading, late, never lost while
-    // the match stays in the list.
+    // record stays, found by its slug (`nextBaseline`), but the record of an extra team the view no longer lists,
+    // which is dropped. Only a current reading replaces a record (a current view of another competition compares
+    // nothing and replaces it; a disappearance rebases), so a change across the gap is said at the next current
+    // reading, late, never lost while the match stays in the list. With no extra team's record in the baseline there
+    // is nothing to drop, and every record is found by its slug where it is: no write.
     if (isView && alsoTallies(await read($, baseline)).length > 0) await update($, baseline, (cur) => nextBaseline(cur, entries))
     await update($, lastContext, () => null)
   }

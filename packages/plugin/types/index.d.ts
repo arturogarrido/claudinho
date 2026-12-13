@@ -60,22 +60,25 @@ export type ClaudinhoTally = {
 export type ClaudinhoTallies = { slug: string; items: ClaudinhoTally[] }
 
 /**
- * The toasts' baseline, one record per competition a reading speaks for, each that competition's last CURRENT
- * reading. `slug` and `items` are the main view's (the shape a load before plugin 0.14.0 wrote, so its value still
- * reads): replaced by every current main view, kept through a main view that is not current; absent until the main
- * view is first current. `also` (plugin 0.14.0) holds one record per extra team's competition (an entry of the view's
- * `also`), by its slug: a current entry replaces its record, an entry that is not current keeps it, and an entry
- * absent from a reading that is a view (current or not; a view with no `also` drops every one) is dropped, so its
- * return is a first observation. A failed run, or an answer that is no view, keeps all. Null before any current
- * reading.
+ * The toasts' baseline, at most one record per competition's slug, each that competition's last CURRENT reading. A
+ * record is found by its slug, never by its slot, so a team moved between the main competition and an extra one keeps
+ * its record. `slug` and `items` are the main slot (the shape a load before plugin 0.14.0 wrote, so its value still
+ * reads): the main view's record, written by every current main view, and kept, wherever it sat, through a main view
+ * that is not current. A main view of another competition that is not current, with no record of its own, leaves the
+ * previous main record there when no entry of the view lists that record's slug. `also` (plugin 0.14.0) holds the
+ * extra teams' records, one per entry of the view's `also`: a current entry writes its record, and an entry that is
+ * not current keeps it, wherever it sat. A record whose competition a reading that is a view lists no entry for is
+ * otherwise dropped (a view with no `also` drops every extra team's), so its return is a first observation. A failed
+ * run, or an answer that is no view, keeps all. Null before any current reading.
  */
 export type ClaudinhoBaseline = (ClaudinhoTallies & { also?: ClaudinhoTallies[] }) | { also: ClaudinhoTallies[] } | null
 
 /**
  * The prompt context's record: the context block of the last view whose main reading or an extra team's entry was
  * CURRENT (null when it had none; the view's block, across your teams), its display deadline (`staleAfter`, ISO 8601,
- * or null: the earliest of that view's current readings') and when its run started. Cleared by a view with no current
- * reading, kept through a failed run.
+ * or null: the earliest of that view's current readings' and of each of its readings that lists a live match, current
+ * or not; null when one of them states none) and when its run started. Cleared by a view with no current reading,
+ * kept through a failed run.
  */
 export type ClaudinhoContext = { context: string | null; staleAfter: string | null; ranAt: number } | null
 
