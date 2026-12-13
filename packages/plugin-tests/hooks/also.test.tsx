@@ -349,6 +349,19 @@ describe('the toasts of an extra team', () => {
     expect(texts).toHaveLength(1)
   })
 
+  for (const cupCurrent of [true, false]) {
+    test(`a view of another competition that is not current (the cup entry beside it ${cupCurrent ? 'current' : 'not current'}) keeps the main record: the main goal across the gap is said`, { options: { toasts: 'all' } }, async ($, on) => {
+      const texts = toasts(on)
+      const ITA = { slug: 'ita.1', alias: 'serie-a', name: 'Serie A', chosenBy: 'environment' }
+      const main = (score: [number, number]) => across("⚽ MCI 1–1 EVE 70'", [cupEntry()], null, { live: list([city(score)]) })
+      const other = across('⚽ JUV vs INT in 2d', [cupEntry([], { current: cupCurrent })], null, { competition: ITA, pick: null, current: false, next: null })
+      const w = await world($, on, [main([1, 1]), other, main([2, 1])])
+      await later(w)
+      await later(w)
+      expect(texts).toEqual(["⚽ GOAL! Manchester City 70' · Manchester City 2–1 Everton"])
+    })
+  }
+
   test('a third entry is not read', async ($, on) => {
     const texts = toasts(on)
     const third = (score: [number, number], over: Record<string, unknown> = {}) =>
