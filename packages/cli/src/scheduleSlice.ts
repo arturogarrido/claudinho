@@ -38,6 +38,7 @@ import {
   takeBounded,
 } from '@claudinho/core';
 import { type CacheState, MAX_STATE_RECORDS, type ScheduleSlice, stampAgeMs, validStamp } from './cache';
+import { playSeenIds } from './play';
 
 /**
  * Full records kept for display (the countdown, the syncing line). The competition's gate never depends on them; an
@@ -204,7 +205,11 @@ type RawRecord = { readonly id?: unknown; readonly status?: unknown } | null | u
  * refresher it starts has a read to make, and then for a probe owed or for a
  * fixture that is not known to be another club's and that one of its sources
  * has on (the index, or a record of its own: the schedule's or the live
- * list's). One the live list has in play counts also when the schedule already
+ * list's), or that the record of play still holds as seen in play (`play.seen`,
+ * {@link playSeenIds}: a match a schedule read found over before a whole live
+ * read recorded its full time, which only a whole live read does). The record
+ * of play is the competition's, not the team's: another club's match in it is
+ * known as such only by a record of it, like an entry that is on. One the live list has in play counts also when the schedule already
  * has it finished: without another live read its old score stays on the line
  * until the snapshot is too old to show, and full time is recorded by a whole
  * live read that returns it finished (`advancePlay`). It is open for:
@@ -213,6 +218,11 @@ type RawRecord = { readonly id?: unknown; readonly status?: unknown } | null | u
  *     bound): it is taken to be under way until something says it is over. The
  *     live list says so by leaving it out, when that list is whole and was read
  *     after the schedule; one read before it, or not whole, does not.
+ * Both bounds hold for a match seen in play as for one on: kicked off under
+ * `IN_PLAY_HOLD_MS` ago (the competition's own continuation has the same bound,
+ * so this one never outlives it), and the whole list read after the schedule is
+ * the last word. A match the record of play no longer holds (a whole read
+ * recorded its full time, or left it out) opens nothing.
  * Known to be another club's: every record of that id says so (`isOthers`, the
  * display's own cheap test of a raw record). Yours, one with no record and one
  * whose record does not say open the gate alike: a read too many, never a
@@ -232,7 +242,8 @@ export function teamGateOpen(
   for (const record of [...live, ...ahead]) others.set(record?.id, isOthers(record) && others.get(record?.id) !== false);
 
   const named = [...ahead, ...live].flatMap((record) => (record && scheduleEntryOf(record as Match)) ?? []);
-  const entries = [...(view.index ?? []), ...named].filter((entry) => entry.on && others.get(entry.id) !== true);
+  const seen = playSeenIds(state?.play, now);
+  const entries = [...(view.index ?? []), ...named].filter((entry) => (entry.on || seen.has(entry.id)) && others.get(entry.id) !== true);
   const listIsLastWord = state?.liveComplete === true && Date.parse(state.updatedAt) >= Date.parse(view.updatedAt ?? '');
   const listed = new Set(live.map((record) => record?.id));
   const maybeUnderWay = ({ id, kickoff }: ScheduleEntry): boolean => {

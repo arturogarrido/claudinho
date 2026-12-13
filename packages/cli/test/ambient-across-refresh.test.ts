@@ -575,6 +575,68 @@ describe('an extra competition is read live only while your team can be in play 
     }
   });
 
+  it('your final read by the schedule while the record of play still has it in play: read until a whole live read records its full time, under the same bounds (found in review, round 6)', () => {
+    const late = NOW - 133 * MIN;
+    const ft = (m: Match): Match => ({ ...m, status: 'FT', score: { home: 2, away: 1 } });
+    const [final, theirs] = [ft(fixture('2001', ARS, RMA, late)), ft(fixture('2002', INT, PSG, late))];
+    const seenAt = (id: string, ms = NOW - MIN) => ({ id, at: iso(ms) });
+    // The schedule read the final; the live read of that cycle failed: its list is empty and says nothing.
+    const afterRead = (seen: Array<{ id: string; at: string }>, ahead = [final, theirs], over: Partial<CacheState> = { degraded: true, liveComplete: false }) =>
+      extra({ ahead, schedule: { inPlayUntil: iso(NOW + HOUR), index: ahead.map((m) => ({ id: m.id, kickoff: m.kickoff, on: false })) }, over: { ...over, play: { seen, finished: [] } } });
+    expect(afterRead([seenAt('2001')])).toBe(UCL);
+    // ...or it was not whole (a record nobody could read).
+    expect(afterRead([seenAt('2001')], [final, theirs], { liveComplete: false })).toBe(UCL);
+    // Nothing seen in play: nothing owed. Another club's match seen in play opens nothing; one with no schedule and no record is nobody's.
+    expect(afterRead([])).toBeUndefined();
+    expect(afterRead([seenAt('2002')])).toBeUndefined();
+    expect(afterRead([seenAt('2999')])).toBeUndefined();
+    // Six hours after its kickoff; a stamp ahead of the clock, or six hours old: not believed.
+    expect(afterRead([seenAt('2001')], [ft(fixture('2001', ARS, RMA, NOW - 6 * HOUR)), theirs])).toBeUndefined();
+    expect(afterRead([seenAt('2001', NOW + MIN)])).toBeUndefined();
+    expect(afterRead([seenAt('2001', NOW - 6 * HOUR)])).toBeUndefined();
+    // A whole list read after the schedule that leaves it out is the last word, for a match seen in play as for one on.
+    expect(afterRead([seenAt('2001')], [final, theirs], { liveComplete: true, degraded: false })).toBeUndefined();
+  });
+
+  it('the schedule reads your final in the cycle whose live read fails or is not whole: your competition is read again at its own pace, and the next whole read records full time (found in review, round 6)', async () => {
+    // The runner's scene: full time recorded an hour late, at the next schedule cycle, where a healthy feed records it at once.
+    const late = NOW - 133 * MIN;
+    const mine = fixture('2001', ARS, RMA, late);
+    const status = { clock: 5700, displayClock: "90'+5'", period: 2, type: { id: '28', name: 'STATUS_FULL_TIME', state: 'post', completed: true, shortDetail: 'FT' } };
+    const side = (homeAway: string, t: Side, score: string) => ({ homeAway, score, team: { id: t.id?.split(':')[1], abbreviation: t.code, displayName: t.name } });
+    const final = { id: mine.id, date: mine.kickoff, name: 'x', season: { year: 2026, slug: 'league-phase' }, status, competitions: [{ id: mine.id, date: mine.kickoff, venue: { fullName: 'A Ground' }, status, competitors: [side('home', ARS, '2'), side('away', RMA, '1')] }] };
+    const snapshot = () => JSON.parse(readFileSync(cachePath('espn', UCL), 'utf8')) as CacheState;
+    for (const fault of ['failed', 'not whole'] as const) {
+      rmSync(join(tmp, 'cache'), { recursive: true, force: true });
+      let faulty = true;
+      const asked = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: unknown) => {
+        const day = new URL(String(input)).searchParams.get('dates') ?? '';
+        if (day.length === 8 && faulty && fault === 'failed') return new Response('{}', { status: 500 });
+        const unreadable = day.length === 8 && faulty ? [{ id: 'not an id', date: iso(NOW) }] : [];
+        const events = day === '202612' || day === '20261209' ? [final, ...unreadable] : unreadable;
+        return new Response(JSON.stringify({ leagues: [{ slug: UCL, season: { year: 2026, displayName: '2026-27', startDate: '2026-07-01T04:00Z', endDate: '2027-07-01T03:59Z' } }], events }), { status: 200, headers: { 'content-type': 'application/json' } });
+      });
+      try {
+        cache(EPL, { age: 2 * SEC });
+        cache(UCL, { age: 40 * SEC, discovered: 2 * HOUR, ahead: [mine], live: [live(mine)], schedule: { inPlayUntil: iso(NOW + HOUR) }, over: { play: { seen: [{ id: '2001', at: iso(NOW - MIN) }], finished: [] } } as Partial<CacheState> });
+        await runRefresh({ source: 'espn', competition: UCL, now: new Date(NOW), jitterMs: 0, beside: [EPL] });
+        // The schedule read the final; the live read recorded nothing.
+        expect(snapshot().schedule?.index?.find((e) => e.id === '2001')?.on, fault).toBe(false);
+        expect(snapshot().liveComplete, fault).toBe(false);
+        expect(snapshot().play?.finished, fault).toEqual([]);
+        cache(EPL, { age: 2 * SEC, at: NOW + 31 * SEC });
+        expect(started(NOW + 31 * SEC), fault).toBe(UCL);
+        faulty = false;
+        await runRefresh({ source: 'espn', competition: UCL, now: new Date(NOW + 31 * SEC), jitterMs: 0, beside: [EPL] });
+        expect(snapshot().play?.finished.map((e) => e.match.id), fault).toEqual(['2001']);
+        cache(EPL, { age: 2 * SEC, at: NOW + 62 * SEC });
+        expect(started(NOW + 62 * SEC), fault).toBeUndefined();
+      } finally {
+        asked.mockRestore();
+      }
+    }
+  });
+
   it('two records of one id that disagree: maybe yours', () => {
     expect(extra({ ahead: [CUP, { ...OTHER, id: '2001', kickoff: iso(NOW + HOUR) }] })).toBe(UCL);
   });
