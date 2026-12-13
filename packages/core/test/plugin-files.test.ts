@@ -70,9 +70,9 @@ describe('the plugin folder', () => {
     expect(String(toasts?.description)).toMatch(/no pin|without a pin|nothing/i);
   });
 
-  it('the manifest is the release whose pixel stadium\'s goal roars in the voices\' band, 0.13.1', () => {
+  it('the manifest is the release that shows your extra teams, 0.14.0', () => {
     const m = json('packages/plugin/.claude-plugin/plugin.json');
-    expect(m.version).toBe('0.13.1');
+    expect(m.version).toBe('0.14.0');
   });
 
   it('the teamTheme option: off or on, OFF by default (a session holds one theme, and ours would replace the person\'s), and its description says where it shows and what it replaces', () => {

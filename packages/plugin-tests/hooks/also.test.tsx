@@ -249,9 +249,9 @@ describe('the toasts of an extra team', () => {
   test('an entry that is not current says nothing and keeps its baseline: the goal is said at its next current reading, once', async ($, on) => {
     const texts = toasts(on)
     const w = await world($, on, [cupLive([0, 0]), cupLive([1, 0], { lastGoal: SAKA }, {}, { current: false }), cupLive([1, 0], { lastGoal: SAKA })])
-    await later(w)
+    await w.clock.advance(15_000) // the reading that is not current (an entry listing a live match keeps the 15 s pace)
     expect(texts).toEqual([])
-    await later(w)
+    await w.clock.advance(15_000) // current again
     expect(texts).toEqual(["⚽ GOAL! Arsenal · Bukayo Saka 34' · Arsenal 1–0 Real Madrid"])
     await later(w)
     expect(texts).toHaveLength(1)

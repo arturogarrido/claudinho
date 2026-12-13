@@ -102,7 +102,8 @@ request** and **writes no file**:
   versions nvm installed (`~/.nvm/versions/node`), checks some of them for `bin/claudinho`, and
   runs the CLI with a `PATH` that adds the folders where the usual installers put global
   commands (listed under "Finding the CLI" in the
-  [plugin README](packages/plugin/README.md#finding-the-cli)). When the CLI cannot be started, it
+  [plugin README](packages/plugin/README.md#finding-the-cli)), and with `CLAUDINHO_AMBIENT_ALSO=1`,
+  which asks the CLI for the matches of the extra teams you follow. When the CLI cannot be started, it
   checks each folder of that `PATH` for `claudinho`, to say whether the CLI is installed. With the `language` option on
   `auto`, it reads `CLAUDINHO_LANG` and `LANG` to choose its language. Apart from the CLI's
   answer, that is all it reads from your machine.
@@ -115,7 +116,7 @@ request** and **writes no file**:
   `/claudinho`, for `match` and the team look's `theme` phrases (`theme`, `theme off`, `theme on`,
   and `theme` followed by any other word, which it answers with the phrases).
 - With the `teamTheme` option on (it is off by default), it sets the session's theme to your
-  team's colors, drawn by the Claude desktop app, once per team (with the `teamScene` option on
+  team's colors (an extra team's while its match is live), drawn by the Claude desktop app, once per team (with the `teamScene` option on
   `pixel`, again when its stadium's state or scoreboard changes: your team's match starting or
   ending, a goal by either side of your team's match, another next fixture), and clears the
   theme it set when you type `/claudinho theme off`. The colors come from a table inside the

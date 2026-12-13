@@ -28,6 +28,7 @@ describe('the PATH handed to the run', () => {
     const { envs } = await world($, on, [view(LINE)], { nvm: [dir('v22.17.0'), dir('v24.11.1')] })
     expect(envs[0]).toEqual({
       PATH: [BARE_PATH, `${NVM}/v24.11.1/bin`, `${NVM}/v22.17.0/bin`, ...AFTER_NVM].join(':'),
+      CLAUDINHO_AMBIENT_ALSO: '1',
     })
   })
 
@@ -55,6 +56,7 @@ describe('the PATH handed to the run', () => {
     const { envs } = await world($, on, [view(LINE)], { env: { PATH: host, HOME } })
     expect(envs[0]).toEqual({
       PATH: [host, `${HOME}/.volta/bin`, `${HOME}/.local/share/pnpm`, `${HOME}/Library/pnpm`, `${HOME}/.bun/bin`, `${HOME}/.npm-global/bin`, '/usr/local/bin'].join(':'),
+      CLAUDINHO_AMBIENT_ALSO: '1',
     })
   })
 
