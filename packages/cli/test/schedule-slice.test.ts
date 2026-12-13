@@ -441,6 +441,14 @@ describe('full time, as a live read says it: the record it returned finished rep
     expect(fixtures[0]?.status).toBe('LIVE');
   });
 
+  it('two matches over in one read (the same kickoff): both are settled', () => {
+    const index = [entry('1', -115 * MIN), entry('2', -115 * MIN), entry('3', 2 * HOUR)];
+    const fixtures = [match('1', -115 * MIN, 'LIVE'), match('2', -115 * MIN, 'LIVE'), match('3', 2 * HOUR)];
+    const out = settleFinished({ index, fixtures }, [final('2', -115 * MIN), final('1', -115 * MIN)]);
+    expect(out.index).toEqual([entry('1', -115 * MIN, false), entry('2', -115 * MIN, false), entry('3', 2 * HOUR)]);
+    expect(out.fixtures.map((m) => m.status)).toEqual(['FT', 'FT', 'SCHEDULED']);
+  });
+
   it('an id the slice does not hold adds nothing: the lists keep their length, and their bounds', () => {
     const index = [entry('1', -30 * MIN)];
     const fixtures = [match('1', -30 * MIN, 'LIVE')];

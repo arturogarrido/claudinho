@@ -11,8 +11,9 @@
  *     the match is over, or six hours after kickoff;
  *   - a PROBE after a discovery that failed: one live read that asks "is
  *     something in play that the schedule would have told me about?";
- *   - FULL TIME, as a live read says it (`settleFinished`): a match the read
- *     returned finished is off in the index, so the gate closes at full time.
+ *   - FULL TIME, as a whole live read says it (`settleFinished`): a match the
+ *     read returned finished is off in the index, so the gate closes at full
+ *     time.
  *
  * Everything here is a pure function of a slice (an extra team's gate: of its
  * snapshot) and a time. What is read back from the file is believed only within
@@ -261,10 +262,9 @@ export function raiseInPlay(was: number | undefined, read: readonly Match[], now
 }
 
 /**
- * Full time, as a live read says it: each record the read returned FINISHED
- * with a score (core's `getLiveRead`, `finished`: the three days' records, at
- * most `MAX_LIVE_FINISHED`; none from a read that failed) replaces the slice's
- * copy of it. Its index entry becomes the record's own (`scheduleEntryOf`:
+ * Full time, as a WHOLE live read says it: each record the read returned
+ * FINISHED with a score (core's `getLiveRead`, `finished`: the three days'
+ * records, at most `MAX_LIVE_FINISHED`) replaces the slice's copy of it. Its index entry becomes the record's own (`scheduleEntryOf`:
  * `on: false`), and its display record the read's. Without it the schedule,
  * read about once an hour, still had the match on after full time, and the
  * gate stayed open to the end of its 140-minute window (measured: 114 to 132
@@ -274,10 +274,14 @@ export function raiseInPlay(was: number | undefined, read: readonly Match[], now
  * records are capped at {@link SCHEDULE_DISPLAY_MAX}, the index is not).
  *
  * This is discovery's rule ("whatever an answer read is taken from it") asked
- * of a live read, and it acts only on what was READ, never on an absence, so a
- * read that is not whole settles a record it returned too (the continuation is
- * not this rule's: only a whole read with none in play ends it). Nothing is
- * added: an id the slice does not hold, or a record whose entry cannot be
+ * of a live read, and it acts only on what was READ, never on an absence. The
+ * caller passes a whole read's records alone, as only a whole read records
+ * full time (`advancePlay`): a read that is not whole can hold a copy another
+ * of its parts contradicts (a match filed on two days, the first copy kept),
+ * and settling it would stop the reads that record full time. A whole read
+ * whose finished list was cut at its cap settles what the list holds (core
+ * keeps the matches seen in play first; an absence decides nothing). Nothing
+ * is added: an id the slice does not hold, or a record whose entry cannot be
  * sealed, changes neither list for that id. The slice's season and its
  * completeness are claims about what discovery read; neither changes. A record
  * read finished and then in play again is read again when a discovery finds it

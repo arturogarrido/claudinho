@@ -538,6 +538,43 @@ describe('an extra competition is read live only while your team can be in play 
     }
   });
 
+  it('your match read finished by a read that is not whole: still read for you, and the next whole read records its full time at once (found in review)', async () => {
+    const late = NOW - 115 * MIN;
+    const mine = fixture('2001', ARS, RMA, late);
+    const status = { clock: 5700, displayClock: "90'+5'", period: 2, type: { id: '28', name: 'STATUS_FULL_TIME', state: 'post', completed: true, shortDetail: 'FT' } };
+    const side = (homeAway: string, t: Side, score: string) => ({ homeAway, score, team: { id: t.id?.split(':')[1], abbreviation: t.code, displayName: t.name } });
+    const final = { id: mine.id, date: mine.kickoff, name: 'x', season: { year: 2026, slug: 'league-phase' }, status, competitions: [{ id: mine.id, date: mine.kickoff, venue: { fullName: 'A Ground' }, status, competitors: [side('home', ARS, '2'), side('away', RMA, '1')] }] };
+    let unreadable = true;
+    const asked = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: unknown) => {
+      const day = new URL(String(input)).searchParams.get('dates');
+      const events = day === '20261209' ? [final, ...(unreadable ? [{ id: 'not an id', date: iso(NOW) }] : [])] : [];
+      return new Response(JSON.stringify({ leagues: [{ slug: UCL, season: { year: 2026, displayName: '2026-27', startDate: '2026-07-01T04:00Z', endDate: '2027-07-01T03:59Z' } }], events }), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    const snapshot = () => JSON.parse(readFileSync(cachePath('espn', UCL), 'utf8')) as CacheState;
+    try {
+      cache(EPL, { age: 2 * SEC });
+      cache(UCL, { age: 40 * SEC, discovered: 10 * MIN, ahead: [mine], live: [live(mine)], over: { play: { seen: [{ id: '2001', at: iso(NOW - MIN) }], finished: [] } } as Partial<CacheState> });
+      await runRefresh({ source: 'espn', competition: UCL, now: new Date(NOW), jitterMs: 0, beside: [EPL] });
+      expect(snapshot().liveComplete).toBe(false);
+      expect(snapshot().schedule?.index?.find((e) => e.id === '2001')?.on).toBe(true);
+      expect(snapshot().play?.finished).toEqual([]);
+      cache(EPL, { age: 2 * SEC, at: NOW + 31 * SEC });
+      expect(started(NOW + 31 * SEC)).toBe(UCL);
+      unreadable = false;
+      await runRefresh({ source: 'espn', competition: UCL, now: new Date(NOW + 31 * SEC), jitterMs: 0, beside: [EPL] });
+      expect(snapshot().liveComplete).toBe(true);
+      expect(snapshot().schedule?.index?.find((e) => e.id === '2001')?.on).toBe(false);
+      // Recorded by this read, at its own time (the refresher's clock runs on from the cycle's start).
+      expect(snapshot().play?.finished.map((e) => e.match.id)).toEqual(['2001']);
+      const at = Date.parse(snapshot().play?.finished[0]?.at ?? '');
+      expect(at >= NOW + 31 * SEC && at < NOW + 32 * SEC).toBe(true);
+      cache(EPL, { age: 2 * SEC, at: NOW + 62 * SEC });
+      expect(started(NOW + 62 * SEC)).toBeUndefined();
+    } finally {
+      asked.mockRestore();
+    }
+  });
+
   it('two records of one id that disagree: maybe yours', () => {
     expect(extra({ ahead: [CUP, { ...OTHER, id: '2001', kickoff: iso(NOW + HOUR) }] })).toBe(UCL);
   });

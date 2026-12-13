@@ -960,10 +960,15 @@ async function refreshOffBundle(c: {
           degraded = r.degraded;
           // Advanced at the moment the read was admitted, the live stamp's time.
           play = playAfterRead(play, r, new Date(liveAt), kind);
-          // Full time, as this read says it: a match it returned finished is
-          // off in the schedule, so the gate closes at full time, not at the
-          // end of the match's window (`settleFinished`).
-          ({ index, fixtures: display } = settleFinished({ index, fixtures: display }, r.finished ?? []));
+          // Full time, as this read says it: a match a WHOLE read returned
+          // finished is off in the schedule, so the gate closes at full time,
+          // not at the end of the match's window (`settleFinished`). Only a
+          // whole read, as only a whole read records full time (`advancePlay`):
+          // one that is not whole can hold a copy another of its parts
+          // contradicts, and settling it would stop the reads that record it.
+          if (!r.degraded && r.complete === true) {
+            ({ index, fixtures: display } = settleFinished({ index, fixtures: display }, r.finished ?? []));
+          }
           if (!r.degraded) season = r.season;
           // An observation never lowers the continuation; only a read that
           // succeeded, was WHOLE and holds no match in play ends it.

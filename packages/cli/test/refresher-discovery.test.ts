@@ -990,17 +990,57 @@ describe('full time closes the gate: the read that returns a match finished says
     expect(v.syncing).not.toBe(true);
   });
 
-  it('a read that is not whole still read that record: the entry is off and its record final; the continuation stands', async () => {
+  it('a read that is not whole settles nothing (it records no full time either); the next whole one does both', async () => {
     await first();
     events = [{ id: '1', at: KICKOFF, state: 'post' }];
     extra = (d) => (d.length === 8 && d === easternDay(NOW) ? [{ id: 'not an id', date: iso(NOW) }] : []);
     await refresh(NOW);
     expect(state()?.liveComplete).toBe(false);
-    expect(state()?.schedule?.index).toEqual([entry('1', KICKOFF, false)]);
-    expect(finalOf()).toEqual([['1', 'FT', { home: 1, away: 0 }]]);
-    // Such a read does not prove that nothing is in play: the continuation is kept, and the gate with it.
+    expect(state()?.schedule?.index).toEqual([entry('1', KICKOFF)]);
+    expect(finalOf()?.map(([, status]) => status)).not.toContain('FT');
+    expect(state()?.play?.finished).toEqual([]);
     expect(state()?.schedule?.inPlayUntil).toBe(iso(KICKOFF + 6 * HOUR));
     expect(wanted(NOW + 20_000)).toBe(true);
+    extra = () => [];
+    asked = [];
+    await refresh(NOW + 20_000);
+    expect(days()).toHaveLength(3);
+    expect(state()?.schedule?.index).toEqual([entry('1', KICKOFF, false)]);
+    expect(finalOf()).toEqual([['1', 'FT', { home: 1, away: 0 }]]);
+    expect(state()?.play?.finished.map((e) => e.match.id)).toEqual(['1']);
+    expect(wanted(NOW + 40_000)).toBe(false);
+  });
+
+  it('a competition whose reads are never whole settles nothing: it is read as before (the stated bound)', async () => {
+    await first();
+    events = [{ id: '1', at: KICKOFF, state: 'post' }];
+    extra = (d) => (d.length === 8 && d === easternDay(NOW) ? [{ id: 'not an id', date: iso(NOW) }] : []);
+    for (const later of [0, 10 * MIN, 24 * MIN]) {
+      await refresh(NOW + later);
+      expect(state()?.liveComplete, String(later)).toBe(false);
+      expect(state()?.schedule?.index, String(later)).toEqual([entry('1', KICKOFF)]);
+    }
+    expect(state()?.play?.finished).toEqual([]);
+    // Past its window the continuation keeps it read, as on main: a read that is not whole proves nothing over.
+    expect(state()?.schedule?.inPlayUntil).toBe(iso(KICKOFF + 6 * HOUR));
+    expect(wanted(NOW + 30 * MIN)).toBe(true);
+  });
+
+  it('a match filed on two days, finished on one and in play on the other: the read is not whole, nothing is settled, and the match is read again', async () => {
+    // A contradiction inside one read (found in review): the window keeps the first copy and says it is not whole.
+    const STARTED = NOW - 2 * MIN;
+    events = [{ id: '1', at: STARTED, state: 'in' }];
+    seed(NOW, fresh(NOW, [entry('1', STARTED)]));
+    extra = (d) => (d === easternDay(NOW - 24 * HOUR) ? [event({ id: '1', at: NOW - 24 * HOUR, state: 'post' })] : []);
+    await refresh(NOW);
+    expect(state()?.liveComplete).toBe(false);
+    expect(state()?.schedule?.index).toEqual([entry('1', STARTED)]);
+    extra = () => [];
+    asked = [];
+    expect(wanted(NOW + 20_000)).toBe(true);
+    await refresh(NOW + 20_000);
+    expect(days()).toHaveLength(3);
+    expect(state()?.live.map((m) => m.id)).toEqual(['1']);
   });
 
   it('a read that failed changes nothing', async () => {
