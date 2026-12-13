@@ -267,10 +267,9 @@ claudinho follow --also laliga --team Barcelona
   competition, and that team becomes the main one. `follow off` forgets all of them. A `claudinho` older than 0.17.0 ignores
   the extra teams, and a `follow` of it that saves (a competition or `--team`) removes them from the file.
 - **Requests.** One background refresh runs at a time, and each competition waits its turn. An extra
-  team's competition is read about every 30 seconds while that team can be playing. Outside that, its
-  schedule is read about once an hour; after a read that failed, again after 5 minutes, then 10, 20 and 40.
-  A World Cup team is read in the tournament's match windows instead, and in the knockout phase the
-  pairings every 15 minutes once some are filed, every minute before that or while a read fails.
+  team's competition is read about every 30 seconds while that team can be playing. Outside that, it is
+  read far less often: its schedule about once an hour, sooner while reads fail or are throttled; a World
+  Cup team in the tournament's match windows, and its knockout pairings in that phase.
 
 ### What `claudinho follow` shows
 
