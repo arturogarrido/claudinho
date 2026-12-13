@@ -281,6 +281,34 @@ describe('the toasts of an extra team', () => {
     expect(texts).toEqual([])
   })
 
+  test('an entry absent from a reading where nothing is current (the main view and every listed entry) is dropped too: its return is silent', async ($, on) => {
+    const texts = toasts(on)
+    const nothingCurrent = across('⚽ ARS vs MUN in 4d2h', [ligaEntry([], { current: false })], LEAD_LIGA, { current: false })
+    const w = await world($, on, [cupLive([0, 0]), nothingCurrent, cupLive([1, 0], { lastGoal: SAKA })])
+    await later(w)
+    await later(w)
+    expect(await rows(w)).toEqual(["⚽ ARS 1–0 RMA 34'"])
+    expect(texts).toEqual([])
+  })
+
+  test("an entry whose competition is the main view's is not read: the main competition's goal is said once", { options: { toasts: 'all' } }, async ($, on) => {
+    const texts = toasts(on)
+    const twin = (score: [number, number]) =>
+      across('⚽ MCI 2–1 EVE 70\'', [entry(PL, ARS, { live: list([city(score)]) })], null, { live: list([city(score)]) })
+    const w = await world($, on, [twin([1, 1]), twin([2, 1])])
+    await later(w)
+    expect(texts).toEqual(["⚽ GOAL! Manchester City 70' · Manchester City 2–1 Everton"])
+  })
+
+  test('a second entry of the same competition is not read: its goal is said once', async ($, on) => {
+    const texts = toasts(on)
+    const twice = (score: [number, number], over: Record<string, unknown> = {}) =>
+      across(`⚽ ARS ${score[0]}–${score[1]} RMA 34'`, [cupEntry([cup(score, over)]), cupEntry([cup(score, over)])], LEAD_CUP)
+    const w = await world($, on, [twice([0, 0]), twice([1, 0], { lastGoal: SAKA })])
+    await later(w)
+    expect(texts).toEqual(["⚽ GOAL! Arsenal · Bukayo Saka 34' · Arsenal 1–0 Real Madrid"])
+  })
+
   test('a third entry is not read', async ($, on) => {
     const texts = toasts(on)
     const third = (score: [number, number], over: Record<string, unknown> = {}) =>
