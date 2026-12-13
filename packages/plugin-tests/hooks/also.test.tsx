@@ -342,6 +342,16 @@ describe('the toasts of an extra team', () => {
     expect(texts).toEqual(["⚽ GOAL! Arsenal · Bukayo Saka 34' · Arsenal 1–0 Real Madrid"])
   })
 
+  test('a team moved from an extra one to the main one, its first main reading not current: the goal is said at the next current one', async ($, on) => {
+    const texts = toasts(on)
+    const promoted = (over: Record<string, unknown> = {}) =>
+      across("⚽ ARS 1–0 RMA 34'", [ligaEntry()], LEAD_CUP, { competition: CL, live: list([cup([1, 0], { lastGoal: SAKA })]), next: null, ...over })
+    const w = await world($, on, [cupLive([0, 0]), promoted({ current: false }), promoted()])
+    await later(w)
+    await later(w)
+    expect(texts).toEqual(["⚽ GOAL! Arsenal · Bukayo Saka 34' · Arsenal 1–0 Real Madrid"])
+  })
+
   test('a team moved from the main one to an extra one and back: its goal is said once, when it happens', async ($, on) => {
     const texts = toasts(on)
     const asMain = (score: [number, number], rec: Record<string, unknown> = {}) =>
@@ -387,6 +397,14 @@ describe('the toasts of an extra team', () => {
     const twice = (score: [number, number], over: Record<string, unknown> = {}) =>
       across(`⚽ ARS ${score[0]}–${score[1]} RMA 34'`, [cupEntry([cup(score, over), cup(score, over)]), ligaEntry()], LEAD_CUP)
     const w = await world($, on, [twice([0, 0]), twice([1, 0], { lastGoal: SAKA })])
+    await later(w)
+    expect(texts).toEqual(["⚽ GOAL! Arsenal · Bukayo Saka 34' · Arsenal 1–0 Real Madrid"])
+  })
+
+  test("two rows of one match that differ: the first is read (as the provider's reader keeps the first of an id)", async ($, on) => {
+    const texts = toasts(on)
+    const rows = (items: unknown[]) => across("⚽ ARS 1–0 RMA 34'", [cupEntry(items), ligaEntry()], LEAD_CUP)
+    const w = await world($, on, [rows([cup([0, 0])]), rows([cup([1, 0], { lastGoal: SAKA }), cup([0, 0])])])
     await later(w)
     expect(texts).toEqual(["⚽ GOAL! Arsenal · Bukayo Saka 34' · Arsenal 1–0 Real Madrid"])
   })
@@ -522,6 +540,28 @@ describe('the prompt context across your teams', () => {
 
   test('a current entry that states no staleAfter: no context', async ($, on) => {
     await world($, on, [cupLive([1, 0], {}, {}, { staleAfter: null })])
+    expect((await submit($)).context ?? []).toEqual([])
+  })
+
+  test("an entry that is not current and lists only a finished match does not count: its staleAfter (14:58) does not end the context", async ($, on) => {
+    const context = "[Claudinho — live football scores right now]\nManchester City 1–1 Everton (70')"
+    const reading = across("⚽ MCI 1–1 EVE 70'", [cupEntry([], { current: false, staleAfter: '2026-10-10T14:58:00.000Z', finished: [cupFinished([2, 1])] }), ligaEntry()], null, {
+      live: list([city([1, 1])]),
+      context,
+    })
+    await world($, on, [reading])
+    expect((await submit($)).context).toEqual([context])
+  })
+
+  test("a current reading that lists no live match counts: the context ends at the main view's staleAfter (15:01), not the live entry's (15:05)", async ($, on) => {
+    const w = await world($, on, [cupLive([1, 0], {}, { staleAfter: '2026-10-10T15:01:00.000Z' })])
+    expect((await submit($)).context).toEqual([CUP_CONTEXT])
+    await w.clock.advance(75_000)
+    expect((await submit($)).context ?? []).toEqual([])
+  })
+
+  test('an entry that is not current, lists a live match and states no staleAfter: no context', async ($, on) => {
+    await world($, on, [cupLive([1, 0], {}, {}, { current: false, staleAfter: null })])
     expect((await submit($)).context ?? []).toEqual([])
   })
 
