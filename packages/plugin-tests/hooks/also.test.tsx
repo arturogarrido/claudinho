@@ -15,14 +15,19 @@ import { drawnRows, view, world } from './world'
  *
  * The plugin reads the main view and each entry (at most two, each naming a competition and carrying a live list) as
  * one competition each:
- * - the toasts and the celebration compare each entry with its own last CURRENT reading (an entry that is not current
- *   keeps its baseline; an entry absent from a reading that is a view, current or not, is dropped from it), main
- *   first, then the entries in
- *   order; the celebration is kept while a reading names its competition, the main one or an entry's;
- * - the pace: 15 s while any entry lists a match live or finished, else by the soonest kickoff of all entries;
- * - the prompt context: kept while the main view or any entry is current, until the earliest `staleAfter` of those;
- * - `/claudinho match` binds `lead` (with `--competition` from its first run when the lead is an entry's), else as
- *   before; an entry's current reading is news for a match bound in its competition;
+ * - the toasts and the celebration compare each entry with the last CURRENT reading of its competition, found by its
+ *   slug wherever it sat (the main slot or an extra one): an entry that is not current keeps that record; a reading
+ *   that is a view, current or not, drops the record of a competition none of its entries lists (one exception, the
+ *   base's: a view of another competition that is not current keeps the main record); a match listed twice in one
+ *   list is read once, the first row; main first, then the entries in order; the celebration is kept while a reading
+ *   names its competition, the main one or an entry's;
+ * - the pace: 15 s while any entry lists a match live or just finished, else by the soonest kickoff of all entries;
+ *   nothing known (`empty`) is read first and waits a minute, whatever an entry lists;
+ * - the prompt context: kept while the main view or any entry is current, until the earliest `staleAfter` of the
+ *   current readings and of every reading that lists a live match;
+ * - `/claudinho match` binds `lead` when its competition is the main view's or an entry's and that view or entry lists
+ *   its id live or as `next`, or the line is syncing (with `--competition` from its first run when the lead is an
+ *   entry's), else as before; an entry's current reading is news for a match bound in its competition;
  * - the team look (decision C, Dec 13, 2026): the main view's pick, but while `lead` is an entry's LIVE match, that
  *   entry's pick.
  * The mocks the maintainer approved are in the PR's review records.
@@ -362,6 +367,38 @@ describe('the toasts of an extra team', () => {
     })
   }
 
+  test('a team moved from the main one to an extra one, then dropped, nothing current after the first reading, then added back: its return is silent', async ($, on) => {
+    const texts = toasts(on)
+    // The cup the only team followed (no extra team: no `also`, no `lead`), then the league the main one with the cup an
+    // extra team, then the cup dropped, the league never current.
+    const asMain = view("⚽ ARS 0–0 RMA 34'", { pick: { ...ARS }, competition: CL, current: true, updatedAt: AT, staleAfter: STALE, live: list([cup([0, 0])]), next: null, finished: [] })
+    const asExtra = across("⚽ ARS 0–0 RMA 34'", [cupEntry([cup([0, 0])], { current: false })], LEAD_CUP, { current: false })
+    const dropped = view('⚽ ARS vs MUN in 4d2h', { pick: { ...ARS }, competition: PL, current: false, updatedAt: AT, staleAfter: STALE, next: LEAGUE_NEXT, finished: [] })
+    const w = await world($, on, [asMain, asExtra, dropped, cupLive([1, 0], { lastGoal: SAKA })])
+    await later(w)
+    await later(w)
+    await later(w)
+    expect(await rows(w)).toEqual(["⚽ ARS 1–0 RMA 34'"])
+    expect(texts).toEqual([])
+  })
+
+  test("two rows of one match in an entry's live list: its goal is said once", async ($, on) => {
+    const texts = toasts(on)
+    const twice = (score: [number, number], over: Record<string, unknown> = {}) =>
+      across(`⚽ ARS ${score[0]}–${score[1]} RMA 34'`, [cupEntry([cup(score, over), cup(score, over)]), ligaEntry()], LEAD_CUP)
+    const w = await world($, on, [twice([0, 0]), twice([1, 0], { lastGoal: SAKA })])
+    await later(w)
+    expect(texts).toEqual(["⚽ GOAL! Arsenal · Bukayo Saka 34' · Arsenal 1–0 Real Madrid"])
+  })
+
+  test("two rows of one match in the main view's live list: its goal is said once", { options: { toasts: 'all' } }, async ($, on) => {
+    const texts = toasts(on)
+    const twice = (score: [number, number]) => across("⚽ MCI 1–1 EVE 70'", [cupEntry(), ligaEntry()], null, { live: list([city(score), city(score)]) })
+    const w = await world($, on, [twice([1, 1]), twice([2, 1])])
+    await later(w)
+    expect(texts).toEqual(["⚽ GOAL! Manchester City 70' · Manchester City 2–1 Everton"])
+  })
+
   test('a third entry is not read', async ($, on) => {
     const texts = toasts(on)
     const third = (score: [number, number], over: Record<string, unknown> = {}) =>
@@ -371,13 +408,13 @@ describe('the toasts of an extra team', () => {
     expect(texts).toEqual([])
   })
 
-  test('an `also` that is no list is ignored: the band draws the line, nothing is toasted', async ($, on) => {
+  test('an `also` that is no list is ignored: the band draws the line, and the main competition is read as ever (its goal said)', { options: { toasts: 'all' } }, async ($, on) => {
     const texts = toasts(on)
-    const w = await world($, on, [across('⚽ ARS vs MUN in 4d2h', 'two', null), across('⚽ ARS vs MUN in 4d2h', 'two', null)])
-    expect(await rows(w)).toEqual(['⚽ ARS vs MUN in 4d2h'])
+    const two = (score: [number, number]) => across("⚽ MCI 1–1 EVE 70'", 'two', null, { live: list([city(score)]) })
+    const w = await world($, on, [two([1, 1]), two([2, 1])])
+    expect(await rows(w)).toEqual(["⚽ MCI 1–1 EVE 70'"])
     await later(w)
-    expect(await rows(w)).toEqual(['⚽ ARS vs MUN in 4d2h'])
-    expect(texts).toEqual([])
+    expect(texts).toEqual(["⚽ GOAL! Manchester City 70' · Manchester City 2–1 Everton"])
   })
 
   for (const [what, bad] of [
@@ -395,14 +432,14 @@ describe('the toasts of an extra team', () => {
     })
   }
 
-  test('an entry whose slug is empty is skipped: its goal is never said', async ($, on) => {
+  test('an entry whose slug is empty is skipped: its goal is never said, and the main competition is read as ever (its goal said)', { options: { toasts: 'all' } }, async ($, on) => {
     const texts = toasts(on)
-    const reading = (score: [number, number], over: Record<string, unknown> = {}) =>
-      across('⚽ BAR vs SEV in 2d5h', [{ competition: { ...CL, slug: '' }, live: list([cup(score, over)]), current: true }, ligaEntry()], LEAD_LIGA)
-    const w = await world($, on, [reading([0, 0]), reading([1, 0], { lastGoal: SAKA })])
+    const reading = (score: [number, number], main: [number, number], over: Record<string, unknown> = {}) =>
+      across('⚽ BAR vs SEV in 2d5h', [{ competition: { ...CL, slug: '' }, live: list([cup(score, over)]), current: true }, ligaEntry()], LEAD_LIGA, { live: list([city(main)]) })
+    const w = await world($, on, [reading([0, 0], [1, 1]), reading([1, 0], [2, 1], { lastGoal: SAKA })])
     await later(w)
     expect(await rows(w)).toEqual(['⚽ BAR vs SEV in 2d5h'])
-    expect(texts).toEqual([])
+    expect(texts).toEqual(["⚽ GOAL! Manchester City 70' · Manchester City 2–1 Everton"])
   })
 })
 
@@ -543,6 +580,13 @@ describe('/claudinho match across your teams', () => {
 
   test('a lead naming a competition neither the main view nor an entry lists: the main view decides, as before', async ($, on) => {
     const stray = () => across("⚽ ARS 1–0 RMA 34'", [cupEntry([cup([1, 0])]), ligaEntry()], { competition: 'ger.1', id: '9876' })
+    const w = await world($, on, [stray(), stray()], { matchAnswers: [matchAnswer('1001', PL, 'SCHEDULED')] })
+    await w.command('match')
+    expect(w.matchRuns()).toEqual([['claudinho', 'match', '1001', '--json', '--lang', 'en']])
+  })
+
+  test("a lead naming an entry's competition and an id it lists nowhere, on a line that is not syncing: the main view decides, as before", async ($, on) => {
+    const stray = () => across("⚽ ARS 1–0 RMA 34'", [cupEntry([cup([1, 0])]), ligaEntry()], { competition: 'uefa.champions', id: '9876' })
     const w = await world($, on, [stray(), stray()], { matchAnswers: [matchAnswer('1001', PL, 'SCHEDULED')] })
     await w.command('match')
     expect(w.matchRuns()).toEqual([['claudinho', 'match', '1001', '--json', '--lang', 'en']])
