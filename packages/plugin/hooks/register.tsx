@@ -81,8 +81,11 @@ import { boardCode, pitchSvg, pixelSound, pixelSvg } from './team-scenes'
  * dropped (a view with no `also` drops every extra team's), so its return is a first observation. Every reading that
  * is a view, current or not, goes through that rule; one that leaves the baseline as it was writes nothing. A failed
  * run, or an answer that is no view, keeps the baseline whole. The pixel corner's goal finds its record the same way.
- * A match listed twice in one live list is read once, the first row (`itemsOf`), for the main view and each entry
- * alike: its moments, the record a reading writes, the celebration and the pixel corner's goal. The
+ * A match listed twice, in one live list (`itemsOf`) or in a stored record (`storedRows`, an older plugin's), is read
+ * once, its first row, when its rows are the same (`sameRow`: equal as JSON values, key order aside), and is none of
+ * that list when two of its rows differ in anything (`onePerId`): nothing is said of it, the record a reading writes
+ * holds none of it, and its next single row is a first observation. For the main view and each entry alike: its
+ * moments, the record a reading writes, the celebration, the pane's observation and the pixel corner's goal. The
  * pace counts every entry (below). The prompt context is kept while the main view or any entry is current. It is the
  * view's own block, across your teams. Its deadline is the earliest `staleAfter` of the current readings and of every
  * reading that lists a live match, current or not: the CLI's block shows the live rows of a snapshot that is not
@@ -1159,20 +1162,53 @@ function tally(v: unknown): { home: number; away: number } | undefined {
 }
 
 /**
- * The view's live matches that carry an id, each id once: a second row of an id already seen in the list is skipped,
- * the first row kept (CLI 0.17.0's cache reader can list two rows of one match from a hand-written cache; the provider
- * path drops duplicates). The one reader of a live list by match id, for the main view and each entry alike: the
- * moments, the record a reading writes, the celebration, the pane's observation and the pixel corner's goal read it.
+ * The view's live matches that carry an id, each id once (`onePerId`): a match whose rows are all the same (`sameRow`)
+ * is its first row; a match two of whose rows differ in anything is none of the reading, left out as if the list did
+ * not hold it, wherever its rows stand and however many there are (CLI 0.17.0's cache reader can list two rows of one
+ * match from a hand-written cache; the provider path drops duplicates). The one reader of a live list by match id, for
+ * the main view and each entry alike: the moments, the record a reading writes, the celebration, the pane's lead
+ * (`listsId`) and observation, the team look's entry and the pixel corner's record and goal read it.
  */
 function itemsOf(view: View): Item[] {
   const items = isObject(view.live) && Array.isArray(view.live.items) ? view.live.items : []
-  const seen = new Set<string>()
-  return items.filter((m): m is Item => {
-    if (!isObject(m) || typeof m.id !== 'string' || seen.has(m.id)) return false
-    seen.add(m.id)
-    return true
-  })
+  return onePerId(items.filter((m): m is Item => isObject(m) && typeof m.id === 'string'))
 }
+
+/**
+ * Rows by match id, each id once, in the order of its first row: an id whose rows are all the same (`sameRow`) is its
+ * first row; an id two of whose rows differ is none of the list, wherever its rows stand and however many there are (a
+ * later row the same as the first does not bring it back). The trust module's rule for a key claimed twice: it belongs
+ * to neither. The one rule for a list that names a match twice, asked by the two readers of a list by match id: a
+ * reading's live list (`itemsOf`) and a stored record's rows (`storedRows`).
+ */
+function onePerId<T extends { id: string }>(rows: readonly T[]): T[] {
+  const first = new Map<string, T>()
+  const split = new Set<string>()
+  for (const row of rows) {
+    const was = first.get(row.id)
+    if (was === undefined) first.set(row.id, row)
+    else if (!split.has(row.id) && !sameRow(was, row)) split.add(row.id)
+  }
+  return [...first.values()].filter((row) => !split.has(row.id))
+}
+
+/**
+ * Whether two rows of one match id are the same: equal as JSON values, the keys of every object compared in sorted
+ * order (key order never matters; arrays keep their order; a key present on one row and absent on the other differs).
+ * The one comparison of two rows of an id (`onePerId`), for a live list and a stored record alike. A row it cannot
+ * write as JSON (none a parsed answer holds; one nested past the runtime's depth) is not the same: the match is none.
+ */
+function sameRow(a: unknown, b: unknown): boolean {
+  try {
+    return JSON.stringify(a, sortedKeys) === JSON.stringify(b, sortedKeys)
+  } catch {
+    return false
+  }
+}
+
+/** `sameRow`'s replacer: an object with its keys in sorted order; any other value as it is. */
+const sortedKeys = (_key: string, v: unknown): unknown =>
+  isObject(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v
 
 /** The view's competition, by its slug ('' when it states none). */
 const slugOf = (view: View): string =>
@@ -1498,32 +1534,15 @@ const evidence = (m: Item): { score?: Tally; shootout?: Tally } => {
 
 /**
  * A stored record's rows (a baseline record's `items`) by match id, the one reader of a stored record by id (the
- * moments, `momentsFor`; the pixel corner's goal, `pickedGoal`): the row of an id, its first, when every row of that id
- * carries the same tallies (`sameTally`: `score` and `shootout`); none when two rows of that id differ, so the record
- * holds no row of it, as for an id it does not hold. The trust module's rule for a key claimed twice: it belongs to
- * neither. Plugin 0.13.1 stored every row of a live list; a record this plugin writes holds one row of an id
- * (`baselineOf` reads `itemsOf`), so the rule only reads a record an older plugin wrote, or one carried forward from it.
+ * moments, `momentsFor`; the pixel corner's goal, `pickedGoal`), by the live list's rule (`onePerId`): the row of an
+ * id, its first, when every row of that id is the same, the whole row compared (`sameRow`: its tallies, its
+ * `lastGoal` and anything else it holds, key order aside); none when two rows of that id differ in anything, so the
+ * record holds no row of it, as for an id it does not hold. Plugin 0.13.1 stored every row of a live list; a record
+ * this plugin writes holds one row of an id (`baselineOf` reads `itemsOf`), so the rule only reads a record an older
+ * plugin wrote, or one carried forward from it.
  */
 function storedRows(rec: ClaudinhoTallies): Map<string, ClaudinhoTally> {
-  const rows = new Map<string, ClaudinhoTally>()
-  const split = new Set<string>()
-  for (const t of rec.items) {
-    if (split.has(t.id)) continue
-    const first = rows.get(t.id)
-    if (first === undefined) rows.set(t.id, t)
-    else if (!sameTally(first.score, t.score) || !sameTally(first.shootout, t.shootout)) {
-      rows.delete(t.id)
-      split.add(t.id)
-    }
-  }
-  return rows
-}
-
-/** Whether two stored tallies are the same as `tally` reads them: both read and equal, or neither read. */
-function sameTally(a: unknown, b: unknown): boolean {
-  const x = tally(a)
-  const y = tally(b)
-  return x === undefined || y === undefined ? x === y : x.home === y.home && x.away === y.away
+  return new Map(onePerId(rec.items).map((t) => [t.id, t]))
 }
 
 /**
@@ -1538,8 +1557,9 @@ function sameTally(a: unknown, b: unknown): boolean {
  *   views): the goal moment when its tally rose in the same read (no `lastGoal` read: the clock minute), then full
  *   time. A finished record without `names`, or one also listed live, says nothing.
  * The record is read by match id through `storedRows`, for the live records and the finished ones alike: the row of an
- * id when every row of it carries the same tallies, none when two differ (an id the record does not hold: a first
- * observation, silent).
+ * id when every row of it is the same (`sameRow`), none when two differ in anything (an id the record does not hold: a
+ * first observation, silent). The live list is read through `itemsOf`: a match two of whose live rows differ is none
+ * of this view, so nothing is said of it and the record this view writes holds none of it.
  */
 function momentsFor(view: View, prev: ClaudinhoTallies | null, option: ToastsOption): MatchMoments[] {
   if (option === 'off' || !prev || prev.slug !== slugOf(view)) return []
@@ -2475,7 +2495,8 @@ type PickedGoal = { id: string; by: GoalBy; other?: TeamColors }
 /**
  * The goal a CURRENT view (the look's: `lookEntryOf`) shows in the picked team's match, against that view's own
  * competition's record in the toasts' baseline (`prev`, `talliesFor`, read before the run replaces it), or null: the
- * picked record (`pickedRecord`), the pick's side found in it (`pickedSide`), its match held (`storedRows`)
+ * picked record (`pickedRecord`, through `itemsOf`: none for a match two of whose live rows differ), the pick's side
+ * found in it (`pickedSide`), its match held (`storedRows`: not held when two of its stored rows differ in anything)
  * by the baseline under the same competition, and neither side's score lower than the baseline's (a correction is no
  * goal). Then the pick's goal when the pick's side is higher (also when both sides are); else the other side's when
  * that side is higher (the pick's unchanged), with that team's colors (`colorsForPick` of the record's other side, in
