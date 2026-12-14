@@ -449,7 +449,7 @@ describe('the toasts of an extra team', () => {
     const texts = toasts(on)
     const read = (items: unknown[]) =>
       view("⚽ ARS 1–0 RMA 34'", { pick: { ...ARS }, competition: CL, current: true, updatedAt: AT, staleAfter: STALE, live: list(items), next: null, finished: [] })
-    const w = await world($, on, [read([cup([0, 0])]), read([cup([1, 0], { lastGoal: SAKA }), cup([1, 0], { lastGoal: SAKA, minute: 35 })])])
+    const w = await world($, on, [read([cup([0, 0])]), read([cup([1, 0], { lastGoal: SAKA }), { ...cup([1, 0], { lastGoal: SAKA }), minute: 35 }])])
     await later(w)
     expect(texts).toEqual([])
   })
@@ -908,18 +908,23 @@ describe('/claudinho match across your teams', () => {
   const alone = (items: unknown[], over: Record<string, unknown> = {}) =>
     view("⚽ ARS 1–0 RMA 34'", { pick: { ...ARS }, competition: CL, current: true, updatedAt: AT, staleAfter: STALE, live: list(items), next: null, finished: [], ...over })
 
-  test('no lead, the first match listed twice with rows that differ: the first match the plugin reads', async ($, on) => {
+  // With no lead, the pane opens the match the band's line names first, by its id (the CLI lists the pick first), even
+  // when that match is listed twice with rows that differ: the reply, the pane's first frame and the pane then name one
+  // match, and the pane shows the CLI's own record of it.
+  test('no lead, the first match listed twice with rows that differ: the match the band names, by its id; the reply names it too', async ($, on) => {
     const doubled = () => alone([cup([0, 0]), cup([1, 0], { lastGoal: SAKA }), other])
-    const w = await world($, on, [doubled(), doubled()], { matchAnswers: [matchAnswer(OTHER_ID, CL)] })
-    await w.command('match')
-    expect(w.matchRuns()).toEqual([['claudinho', 'match', OTHER_ID, '--json', '--lang', 'en']])
+    const w = await world($, on, [doubled(), doubled()], { matchAnswers: [matchAnswer(CUP_ID, CL)] })
+    const r = await w.command('match')
+    expect(w.matchRuns()).toEqual([['claudinho', 'match', CUP_ID, '--json', '--lang', 'en']])
+    expect(r.text).toBe("⚽ ARS 1–0 RMA 34' · match pane open")
   })
 
-  test('no lead, the only match live listed twice with rows that differ: the next fixture', async ($, on) => {
+  test('no lead, the only match live listed twice with rows that differ: still that match, by its id, not the next fixture', async ($, on) => {
     const doubled = () => alone([cup([0, 0]), cup([1, 0], { lastGoal: SAKA })], { next: { id: '1005', kickoff: '2026-10-17T14:00:00.000Z', status: 'SCHEDULED' } })
-    const w = await world($, on, [doubled(), doubled()], { matchAnswers: [matchAnswer('1005', CL, 'SCHEDULED')] })
-    await w.command('match')
-    expect(w.matchRuns()).toEqual([['claudinho', 'match', '1005', '--json', '--lang', 'en']])
+    const w = await world($, on, [doubled(), doubled()], { matchAnswers: [matchAnswer(CUP_ID, CL)] })
+    const r = await w.command('match')
+    expect(w.matchRuns()).toEqual([['claudinho', 'match', CUP_ID, '--json', '--lang', 'en']])
+    expect(r.text).toBe("⚽ ARS 1–0 RMA 34' · match pane open")
   })
 
   test('no lead, the first match listed twice with the same rows: that match', async ($, on) => {
