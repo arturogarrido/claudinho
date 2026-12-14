@@ -347,8 +347,11 @@ describe('the toasts of an extra team', () => {
     const promoted = (over: Record<string, unknown> = {}) =>
       across("⚽ ARS 1–0 RMA 34'", [ligaEntry()], LEAD_CUP, { competition: CL, live: list([cup([1, 0], { lastGoal: SAKA })]), next: null, ...over })
     const w = await world($, on, [cupLive([0, 0]), promoted({ current: false }), promoted()])
-    await later(w)
-    await later(w)
+    await w.clock.advance(15_000)
+    expect(w.runTimes).toHaveLength(2)
+    expect(texts).toEqual([])
+    await w.clock.advance(15_000)
+    expect(w.runTimes).toHaveLength(3)
     expect(texts).toEqual(["⚽ GOAL! Arsenal · Bukayo Saka 34' · Arsenal 1–0 Real Madrid"])
   })
 
@@ -415,6 +418,48 @@ describe('the toasts of an extra team', () => {
     const w = await world($, on, [twice([1, 1]), twice([2, 1])])
     await later(w)
     expect(texts).toEqual(["⚽ GOAL! Manchester City 70' · Manchester City 2–1 Everton"])
+  })
+
+  for (const mainCurrent of [false, true]) {
+    test(`an extra team's entry that is not current and lists nothing keeps its record (the main view ${mainCurrent ? 'current' : 'not current'}): the goal across the gap is said`, async ($, on) => {
+      // CLI 0.17.0 sends this shape once a snapshot is five minutes old (a laptop asleep through part of the match).
+      const texts = toasts(on)
+      const gap = mainCurrent
+        ? across('⚽ ARS vs RMA live · syncing…', [cupEntry([], { current: false, syncing: true }), ligaEntry()], LEAD_CUP, { syncing: true })
+        : across('⚽ ARS vs RMA live · syncing…', [cupEntry([], { current: false, syncing: true }), ligaEntry([], { current: false })], LEAD_CUP, { current: false, syncing: true })
+      const w = await world($, on, [cupLive([0, 0]), gap, cupLive([1, 0], { lastGoal: SAKA })])
+      await later(w)
+      await later(w)
+      expect(texts).toEqual(["⚽ GOAL! Arsenal · Bukayo Saka 34' · Arsenal 1–0 Real Madrid"])
+    })
+  }
+
+  test('a record an older plugin stored with two rows of one match is read by its first row, as the reading is: a goal already said is not said again', async ($, on) => {
+    const texts = toasts(on)
+    // Plugin 0.13.1 stored every row of a live list; a cache holding two rows of one match (written by hand: the
+    // provider's reader drops a second row of an id) put both in its record. The first record this plugin writes is
+    // replaced by that one, as the update would find it.
+    let seeded = false
+    on('state.set', (_$, e, next) => {
+      const ev = e as unknown as { key: string; value: unknown }
+      if (seeded || ev.key !== 'baseline' || !ev.value || typeof ev.value !== 'object') return next(e)
+      seeded = true
+      const older = { slug: 'uefa.champions', items: [{ id: CUP_ID, score: { home: 1, away: 0 } }, { id: CUP_ID, score: { home: 0, away: 0 } }] }
+      return next({ ...e, value: older } as typeof e)
+    })
+    const reading = view("⚽ ARS 1–0 RMA 34'", {
+      pick: { ...ARS },
+      competition: CL,
+      current: true,
+      updatedAt: AT,
+      staleAfter: STALE,
+      live: list([cup([1, 0], { lastGoal: SAKA }), cup([0, 0])]),
+      next: null,
+      finished: [],
+    })
+    const w = await world($, on, [reading, reading])
+    await later(w)
+    expect([seeded, texts]).toEqual([true, []])
   })
 
   test('a third entry is not read', async ($, on) => {
