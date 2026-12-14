@@ -1507,11 +1507,14 @@ const evidence = (m: Item): { score?: Tally; shootout?: Tally } => {
  * - A finished record with `names` whose id the baseline holds as live (it left `live` for `finished` between the two
  *   views): the goal moment when its tally rose in the same read (no `lastGoal` read: the clock minute), then full
  *   time. A finished record without `names`, or one also listed live, says nothing.
+ * The record is read by match id as a reading is (`itemsOf`): the first row of an id, a later row of it skipped (plugin
+ * 0.13.1 stored every row of a live list, so a record it wrote can hold two rows of one match).
  */
 function momentsFor(view: View, prev: ClaudinhoTallies | null, option: ToastsOption): MatchMoments[] {
   if (option === 'off' || !prev || prev.slug !== slugOf(view)) return []
   const w = wordsOf(view)
-  const before = new Map(prev.items.map((t) => [t.id, t]))
+  const before = new Map<string, ClaudinhoTally>()
+  for (const t of prev.items) if (!before.has(t.id)) before.set(t.id, t)
   const out: MatchMoments[] = []
   const live = itemsOf(view)
   for (const m of live) {
