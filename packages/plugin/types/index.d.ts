@@ -7,7 +7,10 @@
  * countdown more than an hour out whose view is not current waits a minute at most.) Everything is read from `claudinho ambient --json`, the installed CLI's view of its
  * local cache, and the match pane's rows from `claudinho match <id> --json`; the plugin never fetches (the CLI does). A view is readable when it carries its `live` list and says what its line
  * is, `idle` and `empty` as two booleans (`@claudinho/cli` 0.11.2 or later); anything else (the first-run object, the
- * fallback object, a view from an older CLI) is no view: hidden, never current, the baseline kept.
+ * fallback object, a view from an older CLI) is no view: hidden, never current, the baseline kept. Off Windows every
+ * run hands the CLI `CLAUDINHO_AMBIENT_ALSO=1` (plugin 0.14.0): with extra teams saved (CLI 0.17.0), a view then ends
+ * with `lead` (the match its line names first) and `also` (one entry per extra team), and each entry the plugin reads
+ * (at most two) is read as a view of its own competition.
  */
 
 /**
@@ -53,17 +56,29 @@ export type ClaudinhoTally = {
   lastGoal?: ClaudinhoGoal
 }
 
-/**
- * The toasts' baseline: the last CURRENT view's live matches, under its competition. Replaced by every current view,
- * kept through a view that is not current and through a failed run (a change across the gap is said at the next
- * current view); null before the first current view.
- */
-export type ClaudinhoBaseline = { slug: string; items: ClaudinhoTally[] } | null
+/** One competition's live matches as the toasts remember them: its slug and each match's tallies. */
+export type ClaudinhoTallies = { slug: string; items: ClaudinhoTally[] }
 
 /**
- * The prompt context's record: the last CURRENT view's context block (null when it had none), its own display
- * deadline (`staleAfter`, ISO 8601, or null) and when its run started. Cleared by a view that is not current, kept
- * through a failed run.
+ * The toasts' baseline, at most one record per competition's slug, each that competition's last CURRENT reading. A
+ * record is found by its slug, never by its slot, so a team moved between the main competition and an extra one keeps
+ * its record. `slug` and `items` are the main slot (the shape a load before plugin 0.14.0 wrote, so its value still
+ * reads): the main view's record, written by every current main view, and kept, wherever it sat, through a main view
+ * that is not current. A main view of another competition that is not current, with no record of its own, leaves the
+ * previous main record there when no entry of the view lists that record's slug. `also` (plugin 0.14.0) holds the
+ * extra teams' records, one per entry of the view's `also`: a current entry writes its record, and an entry that is
+ * not current keeps it, wherever it sat. A record whose competition a reading that is a view lists no entry for is
+ * otherwise dropped (a view with no `also` drops every extra team's), so its return is a first observation. A failed
+ * run, or an answer that is no view, keeps all. Null before any current reading.
+ */
+export type ClaudinhoBaseline = (ClaudinhoTallies & { also?: ClaudinhoTallies[] }) | { also: ClaudinhoTallies[] } | null
+
+/**
+ * The prompt context's record: the context block of the last view whose main reading or an extra team's entry was
+ * CURRENT (null when it had none; the view's block, across your teams), its display deadline (`staleAfter`, ISO 8601,
+ * or null: the earliest of that view's current readings' and of each of its readings that lists a live match, current
+ * or not; null when one of them states none) and when its run started. Cleared by a view with no current reading,
+ * kept through a failed run.
  */
 export type ClaudinhoContext = { context: string | null; staleAfter: string | null; ranAt: number } | null
 
@@ -97,17 +112,19 @@ export type ClaudinhoOutcome = {
 /**
  * The goal celebration's record: its first play (its `kind` and that kind's fields) and `queue`, the plays after it
  * (at most one: full time's, behind a goal decided in the same read, its own 5 s), played one after the other as one
- * stretch; when the run that saw it decided it (the clock's milliseconds), the competition of the view it was decided
- * in (its `competition.slug`, `''` when it states none), the match's id, and that match's regulation and shootout
- * tallies in the view it was decided on (each when present: its own evidence; a finished record's at full time). Both
+ * stretch; when the run that saw it decided it (the clock's milliseconds), the competition it was decided in (the
+ * `competition.slug` of the main view, or of the extra team's entry whose match it is (plugin 0.14.0); `''` when the
+ * main view states none), the match's id, and that match's regulation and shootout tallies in the reading it was
+ * decided on (each when present: its own evidence; a finished record's at full time). Both
  * plays are under one hold while Claude works and one 60-second drop counted from `at`. Its four writers, in a run's
- * order: any answer naming another competition, or none, current or not (a view, or the first-run object; the fallback
- * object names none and leaves it), nulls it; its match's score changing in any later current view (by `id`, in the
+ * order: any answer whose competitions (the main view's and its entries') do not include the record's, or that names
+ * none, current or not (a view, or the first-run object; the fallback object names none and leaves it), nulls it; its
+ * match's score changing in any later current reading of its competition (by `id`, in the
  * live list or the finished list, whatever the `toasts` filter: a tally both carry differing from the record's, a
  * correction or a later goal the plugin did not see as one; an absent match or tally is no news) nulls it, both
- * plays with it; a full-time play is kept only while each later current view lists its match in `finished` with the
- * same result (its `outcome`, never its words): a current view listing it live again, listing it nowhere, or giving
- * another result (or none)
+ * plays with it; a full-time play is kept only while each later current reading of its competition lists its match in
+ * `finished` with the same result (its `outcome`, never its words): a current reading listing it live again, listing
+ * it nowhere, or giving another result (or none)
  * drops that play (the record when the play is its own, its `queue` when it follows a goal, the goal play then kept
  * under the rules above); the run's last match with a play writes it (a run a clear superseded writes nothing; never under `celebrate:
  * off`); and the band's clear nulls it. The draw's guard: a record another module load wrote (its `at` not this

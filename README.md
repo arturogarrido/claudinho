@@ -132,8 +132,8 @@ of them, and `claudinho follow` lists them; from an extra competition they show 
 other club's. `today`, `live`, `match`, `table`, `bracket` and `markets` answer for one competition. The
 [CLI README](packages/cli/README.md#teams-in-more-than-one-competition) has the rules, and what
 `--competition`, `CLAUDINHO_COMPETITION` and `CLAUDINHO_TEAM` change. `claudinho follow --drop champions-league`
-removes one. The Claude Code plugin shows the main competition
-alone for now.
+removes one. The Claude Code plugin shows them too, from plugin 0.14.0 with CLI 0.17.0 (off
+Windows; there it shows the main competition alone).
 
 <!-- competitions:start -->
 | Alias | Competition | Teams | Scores | Next | Standings | Bracket | Markets |
