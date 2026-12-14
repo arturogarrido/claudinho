@@ -86,7 +86,8 @@ import { boardCode, pitchSvg, pixelSound, pixelSvg } from './team-scenes'
  * values, key order aside), and is none of that list when two of its rows differ in anything (`onePerId`): nothing is
  * said of it, the record a reading writes holds none of it, and its next single row is a first observation. For the
  * main view and each entry alike: its moments (full time included), the record a reading writes, the celebration, the
- * pane's binding (with no lead, its first match) and observation, and the pixel corner's goal. The
+ * pane's lead check and observation (not its binding with no lead, which reads the first row by position: below), and
+ * the pixel corner's goal. The
  * pace counts every entry (below). The prompt context is kept while the main view or any entry is current. It is the
  * view's own block, across your teams. Its deadline is the earliest `staleAfter` of the current readings and of every
  * reading that lists a live match, current or not: the CLI's block shows the live rows of a snapshot that is not
@@ -147,9 +148,11 @@ import { boardCode, pitchSvg, pixelSound, pixelSvg } from './team-scenes'
  * a syncing line names a fixture of the window, which neither list holds). A lead in an extra team's competition is
  * pinned from the first run, which names `--competition <slug>`, and its observation is that entry's. Any other lead
  * is read as no lead. With no lead bound, it binds a view's competition (its slug) and the first
- * match of its live list as the plugin reads it (the CLI lists the pick first; a match listed twice with rows that
- * differ is none of the list, one listed twice with the same rows is read where its first row stands), else its
- * `next`. Nothing to bind: no read and no pane.
+ * record of its live list by position (the CLI lists the pick first), else its `next`. That record is read by position
+ * on purpose: it is the match the band's line names first, so the reply, the pane's first frame and the pane name one
+ * match, even when that match is listed twice with rows that differ, and the pane shows the CLI's own record of that
+ * id; the lead's check (`listsId`) and the observation (`observe`) read the list by the rule above. Nothing to bind: no
+ * read and no pane.
  * It writes the pane's value under a new generation (`paneGen`), first a provisional one (the view's line and footer),
  * and opens the pane `match` at once inside the hook (an open is the person's only within about 15 s of the command,
  * measured); then it runs `claudinho match <id> --json` once (5 s, the whole stdout ONE JSON value), whose answer
@@ -1169,9 +1172,10 @@ function tally(v: unknown): { home: number; away: number } | undefined {
  * is its first row; a match two of whose rows differ in anything is none of the reading, left out as if the list did
  * not hold it, wherever its rows stand and however many there are (CLI 0.17.0's cache reader can list two rows of one
  * match from a hand-written cache; the provider path drops duplicates). The one reader of a live list by match id, for
- * the main view and each entry alike: the moments, the record a reading writes, the celebration, the pane's binding
- * (its lead, `listsId`, and with no lead its first match, `bindingOf`) and observation, the team look's entry and the
- * pixel corner's record and goal read it.
+ * the main view and each entry alike: the moments, the record a reading writes, the celebration, the pane's lead
+ * (`listsId`) and observation (`observe`), the team look's entry and the pixel corner's record and goal read it. The
+ * pane's binding with no lead does not: it reads the list's first row by position, on purpose (`bindingOf`: the match
+ * the band names).
  */
 function itemsOf(view: View): Item[] {
   const items = isObject(view.live) && Array.isArray(view.live.items) ? view.live.items : []
@@ -1780,9 +1784,11 @@ function listsId(view: View, id: string): boolean {
  * entry lists the lead's id (`listsId`: its live list or its `next`), or the line is the syncing line (the main view's
  * `syncing`: a syncing line names a fixture of the window, which neither list holds); pinned from the start
  * (`pinned`: its first run names `--competition`) when it is not the main view's. Any other lead is read as no lead.
- * Else a view whose competition names a slug, the first match of its live list as the plugin reads it (`itemsOf`: a
- * match listed twice with rows that differ is none of the list, one listed twice with the same rows is read once, where
- * its first row stands; the CLI lists the pick first), else its `next`. With the band's observation of that id in this
+ * Else a view whose competition names a slug, its live list's first row by position (an object with a non-empty string
+ * id; the CLI lists the pick first), else its `next`. The first row by position is read on purpose: it is the match the
+ * band's line names first, so the reply, the pane's first frame and the pane name one match, even when that match is
+ * listed twice with rows that differ, and the pane shows the CLI's own record of that id; the lead's check (`listsId`)
+ * and the observation (`observe`) read the list by the rule (`itemsOf`). With the band's observation of that id in this
  * reading (whether it is listed, and its tallies), from the entry of the bound competition. Nothing to bind: null.
  */
 function bindingOf(
@@ -1797,9 +1803,10 @@ function bindingOf(
     return { slug: lead.competition, id: lead.id, pinned: lead.competition !== slug, ...observe(entry.view, lead.id) }
   }
   if (slug === '') return null
-  const first: Item | undefined = itemsOf(view)[0]
+  const items = isObject(view.live) && Array.isArray(view.live.items) ? view.live.items : []
+  const first: unknown = items[0]
   let id: string | null = null
-  if (first !== undefined && first.id !== '') id = first.id
+  if (isObject(first) && typeof first.id === 'string' && first.id !== '') id = first.id
   else if (isObject(view.next) && typeof view.next.id === 'string' && view.next.id !== '') id = view.next.id
   if (id === null) return null
   return { slug, id, pinned: false, ...observe(view, id) }
