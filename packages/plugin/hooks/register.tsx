@@ -1497,6 +1497,36 @@ const evidence = (m: Item): { score?: Tally; shootout?: Tally } => {
 }
 
 /**
+ * A stored record's rows (a baseline record's `items`) by match id, the one reader of a stored record by id (the
+ * moments, `momentsFor`; the pixel corner's goal, `pickedGoal`): the row of an id, its first, when every row of that id
+ * carries the same tallies (`sameTally`: `score` and `shootout`); none when two rows of that id differ, so the record
+ * holds no row of it, as for an id it does not hold. The trust module's rule for a key claimed twice: it belongs to
+ * neither. Plugin 0.13.1 stored every row of a live list; a record this plugin writes holds one row of an id
+ * (`baselineOf` reads `itemsOf`), so the rule only reads a record an older plugin wrote, or one carried forward from it.
+ */
+function storedRows(rec: ClaudinhoTallies): Map<string, ClaudinhoTally> {
+  const rows = new Map<string, ClaudinhoTally>()
+  const split = new Set<string>()
+  for (const t of rec.items) {
+    if (split.has(t.id)) continue
+    const first = rows.get(t.id)
+    if (first === undefined) rows.set(t.id, t)
+    else if (!sameTally(first.score, t.score) || !sameTally(first.shootout, t.shootout)) {
+      rows.delete(t.id)
+      split.add(t.id)
+    }
+  }
+  return rows
+}
+
+/** Whether two stored tallies are the same as `tally` reads them: both read and equal, or neither read. */
+function sameTally(a: unknown, b: unknown): boolean {
+  const x = tally(a)
+  const y = tally(b)
+  return x === undefined || y === undefined ? x === y : x.home === y.home && x.away === y.away
+}
+
+/**
  * The moments of a CURRENT view (the main view, or an extra team's entry read as a view) against its own competition's
  * record in the baseline (`talliesFor`), under the option (off: none; pinned: a record
  * with `pinned: true`; all: every match), one entry per match whose id the baseline holds, live records first, in the
@@ -1507,14 +1537,14 @@ const evidence = (m: Item): { score?: Tally; shootout?: Tally } => {
  * - A finished record with `names` whose id the baseline holds as live (it left `live` for `finished` between the two
  *   views): the goal moment when its tally rose in the same read (no `lastGoal` read: the clock minute), then full
  *   time. A finished record without `names`, or one also listed live, says nothing.
- * The record is read by match id as a reading is (`itemsOf`): the first row of an id, a later row of it skipped (plugin
- * 0.13.1 stored every row of a live list, so a record it wrote can hold two rows of one match).
+ * The record is read by match id through `storedRows`, for the live records and the finished ones alike: the row of an
+ * id when every row of it carries the same tallies, none when two differ (an id the record does not hold: a first
+ * observation, silent).
  */
 function momentsFor(view: View, prev: ClaudinhoTallies | null, option: ToastsOption): MatchMoments[] {
   if (option === 'off' || !prev || prev.slug !== slugOf(view)) return []
   const w = wordsOf(view)
-  const before = new Map<string, ClaudinhoTally>()
-  for (const t of prev.items) if (!before.has(t.id)) before.set(t.id, t)
+  const before = storedRows(prev)
   const out: MatchMoments[] = []
   const live = itemsOf(view)
   for (const m of live) {
@@ -2445,7 +2475,7 @@ type PickedGoal = { id: string; by: GoalBy; other?: TeamColors }
 /**
  * The goal a CURRENT view (the look's: `lookEntryOf`) shows in the picked team's match, against that view's own
  * competition's record in the toasts' baseline (`prev`, `talliesFor`, read before the run replaces it), or null: the
- * picked record (`pickedRecord`), the pick's side found in it (`pickedSide`), its match held
+ * picked record (`pickedRecord`), the pick's side found in it (`pickedSide`), its match held (`storedRows`)
  * by the baseline under the same competition, and neither side's score lower than the baseline's (a correction is no
  * goal). Then the pick's goal when the pick's side is higher (also when both sides are); else the other side's when
  * that side is higher (the pick's unchanged), with that team's colors (`colorsForPick` of the record's other side, in
@@ -2459,7 +2489,7 @@ function pickedGoal(view: View, prev: ClaudinhoTallies | null): PickedGoal | nul
   if (m === undefined) return null
   const side = pickedSide(m, view.pick)
   const score = tally(m.score)
-  const was = prev.items.find((t) => t.id === m.id)?.score
+  const was = storedRows(prev).get(m.id)?.score
   if (side === null || !score || !was) return null
   if (score.home < was.home || score.away < was.away) return null
   if (score[side] > was[side]) return { id: m.id, by: 'pick' }
