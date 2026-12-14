@@ -19,7 +19,8 @@ import { drawnRows, view, world } from './world'
  *   slug wherever it sat (the main slot or an extra one): an entry that is not current keeps that record; a reading
  *   that is a view, current or not, drops the record of a competition none of its entries lists (one exception, the
  *   base's: a view of another competition that is not current keeps the main record); a match listed twice in one
- *   list is read once, the first row; main first, then the entries in order; the celebration is kept while a reading
+ *   list is read once, the first row; a stored record listing one match twice with different tallies (an older
+ *   plugin's) holds no record of it; main first, then the entries in order; the celebration is kept while a reading
  *   names its competition, the main one or an entry's;
  * - the pace: 15 s while any entry lists a match live or just finished, else by the soonest kickoff of all entries;
  *   nothing known (`empty`) is read first and waits a minute, whatever an entry lists;
@@ -434,32 +435,63 @@ describe('the toasts of an extra team', () => {
     })
   }
 
-  test('a record an older plugin stored with two rows of one match is read by its first row, as the reading is: a goal already said is not said again', async ($, on) => {
-    const texts = toasts(on)
-    // Plugin 0.13.1 stored every row of a live list; a cache holding two rows of one match (written by hand: the
-    // provider's reader drops a second row of an id) put both in its record. The first record this plugin writes is
-    // replaced by that one, as the update would find it.
-    let seeded = false
+  // Plugin 0.13.1 stored every row of a live list, so a cache listing one match twice (written by hand: the provider's
+  // reader drops a second record of an id) left both rows in its record. `seedOlder` replaces the first record this
+  // plugin writes with such a record, as the update to this plugin would find it.
+  const olderRecord = (rows: Array<[number, number]>) => ({ slug: 'uefa.champions', items: rows.map(([home, away]) => ({ id: CUP_ID, score: { home, away } })) })
+  const seedOlder = (on: On, older: unknown) => {
+    const at = { seeded: false }
     on('state.set', (_$, e, next) => {
       const ev = e as unknown as { key: string; value: unknown }
-      if (seeded || ev.key !== 'baseline' || !ev.value || typeof ev.value !== 'object') return next(e)
-      seeded = true
-      const older = { slug: 'uefa.champions', items: [{ id: CUP_ID, score: { home: 1, away: 0 } }, { id: CUP_ID, score: { home: 0, away: 0 } }] }
+      if (at.seeded || ev.key !== 'baseline' || !ev.value || typeof ev.value !== 'object') return next(e)
+      at.seeded = true
       return next({ ...e, value: older } as typeof e)
     })
-    const reading = view("⚽ ARS 1–0 RMA 34'", {
-      pick: { ...ARS },
-      competition: CL,
-      current: true,
-      updatedAt: AT,
-      staleAfter: STALE,
-      live: list([cup([1, 0], { lastGoal: SAKA }), cup([0, 0])]),
-      next: null,
-      finished: [],
+    return at
+  }
+  /** The cup followed alone (no extra team: no `also`, no `lead`), its match live in `items`. */
+  const cupAlone = (items: unknown[], over: Record<string, unknown> = {}) =>
+    view("⚽ ARS 1–0 RMA 34'", { pick: { ...ARS }, competition: CL, current: true, updatedAt: AT, staleAfter: STALE, live: list(items), next: null, finished: [], ...over })
+  const ODEGAARD = { type: 'GOAL', minute: 50, side: 'home', teamCode: 'ARS', player: 'Martin Odegaard' } as const
+  const DIFFERING: Array<Array<[number, number]>> = [
+    [[1, 0], [0, 0]],
+    [[0, 0], [1, 0]],
+  ]
+
+  for (const rows of DIFFERING) {
+    const order = rows.map(([h, a]) => `${h}–${a}`).join(', then ')
+    for (const [reading, items] of [
+      ['one row at 1–0', [cup([1, 0], { lastGoal: SAKA })]],
+      ['the same two rows', rows.map(([h, a]) => cup([h, a], h + a > 0 ? { lastGoal: SAKA } : {}))],
+    ] as const) {
+      test(`an older record with two rows of one match that differ (${order}) holds no record of it: the update's reading (${reading}) says nothing, the next goal is said once`, async ($, on) => {
+        const texts = toasts(on)
+        const at = seedOlder(on, olderRecord(rows))
+        // The next reading is one goal above the update's reading as it is read (its first row).
+        const [h, a] = [(items[0].score as { home: number }).home + 1, (items[0].score as { away: number }).away]
+        const w = await world($, on, [cupAlone([cup([0, 0])]), cupAlone([...items]), cupAlone([cup([h, a], { lastGoal: ODEGAARD, minute: 50 })])])
+        await w.clock.advance(15_000)
+        expect([at.seeded, w.runTimes.length, texts]).toEqual([true, 2, []])
+        await w.clock.advance(15_000)
+        expect(texts).toEqual([`⚽ GOAL! Arsenal · Martin Odegaard 50' · Arsenal ${h}–${a} Real Madrid`])
+      })
+    }
+
+    test(`an older record with two rows of one match that differ (${order}), the match finished at the update: nothing is said of it`, { options: { toasts: 'all' } }, async ($, on) => {
+      const texts = toasts(on)
+      const at = seedOlder(on, olderRecord(rows))
+      const w = await world($, on, [cupAlone([cup([0, 0])]), cupAlone([], { finished: [cupFinished([1, 0])] })])
+      await w.clock.advance(15_000)
+      expect([at.seeded, w.runTimes.length, texts]).toEqual([true, 2, []])
     })
-    const w = await world($, on, [reading, reading])
-    await later(w)
-    expect([seeded, texts]).toEqual([true, []])
+  }
+
+  test('an older record with two rows of one match that are the same is read as one: the next goal is said once', async ($, on) => {
+    const texts = toasts(on)
+    const at = seedOlder(on, olderRecord([[1, 0], [1, 0]]))
+    const w = await world($, on, [cupAlone([cup([0, 0])]), cupAlone([cup([2, 0], { lastGoal: ODEGAARD, minute: 50 })])])
+    await w.clock.advance(15_000)
+    expect([at.seeded, texts]).toEqual([true, ["⚽ GOAL! Arsenal · Martin Odegaard 50' · Arsenal 2–0 Real Madrid"]])
   })
 
   test('a third entry is not read', async ($, on) => {
@@ -756,6 +788,25 @@ describe('the team look across your teams (decision C)', () => {
     await world($, on, [barcaAt([2, 2])], DESKTOP)
     expect(sets).toHaveLength(1)
     expect(await drawn($, sets[0])).toBe(pixelSvg({ ...BARCA, state: 'live', home: 'BAR', away: 'SEV' }))
+  })
+
+  test('an older record with two rows of one match that differ (0–0, then 1–0): no stadium goal at the update', PIXEL, async ($, on) => {
+    const sets = themes(on)
+    let seeded = false
+    on('state.set', (_$, e, next) => {
+      const ev = e as unknown as { key: string; value: unknown }
+      if (seeded || ev.key !== 'baseline' || !ev.value || typeof ev.value !== 'object') return next(e)
+      seeded = true
+      const older = { slug: 'uefa.champions', items: [{ id: CUP_ID, score: { home: 0, away: 0 } }, { id: CUP_ID, score: { home: 1, away: 0 } }] }
+      return next({ ...e, value: older } as typeof e)
+    })
+    const alone = (score: [number, number], rec: Record<string, unknown> = {}) =>
+      view(`⚽ ARS ${score[0]}–${score[1]} RMA 34'`, { pick: { ...ARS }, competition: CL, current: true, updatedAt: AT, staleAfter: STALE, live: list([cup(score, rec)]), next: null, finished: [] })
+    const w = await world($, on, [alone([0, 0]), alone([1, 0], { lastGoal: SAKA })], DESKTOP)
+    await w.clock.advance(15_000)
+    expect(seeded).toBe(true)
+    expect(sets.length).toBeGreaterThan(0)
+    for (const set of sets) expect(stampOf(await drawn($, set))).toBeNaN()
   })
 
   test("Barcelona's goal, read against its own entry's last reading: the stadium's goal", PIXEL, async ($, on) => {
