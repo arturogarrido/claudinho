@@ -445,6 +445,47 @@ describe('the toasts of an extra team', () => {
     expect(texts).toEqual([])
   })
 
+  test('two rows of one match that differ in the minute alone: none of it, nothing said', async ($, on) => {
+    const texts = toasts(on)
+    const read = (items: unknown[]) =>
+      view("⚽ ARS 1–0 RMA 34'", { pick: { ...ARS }, competition: CL, current: true, updatedAt: AT, staleAfter: STALE, live: list(items), next: null, finished: [] })
+    const w = await world($, on, [read([cup([0, 0])]), read([cup([1, 0], { lastGoal: SAKA }), cup([1, 0], { lastGoal: SAKA, minute: 35 })])])
+    await later(w)
+    expect(texts).toEqual([])
+  })
+
+  test('a match listed twice with the same rows, another match between them: each match is read where its first row stands', { options: { toasts: 'all' } }, async ($, on) => {
+    const texts = toasts(on)
+    const read = (items: unknown[]) =>
+      view("⚽ ARS 1–0 RMA 34'", { pick: { ...ARS }, competition: CL, current: true, updatedAt: AT, staleAfter: STALE, live: list(items), next: null, finished: [] })
+    const scored = cup([1, 0], { lastGoal: SAKA })
+    const w = await world($, on, [read([cup([0, 0]), city([1, 1])]), read([scored, city([2, 1]), scored])])
+    await later(w)
+    expect(texts).toEqual(["⚽ GOAL! Arsenal · Bukayo Saka 34' · Arsenal 1–0 Real Madrid", "⚽ GOAL! Manchester City 70' · Manchester City 2–1 Everton"])
+  })
+
+  test('two rows of one match the plugin cannot compare (one holding a list nested past what it can write back): none of it, nothing said', { options: { toasts: 'all' } }, async ($, on) => {
+    const texts = toasts(on)
+    const read = (items: unknown[]) =>
+      view("⚽ ARS 1–0 RMA 34'", { pick: { ...ARS }, competition: CL, current: true, updatedAt: AT, staleAfter: STALE, live: list(items), next: null, finished: [] })
+    const DEEP = `${'['.repeat(60_000)}${']'.repeat(60_000)}`
+    const deep = read([cup([1, 0], { lastGoal: SAKA, extra: '@DEEP@' }), cup([0, 0])]).replaceAll('"@DEEP@"', DEEP)
+    const w = await world($, on, [read([cup([0, 0])]), deep])
+    await w.clock.advance(15_000)
+    expect([w.runTimes.length, texts]).toEqual([2, []])
+  })
+
+  test('a reading that is not current, listing a match twice with rows that differ, writes nothing: a goal across it is said at the next current reading', async ($, on) => {
+    const texts = toasts(on)
+    const read = (items: unknown[], over: Record<string, unknown> = {}) =>
+      view("⚽ ARS 1–0 RMA 34'", { pick: { ...ARS }, competition: CL, current: true, updatedAt: AT, staleAfter: STALE, live: list(items), next: null, finished: [], ...over })
+    const w = await world($, on, [read([cup([0, 0])]), read([cup([0, 0]), cup([1, 0], { lastGoal: SAKA })], { current: false }), read([cup([1, 0], { lastGoal: SAKA })])])
+    await w.clock.advance(15_000)
+    expect([w.runTimes.length, texts]).toEqual([2, []])
+    await w.clock.advance(15_000)
+    expect([w.runTimes.length, texts]).toEqual([3, ["⚽ GOAL! Arsenal · Bukayo Saka 34' · Arsenal 1–0 Real Madrid"]])
+  })
+
   test('two rows of one match that are the same but for the order of their keys: read as one, its goal said once', async ($, on) => {
     const texts = toasts(on)
     const reversed = (o: unknown): unknown =>
@@ -860,6 +901,32 @@ describe('/claudinho match across your teams', () => {
     expect(w.matchRuns()).toHaveLength(1)
     await w.clock.advance(15_000)
     expect(w.matchRuns()).toHaveLength(2)
+  })
+
+  const OTHER_ID = '3001'
+  const other = { ...city([1, 1]), id: OTHER_ID }
+  const alone = (items: unknown[], over: Record<string, unknown> = {}) =>
+    view("⚽ ARS 1–0 RMA 34'", { pick: { ...ARS }, competition: CL, current: true, updatedAt: AT, staleAfter: STALE, live: list(items), next: null, finished: [], ...over })
+
+  test('no lead, the first match listed twice with rows that differ: the first match the plugin reads', async ($, on) => {
+    const doubled = () => alone([cup([0, 0]), cup([1, 0], { lastGoal: SAKA }), other])
+    const w = await world($, on, [doubled(), doubled()], { matchAnswers: [matchAnswer(OTHER_ID, CL)] })
+    await w.command('match')
+    expect(w.matchRuns()).toEqual([['claudinho', 'match', OTHER_ID, '--json', '--lang', 'en']])
+  })
+
+  test('no lead, the only match live listed twice with rows that differ: the next fixture', async ($, on) => {
+    const doubled = () => alone([cup([0, 0]), cup([1, 0], { lastGoal: SAKA })], { next: { id: '1005', kickoff: '2026-10-17T14:00:00.000Z', status: 'SCHEDULED' } })
+    const w = await world($, on, [doubled(), doubled()], { matchAnswers: [matchAnswer('1005', CL, 'SCHEDULED')] })
+    await w.command('match')
+    expect(w.matchRuns()).toEqual([['claudinho', 'match', '1005', '--json', '--lang', 'en']])
+  })
+
+  test('no lead, the first match listed twice with the same rows: that match', async ($, on) => {
+    const doubled = () => alone([cup([1, 0], { lastGoal: SAKA }), cup([1, 0], { lastGoal: SAKA }), other])
+    const w = await world($, on, [doubled(), doubled()], { matchAnswers: [matchAnswer(CUP_ID, CL)] })
+    await w.command('match')
+    expect(w.matchRuns()).toEqual([['claudinho', 'match', CUP_ID, '--json', '--lang', 'en']])
   })
 })
 
