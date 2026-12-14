@@ -486,6 +486,32 @@ describe('the toasts of an extra team', () => {
     })
   }
 
+  test('an older record with three rows of one match, the third the same as the first: still none of it, the update says nothing', async ($, on) => {
+    const texts = toasts(on)
+    const at = seedOlder(on, olderRecord([[0, 0], [1, 0], [0, 0]]))
+    const w = await world($, on, [cupAlone([cup([0, 0])]), cupAlone([cup([1, 0], { lastGoal: SAKA })])])
+    await w.clock.advance(15_000)
+    expect([at.seeded, w.runTimes.length, texts]).toEqual([true, 2, []])
+  })
+
+  test('an older record with two rows of one match whose shootout tallies differ (the score the same): none of it, the update says nothing', { options: { toasts: 'all' } }, async ($, on) => {
+    const texts = toasts(on)
+    const shootoutRow = (home: number) => ({ id: CUP_ID, score: { home: 1, away: 1 }, shootout: { home, away: 2 } })
+    const at = seedOlder(on, { slug: 'uefa.champions', items: [shootoutRow(2), shootoutRow(3)] })
+    const atShootout = (home: number) => cupAlone([cup([1, 1], { minute: 120, shootout: { home, away: 2 } })])
+    const w = await world($, on, [atShootout(2), atShootout(3)])
+    await w.clock.advance(15_000)
+    expect([at.seeded, w.runTimes.length, texts]).toEqual([true, 2, []])
+  })
+
+  test('an older record with two rows of one match, one with no score it could read: none of it, the update says nothing', async ($, on) => {
+    const texts = toasts(on)
+    const at = seedOlder(on, { slug: 'uefa.champions', items: [{ id: CUP_ID, score: { home: 0, away: 0 } }, { id: CUP_ID }] })
+    const w = await world($, on, [cupAlone([cup([0, 0])]), cupAlone([cup([1, 0], { lastGoal: SAKA })])])
+    await w.clock.advance(15_000)
+    expect([at.seeded, w.runTimes.length, texts]).toEqual([true, 2, []])
+  })
+
   test('an older record with two rows of one match that are the same is read as one: the next goal is said once', async ($, on) => {
     const texts = toasts(on)
     const at = seedOlder(on, olderRecord([[1, 0], [1, 0]]))
