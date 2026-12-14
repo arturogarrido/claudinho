@@ -427,6 +427,24 @@ describe('the toasts of an extra team', () => {
     }
   }
 
+  test('a finished list naming one match twice with the same rows: read as one, full time said once', { options: { toasts: 'all' } }, async ($, on) => {
+    const texts = toasts(on)
+    const read = (over: Record<string, unknown>) =>
+      view("⚽ ARS 1–0 RMA 34'", { pick: { ...ARS }, competition: CL, current: true, updatedAt: AT, staleAfter: STALE, live: list([]), next: null, finished: [], ...over })
+    const w = await world($, on, [read({ live: list([cup([1, 0], { lastGoal: SAKA })]) }), read({ finished: [cupFinished([1, 0]), cupFinished([1, 0])] })])
+    await later(w)
+    expect(texts).toEqual(['Full time · Arsenal 1–0 Real Madrid · Arsenal win'])
+  })
+
+  test('a finished list naming one match twice with rows that differ: none of it, nothing said', { options: { toasts: 'all' } }, async ($, on) => {
+    const texts = toasts(on)
+    const read = (over: Record<string, unknown>) =>
+      view("⚽ ARS 1–0 RMA 34'", { pick: { ...ARS }, competition: CL, current: true, updatedAt: AT, staleAfter: STALE, live: list([]), next: null, finished: [], ...over })
+    const w = await world($, on, [read({ live: list([cup([1, 0], { lastGoal: SAKA })]) }), read({ finished: [cupFinished([1, 0]), cupFinished([2, 0])] })])
+    await later(w)
+    expect(texts).toEqual([])
+  })
+
   test('two rows of one match that are the same but for the order of their keys: read as one, its goal said once', async ($, on) => {
     const texts = toasts(on)
     const reversed = (o: unknown): unknown =>
