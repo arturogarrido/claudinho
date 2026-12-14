@@ -81,11 +81,12 @@ import { boardCode, pitchSvg, pixelSound, pixelSvg } from './team-scenes'
  * dropped (a view with no `also` drops every extra team's), so its return is a first observation. Every reading that
  * is a view, current or not, goes through that rule; one that leaves the baseline as it was writes nothing. A failed
  * run, or an answer that is no view, keeps the baseline whole. The pixel corner's goal finds its record the same way.
- * A match listed twice, in one live list (`itemsOf`) or in a stored record (`storedRows`, an older plugin's), is read
- * once, its first row, when its rows are the same (`sameRow`: equal as JSON values, key order aside), and is none of
- * that list when two of its rows differ in anything (`onePerId`): nothing is said of it, the record a reading writes
- * holds none of it, and its next single row is a first observation. For the main view and each entry alike: its
- * moments, the record a reading writes, the celebration, the pane's observation and the pixel corner's goal. The
+ * A match listed twice, in one live list (`itemsOf`), one finished list (`finishedOf`) or a stored record
+ * (`storedRows`, an older plugin's), is read once, its first row, when its rows are the same (`sameRow`: equal as JSON
+ * values, key order aside), and is none of that list when two of its rows differ in anything (`onePerId`): nothing is
+ * said of it, the record a reading writes holds none of it, and its next single row is a first observation. For the
+ * main view and each entry alike: its moments (full time included), the record a reading writes, the celebration, the
+ * pane's observation and the pixel corner's goal. The
  * pace counts every entry (below). The prompt context is kept while the main view or any entry is current. It is the
  * view's own block, across your teams. Its deadline is the earliest `staleAfter` of the current readings and of every
  * reading that lists a live match, current or not: the CLI's block shows the live rows of a snapshot that is not
@@ -1178,8 +1179,8 @@ function itemsOf(view: View): Item[] {
  * Rows by match id, each id once, in the order of its first row: an id whose rows are all the same (`sameRow`) is its
  * first row; an id two of whose rows differ is none of the list, wherever its rows stand and however many there are (a
  * later row the same as the first does not bring it back). The trust module's rule for a key claimed twice: it belongs
- * to neither. The one rule for a list that names a match twice, asked by the two readers of a list by match id: a
- * reading's live list (`itemsOf`) and a stored record's rows (`storedRows`).
+ * to neither. The one rule for a list that names a match twice, asked by the three readers of a list by match id: a
+ * reading's live list (`itemsOf`), its finished list (`finishedOf`) and a stored record's rows (`storedRows`).
  */
 function onePerId<T extends { id: string }>(rows: readonly T[]): T[] {
   const first = new Map<string, T>()
@@ -1195,8 +1196,9 @@ function onePerId<T extends { id: string }>(rows: readonly T[]): T[] {
 /**
  * Whether two rows of one match id are the same: equal as JSON values, the keys of every object compared in sorted
  * order (key order never matters; arrays keep their order; a key present on one row and absent on the other differs).
- * The one comparison of two rows of an id (`onePerId`), for a live list and a stored record alike. A row it cannot
- * write as JSON (none a parsed answer holds; one nested past the runtime's depth) is not the same: the match is none.
+ * The one comparison of two rows of an id (`onePerId`), for a live list, a finished list and a stored record alike. A
+ * row it cannot write as JSON (none a parsed answer holds; one nested past the runtime's depth) is not the same: the
+ * match is none.
  */
 function sameRow(a: unknown, b: unknown): boolean {
   try {
@@ -1520,10 +1522,15 @@ function fullTimeMoment(f: Item, names: Names, w: Words): Moment {
  */
 type MatchMoments = { id: string; texts: string[]; plays: ClaudinhoPlay[]; score?: Tally; shootout?: Tally }
 
-/** The view's finished records (CLI 0.12.0) that carry an id; none from an older CLI. */
+/**
+ * The view's finished records (CLI 0.12.0) that carry an id, each id once by the live list's rule (`onePerId`): a match
+ * whose rows are all the same is its first row, one two of whose rows differ is none of the list; none from an older
+ * CLI. The one reader of a finished list by match id: the moments' full time (`momentsFor`), the celebration's
+ * (`differsFromRecord`, `fullTimeStands`) read it.
+ */
 function finishedOf(view: View): Item[] {
   const items = Array.isArray(view.finished) ? view.finished : []
-  return items.filter((m): m is Item => isObject(m) && typeof m.id === 'string')
+  return onePerId(items.filter((m): m is Item => isObject(m) && typeof m.id === 'string'))
 }
 
 const evidence = (m: Item): { score?: Tally; shootout?: Tally } => {
@@ -1559,7 +1566,9 @@ function storedRows(rec: ClaudinhoTallies): Map<string, ClaudinhoTally> {
  * The record is read by match id through `storedRows`, for the live records and the finished ones alike: the row of an
  * id when every row of it is the same (`sameRow`), none when two differ in anything (an id the record does not hold: a
  * first observation, silent). The live list is read through `itemsOf`: a match two of whose live rows differ is none
- * of this view, so nothing is said of it and the record this view writes holds none of it.
+ * of this view, so nothing is said of it and the record this view writes holds none of it. The finished list is read
+ * through `finishedOf`, by the same rule: a match listed twice there says full time once, or nothing when its rows
+ * differ.
  */
 function momentsFor(view: View, prev: ClaudinhoTallies | null, option: ToastsOption): MatchMoments[] {
   if (option === 'off' || !prev || prev.slug !== slugOf(view)) return []
