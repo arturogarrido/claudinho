@@ -588,16 +588,23 @@ describe('closing and reopening it', () => {
   // hook may not call it (the host rule: a module calls only what its own source calls). "Closed: no re-read from the
   // band or the timer" is therefore checked on the real engine by the runner (ctrl+x x on the open pane, then a score
   // change and two minutes: no `match` run), as #176's reload rule was. The late answer is reached here through a
-  // reopen, which bumps the same generation the close bumps.
+  // reopen, which bumps the same generation the close bumps. The reopen waits for the read in flight (one read at a
+  // time), so it settles only after the release. Awaiting it before the release passed on Claude Code 2.1.330 only
+  // because that kit gave up on the held run after about 10 s of real time; from 2.1.346 it hangs.
   test('a read in flight when the pane is reopened writes nothing into the reopened pane', { timeoutMs: 20_000 }, async ($, on) => {
     const w = await world($, on, [live(2, 1), live(2, 1), live(3, 1), live(3, 1)], {
-      matchAnswers: [answer(), held(answer({ lines: ['OLD'] })), answer({ lines: ['NEW'] })],
+      matchAnswers: [answer(), held(answer({ lines: ['OLD'] })), held(answer({ lines: ['NEW'] }))],
     })
     await w.command('match')
     await w.clock.advance(15_000) // a re-read, held
-    await w.command('match') // reopen: its own read
+    const reopened = w.command('match') // reopen: its own read, after the read in flight
+    await w.clock.advance(1)
     const pane = await w.mountPane()
-    await w.release() // the old read answers late
+    await w.release() // the old read answers late; the reopen's read starts, held
+    await w.clock.advance(1)
+    expect(await texts(pane)).toEqual([LINE, '', A, D]) // the reopen's provisional value, never OLD
+    await w.release()
+    await reopened
     expect(await texts(pane)).toEqual(['NEW', '', A, D])
   })
 
