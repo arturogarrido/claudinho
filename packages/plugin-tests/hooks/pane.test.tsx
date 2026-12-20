@@ -595,14 +595,15 @@ describe('closing and reopening it', () => {
   // refresh-failed row after a re-read, "The CLI gave no answer." after an open) and, for an open, its provisional
   // value (its reading's line and its attribution). Each test runs with a late answer, a late failure (an answer that
   // is not JSON) and a late answer from a CLI before `lines` (`noView`, "Nothing to show"), and the reopen reads a line
-  // of its own, with no attribution in the first two cases and with one in the third, so a late write of any of these,
-  // or a late removal of the reopen's attribution, shows. What the pane does not draw (the status, the kickoff) the
-  // reopen's own answer replaces whole.
-  for (const [label, late, reopenAttributed] of [
-    ['a late answer', answer({ lines: ['OLD'], rows: [{ role: 'title', parts: [{ text: 'OLD', style: 'strong' }] }], attribution: 'OLD attribution', disclaimer: 'OLD disclaimer' }), false],
-    ['a late failure', 'not a view', false],
-    ['a late answer from a CLI before `lines`', JSON.stringify({ degraded: false, match: null, source: null }), true],
-  ] as const) {
+  // of its own, once with no attribution and once with one, so a late write of any of these, or a late removal of the
+  // reopen's attribution, shows whatever the late read's kind. What the pane does not draw (the status, the kickoff)
+  // the reopen's own answer replaces whole.
+  for (const [kind, late, reopenAttributed] of ([
+    ['a late answer', answer({ lines: ['OLD'], rows: [{ role: 'title', parts: [{ text: 'OLD', style: 'strong' }] }], attribution: 'OLD attribution', disclaimer: 'OLD disclaimer' })],
+    ['a late failure', 'not a view'],
+    ['a late answer from a CLI before `lines`', JSON.stringify({ degraded: false, match: null, source: null })],
+  ] as const).flatMap(([kind, late]) => [false, true].map((attributed) => [kind, late, attributed] as const))) {
+    const label = reopenAttributed ? `${kind}, the reopen attributed` : kind
     test(`a read in flight when the pane is reopened writes nothing into the reopened pane (${label})`, { timeoutMs: 20_000 }, async ($, on) => {
       const reopenLine = "⚽ ARS 3–1 CHE 51'"
       // The ambient reads: the session's, the open's, the band's at 15 s (the score change: the re-read), the reopen's.
