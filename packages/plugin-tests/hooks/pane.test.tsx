@@ -588,18 +588,61 @@ describe('closing and reopening it', () => {
   // hook may not call it (the host rule: a module calls only what its own source calls). "Closed: no re-read from the
   // band or the timer" is therefore checked on the real engine by the runner (ctrl+x x on the open pane, then a score
   // change and two minutes: no `match` run), as #176's reload rule was. The late answer is reached here through a
-  // reopen, which bumps the same generation the close bumps.
-  test('a read in flight when the pane is reopened writes nothing into the reopened pane', { timeoutMs: 20_000 }, async ($, on) => {
-    const w = await world($, on, [live(2, 1), live(2, 1), live(3, 1), live(3, 1)], {
-      matchAnswers: [answer(), held(answer({ lines: ['OLD'] })), answer({ lines: ['NEW'] })],
+  // reopen, which bumps the same generation the close bumps. The reopen waits for the read in flight (one read at a
+  // time), so it settles only after that read is released. Awaiting it before the release passed on Claude Code
+  // 2.1.330 only because that kit gave up on the held run after about 10 s of real time; from 2.1.346 it hangs.
+  // A late read can write its answer (its row, styled too, its attribution and its disclaimer), its failure (the
+  // refresh-failed row after a re-read, "The CLI gave no answer." after an open) and, for an open, its provisional
+  // value (its reading's line and its attribution). Each test runs with a late answer, a late failure (an answer that
+  // is not JSON) and a late answer from a CLI before `lines` (`noView`, "Nothing to show"), and the reopen reads a line
+  // of its own, once with no attribution and once with one, so a late write of any of these, or a late removal of the
+  // reopen's attribution, shows whatever the late read's kind. What the pane does not draw (the status, the kickoff)
+  // the reopen's own answer replaces whole.
+  for (const [kind, late, reopenAttributed] of ([
+    ['a late answer', answer({ lines: ['OLD'], rows: [{ role: 'title', parts: [{ text: 'OLD', style: 'strong' }] }], attribution: 'OLD attribution', disclaimer: 'OLD disclaimer' })],
+    ['a late failure', 'not a view'],
+    ['a late answer from a CLI before `lines`', JSON.stringify({ degraded: false, match: null, source: null })],
+  ] as const).flatMap(([kind, late]) => [false, true].map((attributed) => [kind, late, attributed] as const))) {
+    const label = reopenAttributed ? `${kind}, the reopen attributed` : kind
+    test(`a read in flight when the pane is reopened writes nothing into the reopened pane (${label})`, { timeoutMs: 20_000 }, async ($, on) => {
+      const reopenLine = "⚽ ARS 3–1 CHE 51'"
+      // The ambient reads: the session's, the open's, the band's at 15 s (the score change: the re-read), the reopen's.
+      const w = await world($, on, [live(2, 1), live(2, 1), live(3, 1), live(3, 1, { line: reopenLine, ...(reopenAttributed ? {} : { attribution: null }) })], {
+        matchAnswers: [answer(), held(late), held(answer({ lines: ['NEW'] }))],
+      })
+      await w.command('match')
+      await w.clock.advance(15_000) // a re-read, held
+      const reopened = w.command('match') // reopen: its own read, after the read in flight
+      await w.clock.advance(1)
+      const pane = await w.mountPane()
+      await w.release() // the old read answers late; the reopen's read starts, held
+      await w.clock.advance(1)
+      expect(await texts(pane)).toEqual(reopenAttributed ? [reopenLine, '', A, D] : [reopenLine, '', D]) // the reopen's provisional value, nothing of the old read
+      await w.release()
+      await reopened
+      expect(await texts(pane)).toEqual(['NEW', '', A, D])
     })
-    await w.command('match')
-    await w.clock.advance(15_000) // a re-read, held
-    await w.command('match') // reopen: its own read
-    const pane = await w.mountPane()
-    await w.release() // the old read answers late
-    expect(await texts(pane)).toEqual(['NEW', '', A, D])
-  })
+
+    test(`the open's own read in flight when the pane is reopened writes nothing into the reopened pane (${label})`, { timeoutMs: 20_000 }, async ($, on) => {
+      const reopenLine = "⚽ ARS 2–1 CHE 51'"
+      // The ambient reads: the session's, the open's, the reopen's.
+      const w = await world($, on, [live(2, 1), live(2, 1), live(2, 1, { line: reopenLine, ...(reopenAttributed ? {} : { attribution: null }) })], {
+        matchAnswers: [held(late), held(answer({ lines: ['NEW'] }))],
+      })
+      const opening = w.command('match') // the open: its read, held
+      await w.clock.advance(1)
+      const reopened = w.command('match') // reopen: its own read, after the open's
+      await w.clock.advance(1)
+      const pane = await w.mountPane()
+      await w.release() // the open's read answers late; the reopen's read starts, held
+      await w.clock.advance(1)
+      expect(await texts(pane)).toEqual(reopenAttributed ? [reopenLine, '', A, D] : [reopenLine, '', D]) // the reopen's provisional value, nothing of the open's
+      await w.release()
+      await opening
+      await reopened
+      expect(await texts(pane)).toEqual(['NEW', '', A, D])
+    })
+  }
 
   test('/claudinho match while open rebinds the same pane: a new ambient read, one pane id', async ($, on) => {
     const w = await world($, on, [live(2, 1)], { matchAnswers: [answer(), answer({ lines: ['SECOND'] })] })
