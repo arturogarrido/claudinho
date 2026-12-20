@@ -593,18 +593,19 @@ describe('closing and reopening it', () => {
   // 2.1.330 only because that kit gave up on the held run after about 10 s of real time; from 2.1.346 it hangs.
   // A late read can write its answer (its row, styled too, its attribution and its disclaimer), its failure (the
   // refresh-failed row after a re-read, "The CLI gave no answer." after an open) and, for an open, its provisional
-  // value (its reading's line). Each test runs once with a late answer and once with a late failure (an answer that
-  // is not JSON), and the reopen reads a line of its own, so a late write of any of these shows. An answer from a CLI
-  // before `lines` (`noView`) is not one of the cases. What the pane does not draw (the status, the kickoff) the
-  // reopen's own answer replaces whole.
+  // value (its reading's line and its attribution). Each test runs with a late answer, a late failure (an answer that
+  // is not JSON) and a late answer from a CLI before `lines` (`noView`, "Nothing to show"), and the reopen reads a line
+  // of its own with no attribution, so a late write of any of these shows. What the pane does not draw (the status,
+  // the kickoff) the reopen's own answer replaces whole.
   for (const [label, late] of [
     ['a late answer', answer({ lines: ['OLD'], rows: [{ role: 'title', parts: [{ text: 'OLD', style: 'strong' }] }], attribution: 'OLD attribution', disclaimer: 'OLD disclaimer' })],
     ['a late failure', 'not a view'],
+    ['a late answer from a CLI before `lines`', JSON.stringify({ degraded: false, match: null, source: null })],
   ] as const) {
     test(`a read in flight when the pane is reopened writes nothing into the reopened pane (${label})`, { timeoutMs: 20_000 }, async ($, on) => {
       const reopenLine = "⚽ ARS 3–1 CHE 51'"
       // The ambient reads: the session's, the open's, the band's at 15 s (the score change: the re-read), the reopen's.
-      const w = await world($, on, [live(2, 1), live(2, 1), live(3, 1), live(3, 1, { line: reopenLine })], {
+      const w = await world($, on, [live(2, 1), live(2, 1), live(3, 1), live(3, 1, { line: reopenLine, attribution: null })], {
         matchAnswers: [answer(), held(late), held(answer({ lines: ['NEW'] }))],
       })
       await w.command('match')
@@ -614,7 +615,7 @@ describe('closing and reopening it', () => {
       const pane = await w.mountPane()
       await w.release() // the old read answers late; the reopen's read starts, held
       await w.clock.advance(1)
-      expect(await texts(pane)).toEqual([reopenLine, '', A, D]) // the reopen's provisional value, nothing of the old read
+      expect(await texts(pane)).toEqual([reopenLine, '', D]) // the reopen's provisional value, nothing of the old read
       await w.release()
       await reopened
       expect(await texts(pane)).toEqual(['NEW', '', A, D])
@@ -623,7 +624,7 @@ describe('closing and reopening it', () => {
     test(`the open's own read in flight when the pane is reopened writes nothing into the reopened pane (${label})`, { timeoutMs: 20_000 }, async ($, on) => {
       const reopenLine = "⚽ ARS 2–1 CHE 51'"
       // The ambient reads: the session's, the open's, the reopen's.
-      const w = await world($, on, [live(2, 1), live(2, 1), live(2, 1, { line: reopenLine })], {
+      const w = await world($, on, [live(2, 1), live(2, 1), live(2, 1, { line: reopenLine, attribution: null })], {
         matchAnswers: [held(late), held(answer({ lines: ['NEW'] }))],
       })
       const opening = w.command('match') // the open: its read, held
@@ -633,7 +634,7 @@ describe('closing and reopening it', () => {
       const pane = await w.mountPane()
       await w.release() // the open's read answers late; the reopen's read starts, held
       await w.clock.advance(1)
-      expect(await texts(pane)).toEqual([reopenLine, '', A, D]) // the reopen's provisional value, nothing of the open's
+      expect(await texts(pane)).toEqual([reopenLine, '', D]) // the reopen's provisional value, nothing of the open's
       await w.release()
       await opening
       await reopened
