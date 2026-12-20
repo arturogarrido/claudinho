@@ -591,11 +591,12 @@ describe('closing and reopening it', () => {
   // reopen, which bumps the same generation the close bumps. The reopen waits for the read in flight (one read at a
   // time), so it settles only after that read is released. Awaiting it before the release passed on Claude Code
   // 2.1.330 only because that kit gave up on the held run after about 10 s of real time; from 2.1.346 it hangs.
-  // A late read can write three things: its answer (its row, styled too, its attribution and its disclaimer), its
-  // failure (the refresh-failed row), and, for an open, its provisional value (its reading's line). Each test runs
-  // once with a late answer and once with a late failure, and the reopen reads a line of its own, so a late write of
-  // any of the three shows. What the pane does not draw (the status, the kickoff) the reopen's own answer replaces
-  // whole.
+  // A late read can write its answer (its row, styled too, its attribution and its disclaimer), its failure (the
+  // refresh-failed row after a re-read, "The CLI gave no answer." after an open) and, for an open, its provisional
+  // value (its reading's line). Each test runs once with a late answer and once with a late failure (an answer that
+  // is not JSON), and the reopen reads a line of its own, so a late write of any of these shows. An answer from a CLI
+  // before `lines` (`noView`) is not one of the cases. What the pane does not draw (the status, the kickoff) the
+  // reopen's own answer replaces whole.
   for (const [label, late] of [
     ['a late answer', answer({ lines: ['OLD'], rows: [{ role: 'title', parts: [{ text: 'OLD', style: 'strong' }] }], attribution: 'OLD attribution', disclaimer: 'OLD disclaimer' })],
     ['a late failure', 'not a view'],
