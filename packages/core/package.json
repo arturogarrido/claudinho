@@ -71,10 +71,10 @@
     "gen:schedule": "tsx scripts/gen-schedule.ts"
   },
   "devDependencies": {
-    "@types/node": "^22.20.7",
+    "@types/node": "^22.20.8",
     "@vitest/coverage-v8": "^5.1.2",
     "tsup": "^9.0.0",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "^5.7.0",
     "vitest": "^5.1.2"
   }
