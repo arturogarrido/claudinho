@@ -37,6 +37,7 @@ import { type CacheState, writeState } from '../src/cache';
 import { cmdAmbient, cmdHook, cmdPrompt } from '../src/commands';
 import { resolveConfig } from '../src/config';
 import { makeT } from '../src/i18n';
+import { sameRecord } from '../src/onePerId';
 import { liveRecordsFromCache } from '../src/statusline';
 
 const MIN = 60_000;
@@ -122,6 +123,45 @@ describe('the live list reader: one record per match id', () => {
   it('copies of one record take no place among the 64 sealed: a live match after 65 copies is still read', () => {
     const live = [...Array.from({ length: 65 }, () => ANFIELD), CITY];
     expect([ids(live), whole(live)]).toEqual([['1003', '1002'], true]);
+  });
+
+  /** `n` live matches of other ids, each sealing: MCI vs EVE with ids from `from`. */
+  const others = (n: number, from = 2000) => Array.from({ length: n }, (_, i) => ({ ...CITY, id: String(from + i) }));
+  const sortedIds = (live: unknown[], pin?: Pin) => [...ids(live, pin)].sort();
+
+  it('a copy after 64 sealed records is still compared: the cap stops sealing, not examining', () => {
+    const p = others(63);
+    const want = [p.map((m) => m.id).sort(), false];
+    for (const live of [[...p, ANFIELD, ANFIELD_GOAL], [...p, ANFIELD_GOAL, ANFIELD], [ANFIELD, ANFIELD_GOAL, ...p], [ANFIELD, ...p, ANFIELD_GOAL]]) {
+      expect([sortedIds(live), whole(live)]).toEqual(want);
+    }
+  });
+
+  it('a new match after 64 sealed records is not sealed, and the list still says it is not whole', () => {
+    const p = others(64);
+    const { list } = read([...p, ANFIELD]);
+    expect([list.items.length, list.items.some((m) => m.id === '1003'), list.complete, list.truncated]).toEqual([64, false, false, true]);
+  });
+
+  it('two records the same as JSON text but not as values are not the same: a number past the range is no null', () => {
+    // `1e400` in a cache file parses to Infinity, which JSON writes back as `null`.
+    const a = { ...ANFIELD, note: null };
+    const b = { ...ANFIELD, note: Number.POSITIVE_INFINITY };
+    expect(sameRecord(a, b)).toBe(false);
+    expect([ids([a, CITY, b]), whole([a, CITY, b])]).toEqual([['1002'], false]);
+    expect([ids([b, CITY, a]), whole([b, CITY, a])]).toEqual([['1002'], false]);
+    expect(sameRecord({ ...ANFIELD, note: [1, { x: 2 }] }, { note: [1, { x: 2 }], ...ANFIELD })).toBe(true);
+  });
+
+  it('a record nested past the comparison\'s depth is never the same, and nothing throws', () => {
+    const deep = (): unknown => {
+      let v: unknown = 0;
+      for (let i = 0; i < 10_000; i++) v = { x: v };
+      return v;
+    };
+    const [a, b] = [{ ...ANFIELD, unused: deep() }, { ...ANFIELD, unused: deep() }];
+    expect(sameRecord(a, b)).toBe(false);
+    expect([ids([a, CITY, b]), whole([a, CITY, b])]).toEqual([['1002'], false]);
   });
 
   it('the answer does not depend on the order: every order of five records gives one set of matches and one verdict', () => {
@@ -265,6 +305,31 @@ describe('the surfaces, from a cache file that lists one match twice', () => {
     for (const old of [{ match: lost, at: iso(NOW.getTime() - 30 * MIN) }, { match: lost, at: 'not a time' }]) {
       expect(surfaces([CITY], played(won, old)).finished).toEqual([]);
       expect(surfaces([CITY], played(old, won)).finished).toEqual([]);
+    }
+  });
+
+  it("a split of your extra team's match says the list is not whole, even beside another match of that team", () => {
+    seed([CITY]);
+    writeFileSync(
+      join(tmp, 'config', 'claudinho', 'config.json'),
+      JSON.stringify({ version: 1, competition: 'eng.1', also: [{ competition: 'uefa.champions', team: SPURS }] }),
+    );
+    const other = { ...ANFIELD, id: '1004' };
+    writeState({ ...snapshot([ANFIELD, ANFIELD_GOAL, other]), competition: 'uefa.champions' } as CacheState, NOW.getTime());
+    expect(line()).toContain('+more');
+    expect(hook()).toContain('(more live matches may not be shown)');
+    // Without the split, the team's match is all you follow there: no marker.
+    writeState({ ...snapshot([ANFIELD, other]), competition: 'uefa.champions' } as CacheState, NOW.getTime());
+    expect(line()).not.toContain('+more');
+  });
+
+  it('a live record in play keeps its match off the finished list whatever the snapshot\'s age, inside the finished entry\'s own ten minutes', () => {
+    const won = { match: fullTime('1003', LIV, TOT, [1, 0]), at: AT };
+    for (const age of [4, 6, 9]) {
+      const over = { ...played(won), updatedAt: iso(NOW.getTime() - age * MIN) } as Partial<CacheState>;
+      expect(surfaces([CITY, ANFIELD, ANFIELD_GOAL], over).finished).toEqual([]);
+      expect(surfaces([CITY, ANFIELD], over).finished).toEqual([]);
+      expect(surfaces([CITY], over).finished).toEqual(['1003']);
     }
   });
 
