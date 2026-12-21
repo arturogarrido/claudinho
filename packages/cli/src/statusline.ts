@@ -162,6 +162,8 @@ interface SnapshotLive {
 /** An extra team's live matches, from its own snapshot. */
 export interface AlsoLive extends SnapshotLive {
   readonly of: AlsoTeam;
+  /** Its scan dropped a split id it read (`onePerId.ts`): the match dropped may be the team's, so `items` is not all it holds of the team. */
+  readonly splitRead: boolean;
 }
 
 /**
@@ -555,8 +557,8 @@ export function liveMatchesFromCache(
 /** Each extra team's live matches, from its own snapshot: what the line, the hook and `vibe` add to the main list. */
 export function alsoLive(also: readonly AlsoTeam[] | undefined, nowMs: number): AlsoLive[] {
   return (also ?? []).map((of) => {
-    const { items, complete } = liveMatchesFromCache(of.state, nowMs, of.teamKind, of.team);
-    return { of, items, complete };
+    const { list, splitRead } = scanLive(of.state, nowMs, of.teamKind, of.team);
+    return { of, items: list.items, complete: list.complete, splitRead };
   });
 }
 
@@ -570,27 +572,24 @@ function ownWindow({ of, complete, read }: SnapshotLive, nowMs: number, pick?: A
  * Whether the live matches a surface shows are ALL it can say of the followed
  * competitions (else it says "more", with no number: `+more`, the hook's last
  * line). Not when a cached list was not scanned whole (an extra team's that
- * holds that team's match is enough: it is all you follow there), and not when
- * a snapshot with no live match read is in its own syncing window: by itself
- * it would say "syncing", and another competition's live match must not hide
- * that. With one competition followed the second never applies (a live line has
- * a match read from it).
+ * holds that team's match is enough: it is all you follow there, unless its
+ * scan dropped a split id it read, `splitRead`: the match dropped may be the
+ * team's), and not when a snapshot with no live match read is in its own
+ * syncing window: by itself it would say "syncing", and another competition's
+ * live match must not hide that. With one competition followed the second
+ * never applies (a live line has a match read from it).
  */
 export function liveListsWhole(main: SnapshotLive, also: readonly AlsoLive[], nowMs: number): boolean {
   const syncing = (s: SnapshotLive) => s.items.length === 0 && ownWindow(s, nowMs) !== undefined;
-  return main.complete && !syncing(main) && also.every((a) => a.items.length > 0 || (a.complete && !syncing(a)));
+  return main.complete && !syncing(main) && also.every((a) => (a.items.length > 0 && !a.splitRead) || (a.complete && !syncing(a)));
 }
 
 /**
  * {@link liveMatchesFromCache}, with the cached record each sealed match was
  * made from (`sources[i]` for `list.items[i]`), for the one reader that reads a
  * field the seal does not carry: the ambient view's `lastGoal`, which it
- * re-seals itself. The list is the same list, by the same rules. And `inPlay`:
- * the id of every examined record that reads as in play (it passes the cheap
- * test: a live status and a code on both sides), whether or not it seals, and
- * whether or not an extra team's reader skips it as another club's, which the
- * ambient view lists none of as finished. A finished record left in the live
- * list is not in play there, and keeps nothing out.
+ * re-seals itself. The list is the same list, by the same rules. And `inPlay`
+ * ({@link inPlayIds}), which the ambient view lists none of as finished.
  */
 export function liveRecordsFromCache(
   state: CacheState | undefined,
@@ -598,8 +597,34 @@ export function liveRecordsFromCache(
   kind: TeamKind,
   team?: Pin,
 ): { list: BoundedList<Match>; sources: readonly object[]; inPlay: ReadonlySet<string> } {
+  const { list, sources } = scanLive(state, nowMs, kind, team);
+  return { list, sources, inPlay: inPlayIds(state) };
+}
+
+/**
+ * The ids the snapshot's RAW live list holds in play: the id of every record
+ * among its first {@link MAX_LIVE_EXAMINED} (the live scan's examined) that
+ * reads as in play ({@link readsInPlay}: a live status and a code on both
+ * sides), whether or not it seals, whether or not an extra team's reader skips
+ * it as another club's, a first copy of its id or a later one, and whatever the
+ * snapshot's age: the live list's display window (`DISPLAY_STALE_MS`) is not
+ * asked here. A stale record in play keeps a finished match off the finished
+ * list only while that list would hold it, its entry's own ten minutes
+ * (`FINISHED_TTL_MS`), so what it hides is bounded by them. A finished record
+ * left in the live list is not in play there, and keeps nothing out. The
+ * statusline and the hook pay for no such set.
+ */
+function inPlayIds(state: CacheState | undefined): Set<string> {
   const inPlay = new Set<string>();
-  return { ...scanLive(state, nowMs, kind, team, inPlay), inPlay };
+  const raw: unknown = state?.live;
+  if (!Array.isArray(raw)) return inPlay;
+  const examined = Math.min(raw.length, MAX_LIVE_EXAMINED);
+  for (let i = 0; i < examined; i++) {
+    const rec: unknown = raw[i];
+    const id = namedId(rec);
+    if (id !== undefined && readsInPlay(rec)) inPlay.add(id);
+  }
+  return inPlay;
 }
 
 /** The live reader's cheap test, before any seal: a record that reads as in play (a live status, a code on both sides). */
@@ -610,11 +635,8 @@ function readsInPlay(raw: unknown): raw is object {
 }
 
 /**
- * THE live list's scan, for {@link liveMatchesFromCache} and
- * {@link liveRecordsFromCache}. `inPlay`, when the caller keeps it (the
- * ambient view, alone): filled with the id of every examined record that
- * reads as in play ({@link readsInPlay}); the statusline and the hook pay for
- * no such set.
+ * THE live list's scan, for {@link liveMatchesFromCache},
+ * {@link liveRecordsFromCache} and {@link alsoLive}.
  *
  * One record per match id (`onePerId.ts`): every examined record whose `id` is
  * a string names it, before an extra team's reader skips it as another club's;
@@ -622,19 +644,25 @@ function readsInPlay(raw: unknown): raw is object {
  * no place among the {@link MAX_LIVE_CONSIDERED} sealed (it is one of the
  * {@link MAX_LIVE_EXAMINED} examined); an id whose records differ gives none,
  * and the list is then not whole unless every record of it was another club's
- * skipped by an extra team's reader.
+ * skipped by an extra team's reader (`splitRead`: a split id some record of
+ * which was read).
+ *
+ * The cap on the sealed stops SEALING, not examining: the scan reads on to the
+ * examined cap, so a record past it still names its id and a later copy is
+ * still compared; a first record of an id there (or one that names none) that
+ * an extra team's reader does not skip is left unsealed, and the list is then
+ * cut (`truncated`, not `complete`).
  */
 function scanLive(
   state: CacheState | undefined,
   nowMs: number,
   kind: TeamKind,
   team: Pin | undefined,
-  inPlay?: Set<string>,
-): { list: BoundedList<Match>; sources: readonly object[] } {
+): { list: BoundedList<Match>; sources: readonly object[]; splitRead: boolean } {
   const fresh = state && ageMs(state, nowMs) < DISPLAY_STALE_MS;
   const rawLive = fresh ? state?.live : [];
   if (!Array.isArray(rawLive)) {
-    return { list: { items: [], total: 0, shown: 0, truncated: false, complete: false }, sources: [] };
+    return { list: { items: [], total: 0, shown: 0, truncated: false, complete: false }, sources: [], splitRead: false };
   }
   const liveArr = rawLive;
 
@@ -657,17 +685,22 @@ function scanLive(
   // Every record that sealed, kept or not: an extra team's reader pays for the ones that turn out another club's.
   let sealedCount = 0;
   let readable = true;
+  // A record past the sealed cap that the scan would have sealed: the list is cut there.
+  let unsealed = false;
   for (let i = 0; i < liveArr.length; i++) {
-    if (sealedCount >= MAX_LIVE_CONSIDERED || inspected >= MAX_LIVE_EXAMINED) break;
+    if (inspected >= MAX_LIVE_EXAMINED) break;
     inspected++;
     const raw = liveArr[i];
     const others = team !== undefined && isOthersMatch(raw, team);
     // The id is named before the skip: a later record of it is compared with the first, and read no further.
     const id = namedId(raw);
-    // In play, sealed or not, another club's or not, a first copy or a later one.
-    if (inPlay !== undefined && id !== undefined && readsInPlay(raw)) inPlay.add(id);
     if (id !== undefined && copies.repeats(id, raw, others)) continue;
     if (others) continue;
+    // Past the sealed cap a record is examined (its id named, its copies compared), never sealed.
+    if (sealedCount >= MAX_LIVE_CONSIDERED) {
+      unsealed = true;
+      continue;
+    }
     // Cheap test first: it costs nothing and skips most junk without sealing.
     if (!readsInPlay(raw)) {
       readable = false;
@@ -687,21 +720,23 @@ function scanLive(
   // a kept match's id is its record's).
   const keep = copies.anySplit ? out.map((m) => !copies.isSplit(m.id)) : undefined;
   const items = keep ? out.filter((_, k) => keep[k]) : out;
-  if (copies.splitRead) readable = false;
-  const exhausted = inspected === liveArr.length;
-  const complete = exhausted && readable;
+  const splitRead = copies.splitRead;
+  if (splitRead) readable = false;
+  const truncated = inspected < liveArr.length || unsealed;
+  const complete = !truncated && readable;
 
   return {
     list: {
       items,
       total: items.length,
       shown: items.length,
-      truncated: !exhausted,
+      truncated,
       // False when we stopped early or a record was unreadable. In either case an
       // empty list must not render as the authoritative "nothing is on".
       complete,
     },
     sources: keep ? sources.filter((_, k) => keep[k]) : sources,
+    splitRead,
   };
 }
 

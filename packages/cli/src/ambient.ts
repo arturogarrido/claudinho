@@ -84,15 +84,16 @@ function lastGoalOf(m: Match, raw: unknown): MatchEvent | null {
  * future is not believed. Bounded before any per-entry work; each record
  * sealed by the live records' constructor (`events: false`, the competition's
  * kind), status `FT` with a score; never one whose id an examined live record
- * holds in play (`inPlay`: it passes the live reader's cheap test, sealed or
- * not, another club's or not; a finished record left in the live list keeps
- * nothing out), one record per id (`onePerId.ts`: every
- * examined entry whose `match.id` is a string names it, before its stamp is
- * read or an extra team's reader skips it; a later entry of an id is compared
- * whole, `{ match, at }`, with the first, never sealed; an id whose entries
- * differ lists none). A malformed slice or entry lists nothing for it, and
- * never throws. An extra team's (`team`): that team's alone, another club's
- * never sealed.
+ * holds in play (`inPlay`, the statusline's `inPlayIds`: it passes the live
+ * reader's cheap test, sealed or not, another club's or not, whatever the
+ * snapshot's age, so for at most the entry's own ten minutes; a finished
+ * record left in the live list keeps nothing out), one record per id
+ * (`onePerId.ts`: every examined entry whose `match.id` is a string names it,
+ * before its stamp is read or an extra team's reader skips it; a later entry
+ * of an id is compared whole, `{ match, at }`, with the first, never sealed;
+ * an id whose entries differ lists none). A malformed slice or entry lists
+ * nothing for it, and never throws. An extra team's (`team`): that team's
+ * alone, another club's never sealed.
  */
 function finishedFromCache(
   state: CacheState | undefined,
