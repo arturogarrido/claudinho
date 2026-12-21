@@ -588,17 +588,20 @@ export function liveListsWhole(main: SnapshotLive, also: readonly AlsoLive[], no
  * {@link liveMatchesFromCache}, with the cached record each sealed match was
  * made from (`sources[i]` for `list.items[i]`), for the one reader that reads a
  * field the seal does not carry: the ambient view's `lastGoal`, which it
- * re-seals itself. The list is the same list, by the same rules. And `inPlay`
- * ({@link inPlayIds}), which the ambient view lists none of as finished.
+ * re-seals itself. The list is the same list, by the same rules. And `inPlay`,
+ * which gives the set ({@link inPlayIds}) the ambient view lists none of as
+ * finished: built the first time it is asked, and only then (the view asks
+ * only for a finished entry that reaches that check), the same set after.
  */
 export function liveRecordsFromCache(
   state: CacheState | undefined,
   nowMs: number,
   kind: TeamKind,
   team?: Pin,
-): { list: BoundedList<Match>; sources: readonly object[]; inPlay: ReadonlySet<string> } {
+): { list: BoundedList<Match>; sources: readonly object[]; inPlay: () => ReadonlySet<string> } {
   const { list, sources } = scanLive(state, nowMs, kind, team);
-  return { list, sources, inPlay: inPlayIds(state) };
+  let inPlay: ReadonlySet<string> | undefined;
+  return { list, sources, inPlay: () => (inPlay ??= inPlayIds(state)) };
 }
 
 /**
@@ -612,7 +615,8 @@ export function liveRecordsFromCache(
  * list only while that list would hold it, its entry's own ten minutes
  * (`FINISHED_TTL_MS`), so what it hides is bounded by them. A finished record
  * left in the live list is not in play there, and keeps nothing out. The
- * statusline and the hook pay for no such set.
+ * statusline and the hook pay for no such set, and `ambient --json` only when
+ * a finished entry reaches its check, once a snapshot.
  */
 function inPlayIds(state: CacheState | undefined): Set<string> {
   const inPlay = new Set<string>();
@@ -647,11 +651,19 @@ function readsInPlay(raw: unknown): raw is object {
  * skipped by an extra team's reader (`splitRead`: a split id some record of
  * which was read).
  *
- * The cap on the sealed stops SEALING, not examining: the scan reads on to the
- * examined cap, so a record past it still names its id and a later copy is
- * still compared; a first record of an id there (or one that names none) that
- * an extra team's reader does not skip is left unsealed, and the list is then
- * cut (`truncated`, not `complete`).
+ * Two passes over the examined records. The first names every id and compares
+ * every later copy, and seals nothing; the second tests and seals. So a split
+ * id is known before any record is sealed: none of its records is sealed, and
+ * it takes no sealed place. The second pass reads, in the file's order, each
+ * first record of an id that is not split, and each record that names none,
+ * that an extra team's reader does not skip; the {@link MAX_LIVE_CONSIDERED}
+ * sealed places go to the first of them that seal. With no more records than
+ * that for it to read, it reads the same records whatever the order.
+ *
+ * The cap on the sealed stops SEALING, not examining: the first pass reads on
+ * to the examined cap, so a record past it still names its id and a later copy
+ * is still compared; a record the second pass reads past it is left unsealed,
+ * and the list is then cut (`truncated`, not `complete`).
  */
 function scanLive(
   state: CacheState | undefined,
@@ -681,22 +693,32 @@ function scanLive(
   const out: Match[] = [];
   const sources: object[] = [];
   const copies = new IdCopies();
-  let inspected = 0;
-  // Every record that sealed, kept or not: an extra team's reader pays for the ones that turn out another club's.
-  let sealedCount = 0;
-  let readable = true;
-  // A record past the sealed cap that the scan would have sealed: the list is cut there.
-  let unsealed = false;
-  for (let i = 0; i < liveArr.length; i++) {
-    if (inspected >= MAX_LIVE_EXAMINED) break;
-    inspected++;
+  const inspected = Math.min(liveArr.length, MAX_LIVE_EXAMINED);
+  // Pass 1, nothing sealed: each examined record names its id and a later copy is compared with the first. The second
+  // pass reads a record marked here: a first record of its id, or one that names none, that is not another club's.
+  const readOn = new Uint8Array(inspected);
+  for (let i = 0; i < inspected; i++) {
     const raw = liveArr[i];
     const others = team !== undefined && isOthersMatch(raw, team);
     // The id is named before the skip: a later record of it is compared with the first, and read no further.
     const id = namedId(raw);
     if (id !== undefined && copies.repeats(id, raw, others)) continue;
-    if (others) continue;
-    // Past the sealed cap a record is examined (its id named, its copies compared), never sealed.
+    if (!others) readOn[i] = 1;
+  }
+  // Every record that sealed, kept or not: an extra team's reader pays for the ones that turn out another club's.
+  let sealedCount = 0;
+  let readable = true;
+  // A record past the sealed cap that the scan would have sealed: the list is cut there.
+  let unsealed = false;
+  // Pass 2: every split id is known, so none of its records is sealed or takes a sealed place.
+  for (let i = 0; i < inspected; i++) {
+    if (readOn[i] === 0) continue;
+    const raw = liveArr[i];
+    if (copies.anySplit) {
+      const id = namedId(raw);
+      if (id !== undefined && copies.isSplit(id)) continue;
+    }
+    // Past the sealed cap a record is not sealed (pass 1 named its id and compared its copies).
     if (sealedCount >= MAX_LIVE_CONSIDERED) {
       unsealed = true;
       continue;
@@ -716,10 +738,7 @@ function scanLive(
       sources.push(raw);
     } else if (!sealed || (team?.id !== undefined && !isOthersMatch(sealed, team))) readable = false;
   }
-  // An id whose records differ gives none of them, each kept match with its record (the seal keeps the id it read, so
-  // a kept match's id is its record's).
-  const keep = copies.anySplit ? out.map((m) => !copies.isSplit(m.id)) : undefined;
-  const items = keep ? out.filter((_, k) => keep[k]) : out;
+  // An id whose records differ gave none of them (pass 2 sealed none), and the list is then not whole.
   const splitRead = copies.splitRead;
   if (splitRead) readable = false;
   const truncated = inspected < liveArr.length || unsealed;
@@ -727,15 +746,15 @@ function scanLive(
 
   return {
     list: {
-      items,
-      total: items.length,
-      shown: items.length,
+      items: out,
+      total: out.length,
+      shown: out.length,
       truncated,
       // False when we stopped early or a record was unreadable. In either case an
       // empty list must not render as the authoritative "nothing is on".
       complete,
     },
-    sources: keep ? sources.filter((_, k) => keep[k]) : sources,
+    sources,
     splitRead,
   };
 }

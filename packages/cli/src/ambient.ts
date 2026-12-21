@@ -84,8 +84,9 @@ function lastGoalOf(m: Match, raw: unknown): MatchEvent | null {
  * future is not believed. Bounded before any per-entry work; each record
  * sealed by the live records' constructor (`events: false`, the competition's
  * kind), status `FT` with a score; never one whose id an examined live record
- * holds in play (`inPlay`, the statusline's `inPlayIds`: it passes the live
- * reader's cheap test, sealed or not, another club's or not, whatever the
+ * holds in play (`inPlay`, which gives the statusline's `inPlayIds`, asked only
+ * once an entry reaches that check, after its stamp and its seal: it passes the
+ * live reader's cheap test, sealed or not, another club's or not, whatever the
  * snapshot's age, so for at most the entry's own ten minutes; a finished
  * record left in the live list keeps nothing out), one record per id
  * (`onePerId.ts`: every examined entry whose `match.id` is a string names it,
@@ -99,7 +100,7 @@ function finishedFromCache(
   state: CacheState | undefined,
   nowMs: number,
   kind: TeamKind,
-  inPlay: ReadonlySet<string>,
+  inPlay: () => ReadonlySet<string>,
   team?: Pin,
 ): Match[] {
   if (state?.liveComplete !== true) return [];
@@ -118,7 +119,7 @@ function finishedFromCache(
     if (atMs > nowMs || nowMs - atMs >= FINISHED_TTL_MS) continue;
     if (others) continue;
     const sealed = parsedValue(parseCachedMatch(match, { events: false, teamKind: kind }));
-    if (sealed?.status !== 'FT' || !sealed.score || inPlay.has(sealed.id)) continue;
+    if (sealed?.status !== 'FT' || !sealed.score || inPlay().has(sealed.id)) continue;
     if (team !== undefined && !isPicked(sealed, { team })) continue;
     out.push(sealed);
   }
