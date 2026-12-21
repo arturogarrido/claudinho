@@ -13,7 +13,10 @@
  *   order), and NONE when any two differ; the list is then not whole (`complete: false`), unless every copy was one
  *   an extra team's reader skips as another club's;
  * - a later copy is compared, never sealed, and takes no place among the 64 sealed records;
- * - no id that any examined live record names is listed as finished;
+ * - no id that an examined live record holds IN PLAY (a live status and both codes, sealed or not, skipped as another
+ *   club's or not) is listed as finished; a finished record left in the live list keeps nothing out;
+ * - an examined finished entry names its id whatever its stamp, so a copy that differs splits the id even when it has
+ *   expired or its stamp cannot be read (the refresher writes one entry per id: `advancePlay`);
  * - the answer does not depend on the records' order (the record kept stands where its first copy stood).
  *
  * Everything but the reader's own cases goes through the commands: a config file, cache files, a clock.
@@ -223,10 +226,10 @@ describe('the surfaces, from a cache file that lists one match twice', () => {
     const other = surfaces([ANFIELD_GOAL, CITY, ANFIELD]);
     expect(other).toEqual(one);
     expect([one.live, one.complete]).toEqual([['1002'], false]);
-    for (const text of [one.line, one.hook]) {
-      expect(text).toContain('MCI');
-      expect(text).not.toMatch(/LIV|TOT|Liverpool|Tottenham/);
-    }
+    // The statusline names a side by its code, the hook by its name.
+    expect(one.line).toContain('MCI');
+    expect(one.hook).toContain('Manchester City');
+    for (const text of [one.line, one.hook]) expect(text).not.toMatch(/LIV|TOT|Liverpool|Tottenham/);
   });
 
   const played = (...finished: Array<{ match: Match; at: string }>) => ({ play: { seen: [], finished } }) as Partial<CacheState>;
@@ -244,10 +247,35 @@ describe('the surfaces, from a cache file that lists one match twice', () => {
     expect(surfaces([CITY], played(won, { ...won, match: { ...won.match } })).finished).toEqual(['1003']);
   });
 
-  it('the finished list: a match any live record names is not listed finished, a refused one or an unreadable one included', () => {
+  it('the finished list: a match a live record holds in play is not listed finished, a refused one or an unreadable one included', () => {
     const won = { match: fullTime('1003', LIV, TOT, [1, 0]), at: AT };
     expect(surfaces([CITY, ANFIELD, ANFIELD_GOAL], played(won)).finished).toEqual([]);
     expect(surfaces([CITY, ANFIELD_UNSEALABLE], played(won)).finished).toEqual([]);
     expect(surfaces([CITY], played(won)).finished).toEqual(['1003']);
+    // A finished record left in the live list is not in play: it keeps its finished entry in the list.
+    expect(surfaces([CITY, won.match], played(won)).finished).toEqual(['1003']);
+  });
+
+  it('the finished list: a copy that differs splits the id even when its stamp has expired or cannot be read', () => {
+    const won = { match: fullTime('1003', LIV, TOT, [1, 0]), at: AT };
+    const lost = fullTime('1003', LIV, TOT, [0, 1]);
+    for (const old of [{ match: lost, at: iso(NOW.getTime() - 30 * MIN) }, { match: lost, at: 'not a time' }]) {
+      expect(surfaces([CITY], played(won, old)).finished).toEqual([]);
+      expect(surfaces([CITY], played(old, won)).finished).toEqual([]);
+    }
+  });
+
+  it("an extra team's finished list: another club's match in play carrying your finished match's id keeps it out", () => {
+    seed([CITY]);
+    writeFileSync(
+      join(tmp, 'config', 'claudinho', 'config.json'),
+      JSON.stringify({ version: 1, competition: 'eng.1', also: [{ competition: 'uefa.champions', team: SPURS }] }),
+    );
+    const won = { match: fullTime('1003', LIV, TOT, [1, 0]), at: AT };
+    writeState({ ...snapshot([CITY_AS_1003], played(won)), competition: 'uefa.champions' } as CacheState, NOW.getTime());
+    process.env.CLAUDINHO_AMBIENT_ALSO = '1';
+    expect(ambient().also[0].finished).toEqual([]);
+    writeState({ ...snapshot([CITY], played(won)), competition: 'uefa.champions' } as CacheState, NOW.getTime());
+    expect(ambient().also[0].finished.map((m: Match) => m.id)).toEqual(['1003']);
   });
 });
