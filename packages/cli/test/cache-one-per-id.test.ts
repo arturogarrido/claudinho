@@ -152,6 +152,23 @@ describe('the live list reader: one record per match id', () => {
     }
   });
 
+  it('a split id takes none of the 64 sealed places: with 64 matches left, every order shows them all', () => {
+    const p = others(63);
+    const want = [...p.map((m) => m.id), '1002'].sort();
+    for (const live of [
+      [...p, ANFIELD, ANFIELD_GOAL, CITY],
+      [...p, CITY, ANFIELD, ANFIELD_GOAL],
+      [ANFIELD, ...p, CITY, ANFIELD_GOAL],
+      [...p, ANFIELD_GOAL, CITY, ANFIELD],
+    ]) {
+      const { list } = read(live);
+      expect([sortedIds(live), list.truncated, list.complete]).toEqual([want, false, false]);
+    }
+    // Sixty-four split ids and one match: the match is shown whatever the order.
+    const splits = others(64).flatMap((m) => [m, { ...m, score: { home: 9, away: 9 } }]);
+    for (const live of [[...splits, CITY], [CITY, ...splits]]) expect([ids(live), whole(live)]).toEqual([['1002'], false]);
+  });
+
   it('a new match after 64 sealed records is not sealed, and the list still says it is not whole', () => {
     const p = others(64);
     const { list } = read([...p, ANFIELD]);
