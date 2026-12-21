@@ -254,6 +254,9 @@ describe('the surfaces, from a cache file that lists one match twice', () => {
     expect(surfaces([CITY], played(won)).finished).toEqual(['1003']);
     // A finished record left in the live list is not in play: it keeps its finished entry in the list.
     expect(surfaces([CITY, won.match], played(won)).finished).toEqual(['1003']);
+    // A later copy that reads as in play keeps it out too, whichever copy comes first.
+    expect(surfaces([CITY, won.match, ANFIELD], played(won)).finished).toEqual([]);
+    expect(surfaces([CITY, ANFIELD, won.match], played(won)).finished).toEqual([]);
   });
 
   it('the finished list: a copy that differs splits the id even when its stamp has expired or cannot be read', () => {
