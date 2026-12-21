@@ -85,16 +85,19 @@ function lastGoalOf(m: Match, raw: unknown): MatchEvent | null {
  * sealed by the live records' constructor (`events: false`, the competition's
  * kind), status `FT` with a score; never one whose id an examined live record
  * holds in play (`inPlay`, which gives the statusline's `inPlayIds`, asked only
- * once an entry reaches that check, after its stamp and its seal: it passes the
- * live reader's cheap test, sealed or not, another club's or not, whatever the
- * snapshot's age, so for at most the entry's own ten minutes; a finished
- * record left in the live list keeps nothing out), one record per id
+ * once an entry reaches that check, after its stamp, its seal and, for an extra
+ * team's reader, the team check, so another club's entry builds no set; a live
+ * record counts when it passes the live reader's cheap test, sealed or not,
+ * another club's or not, whatever the snapshot's age, so for at most the
+ * entry's own ten minutes; a finished record left in the live list keeps
+ * nothing out), one record per id
  * (`onePerId.ts`: every examined entry whose `match.id` is a string names it,
  * before its stamp is read or an extra team's reader skips it; a later entry
  * of an id is compared whole, `{ match, at }`, with the first, never sealed;
  * an id whose entries differ lists none). A malformed slice or entry lists
  * nothing for it, and never throws. An extra team's (`team`): that team's
- * alone, another club's never sealed.
+ * alone; another club's is never sealed when a side's provider id says whose it
+ * is (`isOthersMatch`), and is dropped after its seal when no side carries one.
  */
 function finishedFromCache(
   state: CacheState | undefined,
@@ -119,8 +122,10 @@ function finishedFromCache(
     if (atMs > nowMs || nowMs - atMs >= FINISHED_TTL_MS) continue;
     if (others) continue;
     const sealed = parsedValue(parseCachedMatch(match, { events: false, teamKind: kind }));
-    if (sealed?.status !== 'FT' || !sealed.score || inPlay().has(sealed.id)) continue;
+    if (sealed?.status !== 'FT' || !sealed.score) continue;
+    // The team's check before the in-play set: another club's entry the raw check let through builds no set.
     if (team !== undefined && !isPicked(sealed, { team })) continue;
+    if (inPlay().has(sealed.id)) continue;
     out.push(sealed);
   }
   return copies.anySplit ? out.filter((m) => !copies.isSplit(m.id)) : out;

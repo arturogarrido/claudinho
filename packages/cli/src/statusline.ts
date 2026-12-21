@@ -695,24 +695,25 @@ function scanLive(
   const copies = new IdCopies();
   const inspected = Math.min(liveArr.length, MAX_LIVE_EXAMINED);
   // Pass 1, nothing sealed: each examined record names its id and a later copy is compared with the first. The second
-  // pass reads a record marked here: a first record of its id, or one that names none, that is not another club's.
-  const readOn = new Uint8Array(inspected);
+  // pass reads only the records listed here, in the file's order: a first record of its id, or one that names none,
+  // that is not another club's. With none listed (an extra team's reader that skipped every record), it reads nothing.
+  const toRead: number[] = [];
   for (let i = 0; i < inspected; i++) {
     const raw = liveArr[i];
     const others = team !== undefined && isOthersMatch(raw, team);
     // The id is named before the skip: a later record of it is compared with the first, and read no further.
     const id = namedId(raw);
     if (id !== undefined && copies.repeats(id, raw, others)) continue;
-    if (!others) readOn[i] = 1;
+    if (!others) toRead.push(i);
   }
   // Every record that sealed, kept or not: an extra team's reader pays for the ones that turn out another club's.
   let sealedCount = 0;
   let readable = true;
   // A record past the sealed cap that the scan would have sealed: the list is cut there.
   let unsealed = false;
-  // Pass 2: every split id is known, so none of its records is sealed or takes a sealed place.
-  for (let i = 0; i < inspected; i++) {
-    if (readOn[i] === 0) continue;
+  // Pass 2, over the records pass 1 listed: every split id is known, so none of its records is sealed or takes a sealed
+  // place.
+  for (const i of toRead) {
     const raw = liveArr[i];
     if (copies.anySplit) {
       const id = namedId(raw);

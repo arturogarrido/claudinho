@@ -26,7 +26,15 @@
  * comparison. A comparison runs only on a repeat, and no more for an id once
  * it is split: a comparison stops at the first difference, and while the
  * copies of an id compare equal each is as large as the first, so the work is
- * bounded by the records examined, not by their square.
+ * bounded by the records examined, not by their square. A pair is compared once
+ * a command ({@link compared}, the memo): a later scan of the same snapshot
+ * (`ambient --json` makes three) asks the answer the first scan found. On a
+ * snapshot with a repeated id the comparison reads every key of its copies (to
+ * the first difference), `events` included, which the hot path's seal does
+ * not read, while a snapshot with no repeat reads no more than before. An
+ * extra team's reader still compares the copies of another club's match, even
+ * though it reads none of them: bounded, like every comparison, by the records
+ * examined.
  */
 
 /** The id a cached record names: its `id` when that is a string (the seal reads no other id), else none. */
@@ -90,6 +98,33 @@ function isPlain(o: object): boolean {
   return proto === Object.prototype || proto === null;
 }
 
+/**
+ * The answers {@link sameRecord} has given in this process, keyed by the first
+ * record and then the later one. A parsed cache record is never written after
+ * it is read, so an answer holds as long as both records live (weak keys: a
+ * record nobody holds takes its answers with it). One CLI process is one
+ * command, so a pair is compared once a command however many readers scan the
+ * snapshot (`ambient --json` scans it three times: the line, the hook's block,
+ * the view's list). A test that changes a record between two scans must build
+ * a new object.
+ */
+const compared = new WeakMap<object, WeakMap<object, boolean>>();
+
+/** {@link sameRecord} for a later record against the first, asked once a pair of objects ({@link compared}). */
+function sameRecordOnce(first: unknown, later: unknown): boolean {
+  if (first === null || typeof first !== 'object' || later === null || typeof later !== 'object') return sameRecord(first, later);
+  let answers = compared.get(first);
+  if (answers === undefined) {
+    answers = new WeakMap<object, boolean>();
+    compared.set(first, answers);
+  }
+  const known = answers.get(later);
+  if (known !== undefined) return known;
+  const same = sameRecord(first, later);
+  answers.set(later, same);
+  return same;
+}
+
 /** What one scan has read of one id: its first record, and whether it is split. */
 interface Copies {
   readonly first: unknown;
@@ -120,7 +155,7 @@ export class IdCopies {
       return false;
     }
     if (!skipped) seen.read = true;
-    if (!seen.split && !sameRecord(seen.first, record)) {
+    if (!seen.split && !sameRecordOnce(seen.first, record)) {
       seen.split = true;
       if (this.splitIds === undefined) this.splitIds = [seen];
       else this.splitIds.push(seen);
