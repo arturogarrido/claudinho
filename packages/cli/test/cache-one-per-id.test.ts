@@ -196,6 +196,46 @@ describe('the live list reader: one record per match id', () => {
     expect([ids([a, CITY, b]), whole([a, CITY, b])]).toEqual([['1002'], false]);
   });
 
+  it('the comparison, value by value: null, booleans, types, array lengths and kinds, key sets, own keys, 64 levels', () => {
+    const nest = (levels: number): unknown => {
+      let v: unknown = {};
+      for (let i = 1; i < levels; i++) v = { x: v };
+      return v;
+    };
+    const own = () => JSON.parse('{"__proto__":{}}') as unknown;
+    const same: [unknown, unknown][] = [
+      [{ a: null }, { a: null }],
+      [{ b: true }, { b: true }],
+      [{ e: [1, { x: 2 }] }, { e: [1, { x: 2 }] }],
+      [own(), own()],
+      [nest(64), nest(64)],
+    ];
+    const differ: [unknown, unknown][] = [
+      [{ b: true }, { b: false }],
+      [{ m: 68 }, { m: '68' }],
+      [{ a: null }, { a: 0 }],
+      [{ e: [1] }, { e: [1, 2] }],
+      [[1], [2]],
+      [[], { length: 0 }],
+      [{ a: 1 }, { a: 1, m: 2 }],
+      [own(), { zz: {} }],
+      [nest(65), nest(65)],
+    ];
+    expect(same.map(([a, b]) => [sameRecord(a, b), sameRecord(b, a)])).toEqual(same.map(() => [true, true]));
+    expect(differ.map(([a, b]) => [sameRecord(a, b), sameRecord(b, a)])).toEqual(differ.map(() => [false, false]));
+    // Through the reader: the null the refresher writes on a match with no proven goal, and a boolean, are one record.
+    const withNull = { ...ANFIELD, lastGoal: null, flag: true };
+    expect([ids([withNull, CITY, { ...withNull }]), whole([withNull, CITY, { ...withNull }])]).toEqual([['1003', '1002'], true]);
+    // A copy missing a key is another record, in either order.
+    const { minute: _minute, ...noMinute } = ANFIELD;
+    expect([ids([ANFIELD, CITY, noMinute]), ids([noMinute, CITY, ANFIELD])]).toEqual([['1002'], ['1002']]);
+  });
+
+  it('past the 64th sealed, a record that names no id still cuts the list', () => {
+    const { list } = read([...others(64), { junk: true }]);
+    expect([list.items.length, list.truncated, list.complete]).toEqual([64, true, false]);
+  });
+
   it('the answer does not depend on the order: every order of five records gives one set of matches and one verdict', () => {
     const records: unknown[] = [CITY, ANFIELD, ANFIELD_GOAL, ANFIELD_REORDERED, { ...CITY }];
     const answers = new Set<string>();
@@ -214,6 +254,12 @@ describe('the live list reader: one record per match id', () => {
 });
 
 describe("an extra team's reader: that team's matches alone, by the same rule", () => {
+  it("past the 64th sealed, another club's record does not cut the team's list", () => {
+    const spurs = Array.from({ length: 64 }, (_, i) => ({ ...ANFIELD, id: String(3000 + i) }));
+    const { list } = read([...spurs, CITY], SPURS);
+    expect([list.items.length, list.truncated, list.complete]).toEqual([64, false, true]);
+  });
+
   it('two records of your match that differ: neither, the list not whole', () => {
     expect([ids([CITY, ANFIELD, ANFIELD_GOAL], SPURS), whole([CITY, ANFIELD, ANFIELD_GOAL], SPURS)]).toEqual([[], false]);
     expect([ids([ANFIELD_GOAL, CITY, ANFIELD], SPURS), whole([ANFIELD_GOAL, CITY, ANFIELD], SPURS)]).toEqual([[], false]);
@@ -370,6 +416,13 @@ describe('the surfaces, from a cache file that lists one match twice', () => {
       expect(surfaces([CITY, ANFIELD], over).finished).toEqual([]);
       expect(surfaces([CITY], over).finished).toEqual(['1003']);
     }
+  });
+
+  it('the in-play set reads the first 512 live records: a record in play at 100 keeps its match off the finished list, one at 513 does not', () => {
+    const won = { match: fullTime('1003', LIV, TOT, [1, 0]), at: AT };
+    const ahead = (n: number) => Array.from({ length: n }, (_, i) => ({ ...CITY, id: String(4000 + i) }));
+    expect(surfaces([...ahead(99), ANFIELD], played(won)).finished).toEqual([]);
+    expect(surfaces([...ahead(512), ANFIELD], played(won)).finished).toEqual(['1003']);
   });
 
   it("an extra team's finished list: another club's match in play carrying your finished match's id keeps it out", () => {
