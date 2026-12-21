@@ -107,6 +107,19 @@ describe('the live list reader: one record per match id', () => {
     expect([ids([ANFIELD_UNSEALABLE, CITY, ANFIELD]), whole([ANFIELD_UNSEALABLE, CITY, ANFIELD])]).toEqual([['1002'], false]);
   });
 
+  it('a finished record left in the live list still names its id there: beside the match in play, neither is listed', () => {
+    const over = fullTime('1003', LIV, TOT, [1, 0]);
+    expect([ids([CITY, over, ANFIELD]), whole([CITY, over, ANFIELD])]).toEqual([['1002'], false]);
+    expect([ids([CITY, ANFIELD, over]), whole([CITY, ANFIELD, over])]).toEqual([['1002'], false]);
+  });
+
+  it('keys in another order at any depth are the same record', () => {
+    const deepReordered = JSON.parse(JSON.stringify(ANFIELD_REORDERED)) as Match;
+    deepReordered.home = Object.fromEntries(Object.entries(ANFIELD.home).reverse()) as Match['home'];
+    deepReordered.score = { away: 0, home: 0 };
+    expect([ids([ANFIELD, CITY, deepReordered]), whole([ANFIELD, CITY, deepReordered])]).toEqual([['1003', '1002'], true]);
+  });
+
   it('an id that is not a string names no match: the record is unreadable, as before, and its sibling stays', () => {
     const numeric = { ...ANFIELD_GOAL, id: 1003 };
     expect([ids([ANFIELD, numeric]), whole([ANFIELD, numeric])]).toEqual([['1003'], false]);
@@ -299,6 +312,13 @@ describe('the surfaces, from a cache file that lists one match twice', () => {
     expect(surfaces([CITY, ANFIELD, won.match], played(won)).finished).toEqual([]);
   });
 
+  it('the finished list: one record of a match at two stamps is two different entries: neither is listed', () => {
+    const match = fullTime('1003', LIV, TOT, [1, 0]);
+    const [fresh, older] = [{ match, at: AT }, { match: { ...match }, at: iso(NOW.getTime() - 5 * MIN) }];
+    expect(surfaces([CITY], played(fresh, older)).finished).toEqual([]);
+    expect(surfaces([CITY], played(older, fresh)).finished).toEqual([]);
+  });
+
   it('the finished list: a copy that differs splits the id even when its stamp has expired or cannot be read', () => {
     const won = { match: fullTime('1003', LIV, TOT, [1, 0]), at: AT };
     const lost = fullTime('1003', LIV, TOT, [0, 1]);
@@ -345,5 +365,11 @@ describe('the surfaces, from a cache file that lists one match twice', () => {
     expect(ambient().also[0].finished).toEqual([]);
     writeState({ ...snapshot([CITY], played(won)), competition: 'uefa.champions' } as CacheState, NOW.getTime());
     expect(ambient().also[0].finished.map((m: Match) => m.id)).toEqual(['1003']);
+    // Another club's finished entry carrying your match's id splits it there too, in either order.
+    const theirs = { match: fullTime('1003', MCI, EVE, [2, 2]), at: AT };
+    for (const both of [played(won, theirs), played(theirs, won)]) {
+      writeState({ ...snapshot([CITY], both), competition: 'uefa.champions' } as CacheState, NOW.getTime());
+      expect(ambient().also[0].finished).toEqual([]);
+    }
   });
 });
