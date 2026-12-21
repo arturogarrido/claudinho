@@ -20,6 +20,8 @@
  * - an examined finished entry names its id whatever its stamp, so a copy that differs splits the id even when it has
  *   expired or its stamp cannot be read (the refresher writes one entry per id: `advancePlay`);
  * - the answer does not depend on the records' order (the record kept stands where its first copy stood).
+ * - the work: a pair of copies is compared once a command, however many readers scan the snapshot; the in-play set is
+ *   built only for a finished entry the reader lists but for that check (an extra team's, that team's own).
  *
  * Everything but the reader's own cases goes through the commands: a config file, cache files, a clock.
  */
@@ -35,6 +37,7 @@ vi.mock('node:child_process', async (importOriginal) => {
   return { ...mod, spawn: vi.fn(() => ({ unref() {} })) };
 });
 
+import { ambientView } from '../src/ambient';
 import { type CacheState, writeState } from '../src/cache';
 import { cmdAmbient, cmdHook, cmdPrompt } from '../src/commands';
 import { resolveConfig } from '../src/config';
@@ -377,6 +380,14 @@ describe('the surfaces, from a cache file that lists one match twice', () => {
     expect(surfaces([CITY, ANFIELD, won.match], played(won)).finished).toEqual([]);
   });
 
+  it('the finished list: the in-play check holds for every entry, not only the first to reach it', () => {
+    const won = { match: fullTime('1003', LIV, TOT, [1, 0]), at: AT };
+    const other = { match: fullTime('1004', MCI, EVE, [1, 1]), at: AT };
+    // The entry nothing holds in play is listed, the one a live record holds in play is not, in either order.
+    expect(surfaces([CITY, ANFIELD], played(other, won)).finished).toEqual(['1004']);
+    expect(surfaces([CITY, ANFIELD], played(won, other)).finished).toEqual(['1004']);
+  });
+
   it('the finished list: one record of a match at two stamps is two different entries: neither is listed', () => {
     const match = fullTime('1003', LIV, TOT, [1, 0]);
     const [fresh, older] = [{ match, at: AT }, { match: { ...match }, at: iso(NOW.getTime() - 5 * MIN) }];
@@ -443,5 +454,70 @@ describe('the surfaces, from a cache file that lists one match twice', () => {
       writeState({ ...snapshot([CITY], both), competition: 'uefa.champions' } as CacheState, NOW.getTime());
       expect(ambient().also[0].finished).toEqual([]);
     }
+  });
+});
+
+describe('the work the readers do on a cache file that lists one match twice', () => {
+  const AT = iso(NOW.getTime() - 2 * MIN);
+  const view = (state: CacheState, also: CacheState | undefined = undefined) =>
+    ambientView(state, {
+      now: NOW,
+      teamKind: 'club',
+      defaultCompetition: false,
+      ...(also ? { also: [{ competition: 'uefa.champions', team: SPURS, state: also, defaultCompetition: false, teamKind: 'club' as const }] } : {}),
+    });
+
+  it('a pair of copies is compared once a command, however many readers scan the snapshot', () => {
+    let reads = 0;
+    // A key the seal never reads, inside each copy: each read is the comparison's. The same value at every read.
+    const note = () => {
+      const o = {};
+      Object.defineProperty(o, 'x', {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return 1;
+        },
+      });
+      return o;
+    };
+    const [a, b] = [{ ...ANFIELD, note: note() }, { ...ANFIELD, note: note() }];
+    // The line, the hook's block and the view's own list each scan the snapshot.
+    const v = view(snapshot([a, CITY, b]));
+    expect(v.live.items.map((m) => m.id)).toEqual(['1003', '1002']);
+    expect(v.context).toContain('Liverpool');
+    expect(reads).toBe(2);
+  });
+
+  it("an extra team's finished list: another club's entry builds no in-play set, the team's own entry does", () => {
+    let reads = 0;
+    // Past the display window: the live list's own scan reads none of these; only the in-play set does.
+    const counted = Array.from({ length: 512 }, (_, i) => {
+      const rec: Record<string, unknown> = { ...CITY };
+      const id = String(5000 + i);
+      Object.defineProperty(rec, 'id', {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return id;
+        },
+      });
+      return rec;
+    });
+    const stale = iso(NOW.getTime() - 6 * MIN);
+    // Another club's finished match whose sides carry no provider id: the raw team check cannot tell it is theirs.
+    const bare = (side: Side) => ({ code: side.code, name: side.name }) as unknown as Side;
+    const theirs = { match: fullTime('1004', bare(MCI), bare(EVE), [1, 1]), at: AT };
+    const yours = { match: fullTime('1003', LIV, TOT, [1, 0]), at: AT };
+    const extra = (entry: { match: Match; at: string }) =>
+      snapshot(counted, { updatedAt: stale, competition: 'uefa.champions', play: { seen: [], finished: [entry] } } as Partial<CacheState>);
+
+    const one = view(snapshot([CITY]), extra(theirs));
+    expect(one.also?.[0]?.finished).toEqual([]);
+    expect(reads).toBe(0);
+
+    const two = view(snapshot([CITY]), extra(yours));
+    expect(two.also?.[0]?.finished.map((m) => m.id)).toEqual(['1003']);
+    expect(reads).toBeGreaterThan(0);
   });
 });
