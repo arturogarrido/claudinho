@@ -549,7 +549,7 @@ export function liveMatchesFromCache(
   /** An extra team's reader: that team's matches alone. Another club's is examined, never sealed, and is no reason to call the list incomplete. */
   team?: Pin,
 ): BoundedList<Match> {
-  return liveRecordsFromCache(state, nowMs, kind, team).list;
+  return scanLive(state, nowMs, kind, team).list;
 }
 
 /** Each extra team's live matches, from its own snapshot: what the line, the hook and `vibe` add to the main list. */
@@ -585,9 +585,36 @@ export function liveListsWhole(main: SnapshotLive, also: readonly AlsoLive[], no
  * {@link liveMatchesFromCache}, with the cached record each sealed match was
  * made from (`sources[i]` for `list.items[i]`), for the one reader that reads a
  * field the seal does not carry: the ambient view's `lastGoal`, which it
- * re-seals itself. The list is the same list, by the same rules. And `named`:
- * every id an examined record named, kept or refused (the ambient view lists
- * none of them as finished).
+ * re-seals itself. The list is the same list, by the same rules. And `inPlay`:
+ * the id of every examined record that reads as in play (it passes the cheap
+ * test: a live status and a code on both sides), whether or not it seals, and
+ * whether or not an extra team's reader skips it as another club's, which the
+ * ambient view lists none of as finished. A finished record left in the live
+ * list is not in play there, and keeps nothing out.
+ */
+export function liveRecordsFromCache(
+  state: CacheState | undefined,
+  nowMs: number,
+  kind: TeamKind,
+  team?: Pin,
+): { list: BoundedList<Match>; sources: readonly object[]; inPlay: ReadonlySet<string> } {
+  const inPlay = new Set<string>();
+  return { ...scanLive(state, nowMs, kind, team, inPlay), inPlay };
+}
+
+/** The live reader's cheap test, before any seal: a record that reads as in play (a live status, a code on both sides). */
+function readsInPlay(raw: unknown): raw is object {
+  if (!raw || typeof raw !== 'object') return false;
+  const m = raw as Match;
+  return isLive(m.status) && !!m.home?.code && !!m.away?.code;
+}
+
+/**
+ * THE live list's scan, for {@link liveMatchesFromCache} and
+ * {@link liveRecordsFromCache}. `inPlay`, when the caller keeps it (the
+ * ambient view, alone): filled with the id of every examined record that
+ * reads as in play ({@link readsInPlay}); the statusline and the hook pay for
+ * no such set.
  *
  * One record per match id (`onePerId.ts`): every examined record whose `id` is
  * a string names it, before an extra team's reader skips it as another club's;
@@ -597,16 +624,17 @@ export function liveListsWhole(main: SnapshotLive, also: readonly AlsoLive[], no
  * and the list is then not whole unless every record of it was another club's
  * skipped by an extra team's reader.
  */
-export function liveRecordsFromCache(
+function scanLive(
   state: CacheState | undefined,
   nowMs: number,
   kind: TeamKind,
-  team?: Pin,
-): { list: BoundedList<Match>; sources: readonly object[]; named: ReadonlySet<string> } {
+  team: Pin | undefined,
+  inPlay?: Set<string>,
+): { list: BoundedList<Match>; sources: readonly object[] } {
   const fresh = state && ageMs(state, nowMs) < DISPLAY_STALE_MS;
   const rawLive = fresh ? state?.live : [];
   if (!Array.isArray(rawLive)) {
-    return { list: { items: [], total: 0, shown: 0, truncated: false, complete: false }, sources: [], named: new Set() };
+    return { list: { items: [], total: 0, shown: 0, truncated: false, complete: false }, sources: [] };
   }
   const liveArr = rawLive;
 
@@ -636,18 +664,16 @@ export function liveRecordsFromCache(
     const others = team !== undefined && isOthersMatch(raw, team);
     // The id is named before the skip: a later record of it is compared with the first, and read no further.
     const id = namedId(raw);
+    // In play, sealed or not, another club's or not, a first copy or a later one.
+    if (inPlay !== undefined && id !== undefined && readsInPlay(raw)) inPlay.add(id);
     if (id !== undefined && copies.repeats(id, raw, others)) continue;
     if (others) continue;
-    if (!raw || typeof raw !== 'object') {
+    // Cheap test first: it costs nothing and skips most junk without sealing.
+    if (!readsInPlay(raw)) {
       readable = false;
       continue;
     }
     const m = raw as Match;
-    // Cheap test first: it costs nothing and skips most junk without sealing.
-    if (!isLive(m.status) || !m.home?.code || !m.away?.code) {
-      readable = false;
-      continue;
-    }
     const sealed = parsedValue(parseCachedMatch(m, { events: false, teamKind: kind }));
     if (sealed) sealedCount++;
     // One that sealed and is not the team's is another club's, or does not say whose it is (a side with no id): the list
@@ -676,7 +702,6 @@ export function liveRecordsFromCache(
       complete,
     },
     sources: keep ? sources.filter((_, k) => keep[k]) : sources,
-    named: copies.named(),
   };
 }
 

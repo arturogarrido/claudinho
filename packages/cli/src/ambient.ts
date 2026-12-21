@@ -84,7 +84,9 @@ function lastGoalOf(m: Match, raw: unknown): MatchEvent | null {
  * future is not believed. Bounded before any per-entry work; each record
  * sealed by the live records' constructor (`events: false`, the competition's
  * kind), status `FT` with a score; never one whose id an examined live record
- * names (`live`: kept or refused), one record per id (`onePerId.ts`: every
+ * holds in play (`inPlay`: it passes the live reader's cheap test, sealed or
+ * not, another club's or not; a finished record left in the live list keeps
+ * nothing out), one record per id (`onePerId.ts`: every
  * examined entry whose `match.id` is a string names it, before its stamp is
  * read or an extra team's reader skips it; a later entry of an id is compared
  * whole, `{ match, at }`, with the first, never sealed; an id whose entries
@@ -96,7 +98,7 @@ function finishedFromCache(
   state: CacheState | undefined,
   nowMs: number,
   kind: TeamKind,
-  live: ReadonlySet<string>,
+  inPlay: ReadonlySet<string>,
   team?: Pin,
 ): Match[] {
   if (state?.liveComplete !== true) return [];
@@ -115,7 +117,7 @@ function finishedFromCache(
     if (atMs > nowMs || nowMs - atMs >= FINISHED_TTL_MS) continue;
     if (others) continue;
     const sealed = parsedValue(parseCachedMatch(match, { events: false, teamKind: kind }));
-    if (sealed?.status !== 'FT' || !sealed.score || live.has(sealed.id)) continue;
+    if (sealed?.status !== 'FT' || !sealed.score || inPlay.has(sealed.id)) continue;
     if (team !== undefined && !isPicked(sealed, { team })) continue;
     out.push(sealed);
   }
@@ -168,7 +170,7 @@ function snapshotRead(state: CacheState | undefined, opts: SnapshotOpts): Snapsh
   // roster names on the bundled competition.
   const hookOpts = { flags: opts.flags, pin: defaultCompetition };
 
-  const { list, sources, named } = liveRecordsFromCache(state, nowMs, kind, team);
+  const { list, sources, inPlay } = liveRecordsFromCache(state, nowMs, kind, team);
   // Each sealed record's stored `lastGoal`, re-sealed by core's one event
   // constructor and kept only as a scoring event of its own side (one object
   // per listed record, at most the list's cap); any other value is null.
@@ -194,12 +196,12 @@ function snapshotRead(state: CacheState | undefined, opts: SnapshotOpts): Snapsh
   const age = stampAgeMs(state?.updatedAt, nowMs);
   const stamp = state && Number.isFinite(age) ? Date.parse(state.updatedAt) : undefined;
   const staleAt = stamp === undefined ? undefined : new Date(stamp + DISPLAY_STALE_MS);
-  // The finished records, each for its own ten minutes (not the display window), none an examined live record names.
+  // The finished records, each for its own ten minutes (not the display window), none a live record holds in play.
   const finished: AmbientFinishedMatch[] = finishedFromCache(
     state,
     nowMs,
     kind,
-    named,
+    inPlay,
     team,
   ).map((m) => ({ ...m, pinnedSide: pinnedSideOf(m, pin), names: hookNames(m, defaultCompetition), line: hookLine(m, hookOpts) }));
   // The list is current when the reader's window holds the snapshot, the

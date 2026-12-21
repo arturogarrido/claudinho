@@ -103,9 +103,4 @@ export class IdCopies {
     for (const id of this.split) if (this.unskipped.has(id)) return true;
     return false;
   }
-
-  /** Every id an examined record named, kept or refused. */
-  named(): ReadonlySet<string> {
-    return new Set(this.first.keys());
-  }
 }
