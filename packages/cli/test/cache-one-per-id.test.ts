@@ -1,0 +1,253 @@
+/**
+ * A cached list that holds one match more than once. The provider's parser never writes one (it omits a second record
+ * of an id), and the refresher replaces the live slice whole; a cache file written by hand, or damaged, can. Before
+ * this, the hot-path readers kept every copy (the live list) or the first (the record of play's finished list), so a
+ * file holding 0-0 and 0-1 for one match, reordered between two readings, made the plugin play the goal moment again
+ * and again (PR #266 round 1; seven such cases in PR #286).
+ *
+ * The rule, for the live list (`liveRecordsFromCache`, which the statusline, the hook, `vibe` and `ambient --json`
+ * read) and the finished list (`ambient --json`'s `finished`):
+ * - every examined record whose `id` is a string names that id (the seal reads no other id), whether it seals, does
+ *   not seal, or is one an extra team's reader skips as another club's;
+ * - an id named more than once gives ONE record when every copy is the same record (equal as JSON, keys in any
+ *   order), and NONE when any two differ; the list is then not whole (`complete: false`), unless every copy was one
+ *   an extra team's reader skips as another club's;
+ * - a later copy is compared, never sealed, and takes no place among the 64 sealed records;
+ * - no id that any examined live record names is listed as finished;
+ * - the answer does not depend on the records' order (the record kept stands where its first copy stood).
+ *
+ * Everything but the reader's own cases goes through the commands: a config file, cache files, a clock.
+ */
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Match, Pin } from '@claudinho/core';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// No case starts a process: the refresher is someone else's test.
+vi.mock('node:child_process', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('node:child_process')>();
+  return { ...mod, spawn: vi.fn(() => ({ unref() {} })) };
+});
+
+import { type CacheState, writeState } from '../src/cache';
+import { cmdAmbient, cmdHook, cmdPrompt } from '../src/commands';
+import { resolveConfig } from '../src/config';
+import { makeT } from '../src/i18n';
+import { liveRecordsFromCache } from '../src/statusline';
+
+const MIN = 60_000;
+const NOW = new Date('2026-12-09T19:07:00.000Z');
+const iso = (ms: number) => new Date(ms).toISOString();
+
+const team = (id: number, code: string, name: string) => ({ id: `espn:${id}`, code, name });
+const MCI = team(382, 'MCI', 'Manchester City');
+const EVE = team(368, 'EVE', 'Everton');
+const LIV = team(364, 'LIV', 'Liverpool');
+const TOT = team(367, 'TOT', 'Tottenham Hotspur');
+type Side = ReturnType<typeof team>;
+
+const fixture = (id: string, home: Side, away: Side, kickoff: number, over: Partial<Match> = {}): Match => ({
+  id,
+  stage: 'REGULAR',
+  kickoff: iso(kickoff),
+  venue: 'A Ground',
+  home,
+  away,
+  status: 'SCHEDULED',
+  updatedAt: NOW.toISOString(),
+  ...over,
+});
+const inPlay = (id: string, home: Side, away: Side, score: [number, number], minute: number): Match =>
+  fixture(id, home, away, NOW.getTime() - minute * MIN, { status: 'LIVE', minute, score: { home: score[0], away: score[1] } });
+const fullTime = (id: string, home: Side, away: Side, score: [number, number]): Match =>
+  fixture(id, home, away, NOW.getTime() - 110 * MIN, { status: 'FT', score: { home: score[0], away: score[1] } });
+
+const CITY = inPlay('1002', MCI, EVE, [2, 1], 70);
+const ANFIELD = inPlay('1003', LIV, TOT, [0, 0], 68);
+/** The same match a minute later, one goal on: a second record of id 1003 that differs. */
+const ANFIELD_GOAL = inPlay('1003', LIV, TOT, [0, 1], 69);
+/** ANFIELD with its keys in the reverse order: the same record. */
+const ANFIELD_REORDERED = Object.fromEntries(Object.entries(ANFIELD).reverse()) as unknown as Match;
+/** A record of id 1003 that passes the cheap shape test and does not seal (its kickoff is no timestamp). */
+const ANFIELD_UNSEALABLE = { ...ANFIELD_GOAL, kickoff: 'not a time' } as Match;
+/** Another club's match that carries id 1003. */
+const CITY_AS_1003 = { ...CITY, id: '1003' };
+const SPURS: Pin = { id: TOT.id, code: TOT.code, name: TOT.name };
+
+/** A snapshot read just now, its live list as given. */
+const snapshot = (live: unknown[], over: Partial<CacheState> = {}): CacheState =>
+  ({ updatedAt: NOW.toISOString(), live, liveComplete: true, degraded: false, source: 'espn', competition: 'eng.1', ...over }) as CacheState;
+const read = (live: unknown[], pin?: Pin) => liveRecordsFromCache(snapshot(live), NOW.getTime(), 'club', pin);
+const ids = (live: unknown[], pin?: Pin) => read(live, pin).list.items.map((m) => m.id);
+const whole = (live: unknown[], pin?: Pin) => read(live, pin).list.complete;
+
+describe('the live list reader: one record per match id', () => {
+  it('two records of one id that differ: neither, the list not whole, in either order; the other match stays', () => {
+    for (const live of [
+      [CITY, ANFIELD, ANFIELD_GOAL],
+      [ANFIELD_GOAL, CITY, ANFIELD],
+      [ANFIELD, ANFIELD_GOAL, CITY],
+    ]) {
+      expect([ids(live), whole(live)]).toEqual([['1002'], false]);
+    }
+  });
+
+  it('two copies of one record, keys in another order: one record, where the first stood, and the list still whole', () => {
+    expect([ids([ANFIELD, CITY, ANFIELD_REORDERED]), whole([ANFIELD, CITY, ANFIELD_REORDERED])]).toEqual([['1003', '1002'], true]);
+    expect([ids([CITY, ANFIELD_REORDERED, ANFIELD]), whole([CITY, ANFIELD_REORDERED, ANFIELD])]).toEqual([['1002', '1003'], true]);
+  });
+
+  it('a record that seals and one of its id that does not: neither, in either order', () => {
+    expect([ids([CITY, ANFIELD, ANFIELD_UNSEALABLE]), whole([CITY, ANFIELD, ANFIELD_UNSEALABLE])]).toEqual([['1002'], false]);
+    expect([ids([ANFIELD_UNSEALABLE, CITY, ANFIELD]), whole([ANFIELD_UNSEALABLE, CITY, ANFIELD])]).toEqual([['1002'], false]);
+  });
+
+  it('an id that is not a string names no match: the record is unreadable, as before, and its sibling stays', () => {
+    const numeric = { ...ANFIELD_GOAL, id: 1003 };
+    expect([ids([ANFIELD, numeric]), whole([ANFIELD, numeric])]).toEqual([['1003'], false]);
+  });
+
+  it('each record kept comes with the record it was sealed from (the ambient view re-seals its last goal from it)', () => {
+    const { list, sources } = read([ANFIELD, CITY, ANFIELD_REORDERED, ANFIELD_GOAL, CITY]);
+    expect(list.items.map((m) => m.id)).toEqual(['1002']);
+    expect(sources.map((s) => (s as Match).id)).toEqual(['1002']);
+    const two = read([ANFIELD, CITY, ANFIELD_REORDERED]);
+    expect(two.sources.map((s) => (s as Match).id)).toEqual(two.list.items.map((m) => m.id));
+  });
+
+  it('copies of one record take no place among the 64 sealed: a live match after 65 copies is still read', () => {
+    const live = [...Array.from({ length: 65 }, () => ANFIELD), CITY];
+    expect([ids(live), whole(live)]).toEqual([['1003', '1002'], true]);
+  });
+
+  it('the answer does not depend on the order: every order of five records gives one set of matches and one verdict', () => {
+    const records: unknown[] = [CITY, ANFIELD, ANFIELD_GOAL, ANFIELD_REORDERED, { ...CITY }];
+    const answers = new Set<string>();
+    const permute = (rest: unknown[], taken: unknown[]): void => {
+      if (rest.length === 0) {
+        const { list } = read(taken);
+        answers.add(JSON.stringify([[...list.items].sort((a, b) => a.id.localeCompare(b.id)), list.complete]));
+        return;
+      }
+      for (const [i, r] of rest.entries()) permute([...rest.slice(0, i), ...rest.slice(i + 1)], [...taken, r]);
+    };
+    permute(records, []);
+    expect(answers.size).toBe(1);
+    expect(ids(records)).toEqual(['1002']);
+  });
+});
+
+describe("an extra team's reader: that team's matches alone, by the same rule", () => {
+  it('two records of your match that differ: neither, the list not whole', () => {
+    expect([ids([CITY, ANFIELD, ANFIELD_GOAL], SPURS), whole([CITY, ANFIELD, ANFIELD_GOAL], SPURS)]).toEqual([[], false]);
+    expect([ids([ANFIELD_GOAL, CITY, ANFIELD], SPURS), whole([ANFIELD_GOAL, CITY, ANFIELD], SPURS)]).toEqual([[], false]);
+  });
+
+  it("two records of another club's match that differ: your match stands, the list whole", () => {
+    const live = [ANFIELD, CITY, { ...CITY, score: { home: 3, away: 1 } }];
+    expect([ids(live, SPURS), whole(live, SPURS)]).toEqual([['1003'], true]);
+  });
+
+  it("another club's match carrying your match's id: neither, in either order", () => {
+    expect([ids([ANFIELD, CITY_AS_1003], SPURS), whole([ANFIELD, CITY_AS_1003], SPURS)]).toEqual([[], false]);
+    expect([ids([CITY_AS_1003, ANFIELD], SPURS), whole([CITY_AS_1003, ANFIELD], SPURS)]).toEqual([[], false]);
+  });
+});
+
+let tmp: string;
+const ENV = ['XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'CLAUDINHO_COMPETITION', 'CLAUDINHO_TEAM', 'CLAUDINHO_LANG', 'CLAUDINHO_FLAGS', 'CLAUDINHO_MAX', 'CLAUDINHO_COMPACT', 'CLAUDINHO_AMBIENT_ALSO', 'LANG'] as const;
+const saved: Record<string, string | undefined> = {};
+const outSpy = vi.spyOn(process.stdout, 'write');
+let writes: string[] = [];
+
+/** The Premier League followed, no team pinned; its snapshot as given, read just now. */
+const seed = (live: unknown[], over: Partial<CacheState> = {}) => {
+  mkdirSync(join(tmp, 'config', 'claudinho'), { recursive: true });
+  writeFileSync(join(tmp, 'config', 'claudinho', 'config.json'), JSON.stringify({ version: 1, competition: 'eng.1' }));
+  writeState(snapshot(live, over), NOW.getTime());
+};
+const ctx = (json = false) => {
+  const cfg = resolveConfig({ tz: 'America/Los_Angeles', color: false, source: 'espn', flavor: 'off', lang: 'en', json });
+  return { cfg, t: makeT(cfg.lang), now: NOW };
+};
+const printed = (run: () => void): string => {
+  writes = [];
+  run();
+  return writes.join('');
+};
+const line = () => printed(() => cmdPrompt(ctx(), { cursor: undefined })).trimEnd();
+const hook = () => printed(() => cmdHook(ctx())).trimEnd();
+// biome-ignore lint/suspicious/noExplicitAny: the printed object, read as a program reads it.
+const ambient = (): any => JSON.parse(printed(() => cmdAmbient(ctx(true), {})));
+
+describe('the surfaces, from a cache file that lists one match twice', () => {
+  beforeEach(() => {
+    tmp = mkdtempSync(join(tmpdir(), 'claudinho-one-per-id-'));
+    for (const k of ENV) {
+      saved[k] = process.env[k];
+      delete process.env[k];
+    }
+    process.env.XDG_CONFIG_HOME = join(tmp, 'config');
+    process.env.XDG_CACHE_HOME = join(tmp, 'cache');
+    process.env.CLAUDINHO_FLAGS = 'off';
+    outSpy.mockImplementation((c: unknown) => {
+      writes.push(String(c));
+      return true;
+    });
+  });
+  afterEach(() => {
+    outSpy.mockReset();
+    for (const k of ENV) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+    rmSync(tmp, { recursive: true, force: true });
+  });
+
+  /** What every hot-path surface prints for this live list. */
+  const surfaces = (live: unknown[], over: Partial<CacheState> = {}) => {
+    seed(live, over);
+    const view = ambient();
+    return {
+      line: line(),
+      hook: hook(),
+      live: view.live.items.map((m: Match) => m.id),
+      complete: view.live.complete,
+      finished: view.finished.map((m: Match) => m.id),
+    };
+  };
+
+  it('the statusline, the hook and `ambient --json` name neither score of the match, and say the same in either order', () => {
+    const one = surfaces([CITY, ANFIELD, ANFIELD_GOAL]);
+    const other = surfaces([ANFIELD_GOAL, CITY, ANFIELD]);
+    expect(other).toEqual(one);
+    expect([one.live, one.complete]).toEqual([['1002'], false]);
+    for (const text of [one.line, one.hook]) {
+      expect(text).toContain('MCI');
+      expect(text).not.toMatch(/LIV|TOT|Liverpool|Tottenham/);
+    }
+  });
+
+  const played = (...finished: Array<{ match: Match; at: string }>) => ({ play: { seen: [], finished } }) as Partial<CacheState>;
+  const AT = iso(NOW.getTime() - 2 * MIN);
+
+  it('the finished list: two entries of one match that differ list neither, in either order', () => {
+    const won = { match: fullTime('1003', LIV, TOT, [1, 0]), at: AT };
+    const lost = { match: fullTime('1003', LIV, TOT, [0, 1]), at: AT };
+    expect(surfaces([CITY], played(won, lost)).finished).toEqual([]);
+    expect(surfaces([CITY], played(lost, won)).finished).toEqual([]);
+  });
+
+  it('the finished list: two copies of one entry list it once', () => {
+    const won = { match: fullTime('1003', LIV, TOT, [1, 0]), at: AT };
+    expect(surfaces([CITY], played(won, { ...won, match: { ...won.match } })).finished).toEqual(['1003']);
+  });
+
+  it('the finished list: a match any live record names is not listed finished, a refused one or an unreadable one included', () => {
+    const won = { match: fullTime('1003', LIV, TOT, [1, 0]), at: AT };
+    expect(surfaces([CITY, ANFIELD, ANFIELD_GOAL], played(won)).finished).toEqual([]);
+    expect(surfaces([CITY, ANFIELD_UNSEALABLE], played(won)).finished).toEqual([]);
+    expect(surfaces([CITY], played(won)).finished).toEqual(['1003']);
+  });
+});
