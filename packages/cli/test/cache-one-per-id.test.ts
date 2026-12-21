@@ -9,12 +9,14 @@
  * read) and the finished list (`ambient --json`'s `finished`):
  * - every examined record whose `id` is a string names that id (the seal reads no other id), whether it seals, does
  *   not seal, or is one an extra team's reader skips as another club's;
- * - an id named more than once gives ONE record when every copy is the same record (equal as JSON, keys in any
- *   order), and NONE when any two differ; the list is then not whole (`complete: false`), unless every copy was one
- *   an extra team's reader skips as another club's;
- * - a later copy is compared, never sealed, and takes no place among the 64 sealed records;
+ * - an id named more than once gives ONE record when every copy is the same record (the same values, keys in any
+ *   order; nested past 64 levels, never the same), and NONE when any two differ; the list is then not whole
+ *   (`complete: false`), unless every copy was one an extra team's reader skips as another club's;
+ * - a later copy is compared, never sealed, and takes no place among the 64 sealed records; past the 64th sealed the
+ *   reader still examines (to 512): it names ids, compares copies and reads what is in play, and seals nothing new;
  * - no id that an examined live record holds IN PLAY (a live status and both codes, sealed or not, skipped as another
- *   club's or not) is listed as finished; a finished record left in the live list keeps nothing out;
+ *   club's or not, at any snapshot age) is listed as finished; a finished record left in the live list keeps nothing
+ *   out;
  * - an examined finished entry names its id whatever its stamp, so a copy that differs splits the id even when it has
  *   expired or its stamp cannot be read (the refresher writes one entry per id: `advancePlay`);
  * - the answer does not depend on the records' order (the record kept stands where its first copy stood).
