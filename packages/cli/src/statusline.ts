@@ -37,6 +37,7 @@ import {
   t as i18n,
 } from '@claudinho/core';
 import { ageMs, type CacheState } from './cache';
+import { IdCopies, namedId } from './onePerId';
 import { playRecordIds } from './play';
 import { scheduleGateOpen, scheduleView } from './scheduleSlice';
 
@@ -584,18 +585,28 @@ export function liveListsWhole(main: SnapshotLive, also: readonly AlsoLive[], no
  * {@link liveMatchesFromCache}, with the cached record each sealed match was
  * made from (`sources[i]` for `list.items[i]`), for the one reader that reads a
  * field the seal does not carry: the ambient view's `lastGoal`, which it
- * re-seals itself. The list is the same list, by the same rules.
+ * re-seals itself. The list is the same list, by the same rules. And `named`:
+ * every id an examined record named, kept or refused (the ambient view lists
+ * none of them as finished).
+ *
+ * One record per match id (`onePerId.ts`): every examined record whose `id` is
+ * a string names it, before an extra team's reader skips it as another club's;
+ * a later record of an id is compared with the first, never sealed, and takes
+ * no place among the {@link MAX_LIVE_CONSIDERED} sealed (it is one of the
+ * {@link MAX_LIVE_EXAMINED} examined); an id whose records differ gives none,
+ * and the list is then not whole unless every record of it was another club's
+ * skipped by an extra team's reader.
  */
 export function liveRecordsFromCache(
   state: CacheState | undefined,
   nowMs: number,
   kind: TeamKind,
   team?: Pin,
-): { list: BoundedList<Match>; sources: readonly object[] } {
+): { list: BoundedList<Match>; sources: readonly object[]; named: ReadonlySet<string> } {
   const fresh = state && ageMs(state, nowMs) < DISPLAY_STALE_MS;
   const rawLive = fresh ? state?.live : [];
   if (!Array.isArray(rawLive)) {
-    return { list: { items: [], total: 0, shown: 0, truncated: false, complete: false }, sources: [] };
+    return { list: { items: [], total: 0, shown: 0, truncated: false, complete: false }, sources: [], named: new Set() };
   }
   const liveArr = rawLive;
 
@@ -613,6 +624,7 @@ export function liveRecordsFromCache(
   // RESULTS keeps a real match from being crowded out by junk.
   const out: Match[] = [];
   const sources: object[] = [];
+  const copies = new IdCopies();
   let inspected = 0;
   // Every record that sealed, kept or not: an extra team's reader pays for the ones that turn out another club's.
   let sealedCount = 0;
@@ -621,7 +633,11 @@ export function liveRecordsFromCache(
     if (sealedCount >= MAX_LIVE_CONSIDERED || inspected >= MAX_LIVE_EXAMINED) break;
     inspected++;
     const raw = liveArr[i];
-    if (team !== undefined && isOthersMatch(raw, team)) continue;
+    const others = team !== undefined && isOthersMatch(raw, team);
+    // The id is named before the skip: a later record of it is compared with the first, and read no further.
+    const id = namedId(raw);
+    if (id !== undefined && copies.repeats(id, raw, others)) continue;
+    if (others) continue;
     if (!raw || typeof raw !== 'object') {
       readable = false;
       continue;
@@ -641,20 +657,26 @@ export function liveRecordsFromCache(
       sources.push(raw);
     } else if (!sealed || (team?.id !== undefined && !isOthersMatch(sealed, team))) readable = false;
   }
+  // An id whose records differ gives none of them, each kept match with its record (the seal keeps the id it read, so
+  // a kept match's id is its record's).
+  const keep = copies.anySplit ? out.map((m) => !copies.isSplit(m.id)) : undefined;
+  const items = keep ? out.filter((_, k) => keep[k]) : out;
+  if (copies.splitRead) readable = false;
   const exhausted = inspected === liveArr.length;
   const complete = exhausted && readable;
 
   return {
     list: {
-      items: out,
-      total: out.length,
-      shown: out.length,
+      items,
+      total: items.length,
+      shown: items.length,
       truncated: !exhausted,
       // False when we stopped early or a record was unreadable. In either case an
       // empty list must not render as the authoritative "nothing is on".
       complete,
     },
-    sources,
+    sources: keep ? sources.filter((_, k) => keep[k]) : sources,
+    named: copies.named(),
   };
 }
 

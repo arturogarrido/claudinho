@@ -9,6 +9,7 @@ import type { AmbientAlso, AmbientFinishedMatch, AmbientMatch, AmbientView, Comp
 import { isPinnedSide, parseCachedMatch, parsedValue, sealEvent, selectedCompetition, selectionExtras, takeBounded } from '@claudinho/core';
 import { type CacheState, stampAgeMs, validStamp } from './cache';
 import { hookLine, hookNames, renderHook } from './hook';
+import { IdCopies, namedId } from './onePerId';
 import { FINISHED_TTL_MS, MAX_PLAY, playRecordIds } from './play';
 import {
   type AlsoTeam,
@@ -82,9 +83,14 @@ function lastGoalOf(m: Match, raw: unknown): MatchEvent | null {
  * while its entries are still inside their own ten minutes); a stamp in the
  * future is not believed. Bounded before any per-entry work; each record
  * sealed by the live records' constructor (`events: false`, the competition's
- * kind), status `FT` with a score; never one the live list holds, never one id
- * twice. A malformed slice or entry lists nothing for it, and never throws. An
- * extra team's (`team`): that team's alone, another club's never sealed.
+ * kind), status `FT` with a score; never one whose id an examined live record
+ * names (`live`: kept or refused), one record per id (`onePerId.ts`: every
+ * examined entry whose `match.id` is a string names it, before its stamp is
+ * read or an extra team's reader skips it; a later entry of an id is compared
+ * whole, `{ match, at }`, with the first, never sealed; an id whose entries
+ * differ lists none). A malformed slice or entry lists nothing for it, and
+ * never throws. An extra team's (`team`): that team's alone, another club's
+ * never sealed.
  */
 function finishedFromCache(
   state: CacheState | undefined,
@@ -97,21 +103,23 @@ function finishedFromCache(
   const play = state.play as unknown;
   if (!play || typeof play !== 'object' || Array.isArray(play)) return [];
   const out: Match[] = [];
-  const ids = new Set<string>();
+  const copies = new IdCopies();
   for (const raw of takeBounded<unknown>((play as { finished?: unknown }).finished, MAX_PLAY)) {
     if (!raw || typeof raw !== 'object') continue;
     const { match, at } = raw as { match?: unknown; at?: unknown };
+    const others = team !== undefined && isOthersMatch(match, team);
+    const id = namedId(match);
+    if (id !== undefined && copies.repeats(id, raw, others)) continue;
     if (!validStamp(at)) continue;
     const atMs = Date.parse(at);
     if (atMs > nowMs || nowMs - atMs >= FINISHED_TTL_MS) continue;
-    if (team !== undefined && isOthersMatch(match, team)) continue;
+    if (others) continue;
     const sealed = parsedValue(parseCachedMatch(match, { events: false, teamKind: kind }));
-    if (sealed?.status !== 'FT' || !sealed.score || live.has(sealed.id) || ids.has(sealed.id)) continue;
+    if (sealed?.status !== 'FT' || !sealed.score || live.has(sealed.id)) continue;
     if (team !== undefined && !isPicked(sealed, { team })) continue;
-    ids.add(sealed.id);
     out.push(sealed);
   }
-  return out;
+  return copies.anySplit ? out.filter((m) => !copies.isSplit(m.id)) : out;
 }
 
 /** What one followed competition's snapshot says: the keys the view and each of its `also` entries share. */
@@ -160,7 +168,7 @@ function snapshotRead(state: CacheState | undefined, opts: SnapshotOpts): Snapsh
   // roster names on the bundled competition.
   const hookOpts = { flags: opts.flags, pin: defaultCompetition };
 
-  const { list, sources } = liveRecordsFromCache(state, nowMs, kind, team);
+  const { list, sources, named } = liveRecordsFromCache(state, nowMs, kind, team);
   // Each sealed record's stored `lastGoal`, re-sealed by core's one event
   // constructor and kept only as a scoring event of its own side (one object
   // per listed record, at most the list's cap); any other value is null.
@@ -186,12 +194,12 @@ function snapshotRead(state: CacheState | undefined, opts: SnapshotOpts): Snapsh
   const age = stampAgeMs(state?.updatedAt, nowMs);
   const stamp = state && Number.isFinite(age) ? Date.parse(state.updatedAt) : undefined;
   const staleAt = stamp === undefined ? undefined : new Date(stamp + DISPLAY_STALE_MS);
-  // The finished records, each for its own ten minutes (not the display window).
+  // The finished records, each for its own ten minutes (not the display window), none an examined live record names.
   const finished: AmbientFinishedMatch[] = finishedFromCache(
     state,
     nowMs,
     kind,
-    new Set(list.items.map((m) => m.id)),
+    named,
     team,
   ).map((m) => ({ ...m, pinnedSide: pinnedSideOf(m, pin), names: hookNames(m, defaultCompetition), line: hookLine(m, hookOpts) }));
   // The list is current when the reader's window holds the snapshot, the
