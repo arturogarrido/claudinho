@@ -96,6 +96,13 @@ describe('`next` is never a match the same view lists in `live`', () => {
     expect(views(snapshot([m, NEXT_WEEK], [playing(m)]))).toEqual(both(LINE, ['1'], '2'));
   });
 
+  it('two of the team\'s in play, both still ahead in the schedule: neither, in either order of the list', () => {
+    const [one, other] = [today(5), fixture('3', MCI, TOT, T + 10 * MIN)];
+    for (const live of [[one, other], [other, one]]) {
+      expect(views(snapshot([one, other, NEXT_WEEK], live.map(playing))).map((v) => v.next)).toEqual(['2', '2']);
+    }
+  });
+
   it('with nothing after it, there is no next match', () => {
     const m = today(5);
     expect(views(snapshot([m], [playing(m)])).map((v) => v.next)).toEqual([undefined, undefined]);
