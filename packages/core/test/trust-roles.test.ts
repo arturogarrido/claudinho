@@ -185,16 +185,18 @@ describe('property: a flag is generated from the bundled map, never accepted', (
 // ---------------------------------------------------------------------------
 describe('property: every collection is bounded before it is processed', () => {
   it('bounds work, not just output', () => {
-    let read = 0;
-    const records = Array.from({ length: 1_000 }, (_, i) => ({
-      get n() {
-        read++;
-        return i;
+    // The first record past the cap says when it is read, so a walk of the whole
+    // list that is cut afterwards fails too.
+    const records = Array.from({ length: 1_000 }, (_, i) => i);
+    let readPastTheCap = false;
+    Object.defineProperty(records, 128, {
+      get() {
+        readPastTheCap = true;
+        return 128;
       },
-    }));
-    const taken = takeBounded<{ n: number }>(records, 128).map((r) => r.n);
-    expect(taken).toEqual(Array.from({ length: 128 }, (_, i) => i));
-    expect(read).toBe(128);
+    });
+    expect(takeBounded<number>(records, 128)).toEqual(Array.from({ length: 128 }, (_, i) => i));
+    expect(readPastTheCap).toBe(false);
   });
 
   it('takeBounded is total over non-arrays', () => {
@@ -235,5 +237,12 @@ describe('property: rejected input cannot buy unbounded work', () => {
     const accepted = 'x'.repeat(MAX_LABEL_INPUT_UNITS);
     expect(humanLabel(`${accepted}Y`, MAX_LABEL_INPUT_UNITS * 2)).toBe(accepted);
     expect(humanLabel('x'.repeat(500_000))).toBe('x'.repeat(MAX_LABEL_COLUMNS));
+  });
+
+  it('cuts the input before it is normalized', () => {
+    // An `e` on the last unit inside the bound, its accent just past it: cut
+    // first, the accent is never seen; normalized first, the two become one é.
+    const upToTheBound = `${'x'.repeat(MAX_LABEL_INPUT_UNITS - 1)}e`;
+    expect(humanLabel(`${upToTheBound}\u0301`, MAX_LABEL_INPUT_UNITS * 2)).toBe(upToTheBound);
   });
 });
