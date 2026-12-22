@@ -71,7 +71,7 @@ Every tool is read-only, and two of them never touch the network.
 | `get_bracket` | the knockout bracket, World Cup only, from the Round of 32 to the final; an optional `stage` (`R32`, `R16`, `QF`, `SF`, `3P`, `F`) keeps one round |
 | `get_market_signal` | World Cup prediction-market odds for a match (`matchId`), a team's current or next match (`team`, a 3-letter code such as `MEX`), or a date; informational only |
 | `get_team` | a World Cup nation's name or code to its FIFA code, flag and group (offline) |
-| `list_competitions` | the supported competitions, the alias each takes (its name or a short form works too) and what each offers, the one in effect, and the teams the user follows (offline) |
+| `list_competitions` | the supported competitions, the alias each takes (its name or a short form works too) and what each offers, the one in effect, and the teams the user follows (none while the server sets `CLAUDINHO_TEAM` or `CLAUDINHO_COMPETITION`) (offline) |
 
 Every tool but `get_team` takes an optional `competition` (an alias such as `champions-league`, its name or a short form such as `ucl`, or an ESPN slug such as `uefa.champions`), and
 most take `tz`, `lang` (`en`, `es`, `pt`, `fr`) and `flavor` (`off`, `subtle`, `full`).
@@ -80,7 +80,7 @@ A call with no `lang`, or an empty one, takes the server's `CLAUDINHO_LANG` when
 English.
 
 Resources: `standings://{group}`, and `fixtures://{date}` (the bundled World Cup schedule).
-Prompts: `my_team` (your team's next match and its standing, in the competition you follow; your other teams' too when none is named) and
+Prompts: `my_team` (your team's next match and its standing, in the competition you follow; with none named, the same for each other team `get_next_fixture` answers for, in `also`) and
 `tournament_today`.
 
 ## Prediction-market odds (World Cup)

@@ -29,7 +29,7 @@ security level: run a patched release of the Node 22 or 24 line.
 - `get_next_fixture`: a team's next match, by name or code (a nation, or a club in a club competition); with no team and no competition, every team you follow (while the server sets neither `CLAUDINHO_TEAM` nor `CLAUDINHO_COMPETITION`)
 - `get_market_signal`: read-only market-implied % (informational only)
 - `get_team`: the World Cup roster; resolves a nation's name/code to its FIFA code, flag, group (fuzzy; offline)
-- `list_competitions`: the supported competitions: aliases, names, what each offers, the current one, and the teams you follow (offline)
+- `list_competitions`: the supported competitions: aliases, names, what each offers, the current one, and the teams you follow (none while the server sets `CLAUDINHO_TEAM` or `CLAUDINHO_COMPETITION`) (offline)
 
 All tools are `readOnlyHint`; the match tools take optional `tz` / `lang` / `flavor` and `competition` (an alias such as `premier-league`, its name or a short form such as `epl`, or an ESPN slug such as `eng.1`; without it, the server's `CLAUDINHO_COMPETITION`, else the user's saved choice from `claudinho follow`; with none, a tool answers `noCompetition`), while `get_team` is offline and takes just a `query`. No API keys.
 
