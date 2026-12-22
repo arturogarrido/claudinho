@@ -165,7 +165,7 @@ searched, or, when the provider's answer was not whole, says no match with that 
 the provider cannot be reached, it says so. Between two seasons, `today`, `live`, `next` and
 `match` say "Between editions". `bracket` says "This competition has no bracket." on the Premier
 League and LALIGA, and "Not available for this competition yet." on every other competition but the
-World Cup. A club shows by its name (by its code
+World Cup; `table` says "This competition has no table." on the Concacaf Champions Cup. A club shows by its name (by its code
 on the statusline: `ARS 2–1 CHE 50'`), with no flag, and `next` and `match` say the stage:
 "League", "Play-offs", or the provider's own words for a round Claudinho does not know.
 

@@ -111,6 +111,16 @@ describe('a verdict REPLACES the body or QUALIFIES it, and the module says which
   it('three more replacements (0.11 2.1c): `inapplicable`, `unknownTeam`, `betweenEditions`, in that precedence after `unsupported`; each a sentence and a key', () => {
     expect(verdictNotice({ inapplicable: true }, 'en')).toBe('This competition has no bracket.');
     expect(verdictExtras({ inapplicable: true })).toEqual({ inapplicable: true });
+    // The key is one; the sentence names what the competition has none of. A table's is not the bracket's.
+    const noTable = { inapplicable: true, capability: 'standings' } as const;
+    expect(verdictNotice(noTable, 'en')).toBe('This competition has no table.');
+    expect(verdictNotice(noTable, 'es')).toBe('Esta competición no tiene clasificación.');
+    expect(verdictNotice(noTable, 'pt')).toBe('Esta competição não tem classificação.');
+    expect(verdictNotice(noTable, 'fr')).toBe('Cette compétition n’a pas de classement.');
+    expect(verdictExtras(noTable)).toEqual({ inapplicable: true });
+    // It names, it states nothing alone.
+    expect(verdictNotice({ capability: 'standings' }, 'en')).toBeUndefined();
+    expect(verdictExtras({ capability: 'standings' })).toEqual({});
     expect(verdictNotice({ unknownTeam: true }, 'en')).toMatch(/^No team called/);
     // Review round 4: the sentence names its evidence. A table read whole is not the whole competition (a club
     // out in a qualifying round is in no table), so the claim is about the table and the span, not the competition.
@@ -272,12 +282,12 @@ describe('one definition of each rule the two surfaces used to copy', () => {
       expect(codeHits('cli', written), key).toEqual([]);
       expect(codeHits('mcp', written), key).toEqual(['mcp/src/server.ts']);
     }
-    for (const i18nKey of ['competition.noBracket', 'team.unknown', 'edition.between', 'roster.incomplete']) {
+    for (const i18nKey of ['competition.noBracket', 'competition.noTable', 'team.unknown', 'edition.between', 'roster.incomplete']) {
       const written = new RegExp(`['"\`]${i18nKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"\`]`);
       expect(hits('cli', written), i18nKey).toEqual([]);
       expect(hits('mcp', written), i18nKey).toEqual([]);
     }
-    for (const sentence of [/no bracket/, /No team called/, /Between editions/]) {
+    for (const sentence of [/no bracket/, /This competition has no table/, /No team called/, /Between editions/]) {
       expect(codeHits('cli', sentence), String(sentence)).toEqual([]);
       expect(codeHits('mcp', sentence), String(sentence)).toEqual([]);
     }

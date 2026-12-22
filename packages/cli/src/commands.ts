@@ -1300,11 +1300,12 @@ export async function cmdTable(group: string | undefined, ctx: Ctx): Promise<voi
     out(
       c.dim(
         '  ' +
-          (degraded
-            ? t('table.unavailable')
-            : key
-              ? t('table.none', { group: key })
-              : t('table.empty')),
+          (verdictNotice(result, cfg.lang) ??
+            (degraded
+              ? t('table.unavailable')
+              : key
+                ? t('table.none', { group: key })
+                : t('table.empty'))),
       ),
     );
     out();

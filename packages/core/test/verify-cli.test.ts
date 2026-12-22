@@ -1014,8 +1014,8 @@ function check(clause: string, res: Result | null): void {
 
 describe.skipIf(process.platform === 'win32')('the map\'s tripwire: every offline line of every feature file drives and proves', () => {
   const lines = offlineLines(FEATURES);
-  it('reads sixteen lines, at least one per feature file, each naming a command --help lists', () => {
-    expect(lines.length, 'the map grows by a deliberate change of this number').toBe(16);
+  it('reads seventeen lines, at least one per feature file, each naming a command --help lists', () => {
+    expect(lines.length, 'the map grows by a deliberate change of this number').toBe(17);
     for (const f of ['live.md', 'next.md', 'statusline.md', 'table.md', 'today.md']) expect(lines.some((l) => l.file === f), `${f} drives something`).toBe(true);
     const help = spawnSync(process.execPath, [VERIFY, '--help'], { encoding: 'utf8', env: testEnv() }).stdout;
     for (const l of lines) expect(help, `${l.file}: ${l.command}`).toMatch(new RegExp(`^\\s*${(l.command.split(' ')[0] as string)}\\b`, 'm'));

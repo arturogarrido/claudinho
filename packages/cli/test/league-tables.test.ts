@@ -131,23 +131,49 @@ describe('`table` shows the table the competition has', () => {
     expect(text()).toContain('2026 Torneo Apertura (LEAGUE)');
   });
 
-  it('a competition with no table by design says there is none, not that the provider is down', async () => {
-    await cmdTable(undefined, ctx('concacaf.champions'));
-    expect(text()).toContain('No standings available.');
-    expect(text()).not.toContain('unavailable');
-    // In every language "none" is not the outage sentence (found in review: Portuguese said "indisponível" for both).
-    writes = [];
-    await cmdTable(undefined, ctx('concacaf.champions', { lang: 'pt' }));
-    expect(text()).toContain('Não há classificação disponível.');
-    expect(text()).not.toContain('indisponível');
+  it('a competition with no table by design says it has none, in every language, with nothing asked and no provider named', async () => {
+    const sentences = {
+      en: 'This competition has no table.',
+      es: 'Esta competición no tiene clasificación.',
+      pt: 'Esta competição não tem classificação.',
+      fr: 'Cette compétition n’a pas de classement.',
+    } as const;
+    for (const [lang, sentence] of Object.entries(sentences)) {
+      for (const key of [undefined, 'A']) {
+        writes = [];
+        await cmdTable(key, ctx('concacaf.champions', { lang: lang as keyof typeof sentences }));
+        expect(text(), `${lang} ${key}`).toContain(sentence);
+        expect(text(), `${lang} ${key}`).toContain('Concacaf Champions Cup');
+        expect(text(), `${lang} ${key}`).not.toContain('ESPN');
+        // The disclaimer stays.
+        expect(text(), `${lang} ${key}`).toContain('Anthropic');
+      }
+    }
     writes = [];
     await cmdTable(undefined, ctx('concacaf.champions', { json: true }));
     expect(json()).toEqual({
       degraded: false,
-      source: 'espn',
+      source: null,
       tables: [],
+      inapplicable: true,
       competition: { slug: 'concacaf.champions', alias: 'concacaf-champions-cup', name: 'Concacaf Champions Cup', chosenBy: 'saved' },
     });
+    writes = [];
+    await cmdTable('A', ctx('concacaf.champions', { json: true }));
+    expect(json()).toMatchObject({ tables: null, inapplicable: true });
+    expect(requests).toBe(0);
+  });
+
+  it('an empty answer of a competition that has a table is not that verdict, and not an outage', async () => {
+    // Found in review: Portuguese said "indisponível" for "none" and for the outage.
+    for (const [lang, sentence] of [['en', 'No standings available.'], ['pt', 'Não há classificação disponível.']] as const) {
+      writes = [];
+      const c = ctx('eng.1', { lang });
+      c.adapter.fetchStandings = async () => [];
+      await cmdTable(undefined, c);
+      expect(text(), lang).toContain(sentence);
+      expect(text(), lang).not.toMatch(/unavailable|indisponível/);
+    }
   });
 });
 

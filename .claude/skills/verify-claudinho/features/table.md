@@ -15,6 +15,8 @@ from the provider's standings feed, never computed from a match window.
   proves: exit 0; stdout contains "Live standings unavailable."; twin.degraded = true; twin.tables = []
 - offline: `run --offline --follow world-cup --twin -- table`
   proves: exit 0; stdout contains "Live standings unavailable — showing the group roster."; twin.degraded = true; twin.tables.length = 12
+- offline: `run --offline --follow concacaf-champions-cup --twin -- table`
+  proves: exit 0; stdout contains "This competition has no table."; twin.degraded = false; twin.inapplicable = true
 - replay: a populated league table; a partial table ("may be incomplete"); missing tables (`incomplete`) (the next PR).
 
 ## What proves it

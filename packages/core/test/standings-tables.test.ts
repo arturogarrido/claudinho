@@ -20,6 +20,7 @@ import { STANDINGS_SHAPE } from '../src/competition';
 import { getBracket, getStandings } from '../src/live';
 import { type GroupStandings, tableData, tableKeyArg, tableTitle } from '../src/standings';
 import { verdictExtras, verdictQualifiers } from '../src/verdict';
+import { SUPPORTED } from '../src/supported';
 import { MAX_GROUP_ROWS, MAX_GROUPS, parseEspnStandings } from '../src/trust/espn';
 
 type RecordedTeam = { id: string; abbreviation: string; displayName: string };
@@ -43,6 +44,8 @@ const serving = (competition: string, payload: unknown) =>
   });
 const read = (competition: string, key?: string, payload: unknown = recorded(competition)) =>
   getStandings(serving(competition, payload), key);
+/** The adapter's own read, which the canary asks: `getStandings` does not ask it of a competition with no table. */
+const asked = (competition: string, payload: unknown) => serving(competition, payload).fetchStandings();
 
 const row = (id: number, name: string, rank: number, code = `T${id}`) => ({
   team: { id: String(id), abbreviation: code, displayName: name },
@@ -185,8 +188,51 @@ describe('a competition with no table by design', () => {
   it('answers with no table list at all, and that is an empty answer, not an outage', async () => {
     // What the Concacaf Champions Cup's endpoint answers: its seasons, no `children`.
     expect(recorded('concacaf.champions')).not.toHaveProperty('children');
-    expect(await read('concacaf.champions')).toEqual({ tables: [], degraded: false, source: 'espn' });
-    expect(await read('concacaf.champions', 'A')).toEqual({ tables: [], degraded: false, source: 'espn' });
+    const tables = await asked('concacaf.champions', recorded('concacaf.champions'));
+    expect(tables).toEqual([]);
+    expect(fetchMeta(tables)?.inventoryComplete).not.toBe(false);
+  });
+
+  it('`getStandings` says it has none, and asks the provider nothing: every table, one key, a provider that is down', async () => {
+    let requests = 0;
+    const counted = (competition: string, answer: () => Response) =>
+      new EspnAdapter({
+        competition,
+        fetchImpl: (async () => {
+          requests++;
+          return answer();
+        }) as unknown as typeof fetch,
+      });
+    const none = { tables: [], degraded: false, inapplicable: true, capability: 'standings' };
+    const whole = () => new Response(JSON.stringify(recorded('concacaf.champions')));
+    const down = () => new Response('', { status: 500 });
+    for (const answer of [whole, down]) {
+      expect(await getStandings(counted('concacaf.champions', answer))).toEqual(none);
+      expect(await getStandings(counted('concacaf.champions', answer), 'A')).toEqual(none);
+      expect(await getStandings(counted('concacaf.champions', answer), 'LEAGUE')).toEqual(none);
+    }
+    expect(requests).toBe(0);
+    // The control: a competition that has one is asked, and an empty answer of its own is not this verdict.
+    const empty = await getStandings({
+      name: 'espn',
+      competition: 'eng.1',
+      capabilities: { push: false, latencyHintSec: 0 },
+      fetchByDate: async () => [],
+      fetchLive: async () => [],
+      fetchStandings: async () => [],
+    });
+    expect(empty).toEqual({ tables: [], degraded: false, source: 'espn' });
+    await getStandings(counted('eng.1', down));
+    expect(requests).toBeGreaterThan(0);
+  });
+
+  it('the verdict is the written fact’s: exactly the rows whose shape is `none` state it', async () => {
+    for (const { slug, standings } of SUPPORTED) {
+      const r = await getStandings(serving(slug, recorded(slug)));
+      expect(r.inapplicable, slug).toBe(standings === 'none' ? true : undefined);
+    }
+    // A slug the table does not hold may have a table: it is asked.
+    expect((await getStandings(serving('usa.1', recorded('eng.1')))).inapplicable).toBeUndefined();
   });
 
   it('only there: a missing table list anywhere else is an answer that cannot be read', async () => {
@@ -197,13 +243,13 @@ describe('a competition with no table by design', () => {
   });
 
   it('an empty list of children is the same empty answer', async () => {
-    expect(await read('concacaf.champions', undefined, { ...recorded('concacaf.champions'), children: [] })).toEqual({ tables: [], degraded: false, source: 'espn' });
+    expect(await asked('concacaf.champions', { ...recorded('concacaf.champions'), children: [] })).toEqual([]);
   });
 
   it('and if it ever serves a child, the competition is not what was written down: nothing is read', async () => {
     for (const children of [[child('Group A', 4)], [{ name: 'Round of 16', standings: { entries: [] } }]]) {
-      const r = await read('concacaf.champions', undefined, { ...recorded('concacaf.champions'), children });
-      expect(r, JSON.stringify(children).slice(0, 40)).toEqual({ tables: [], degraded: true });
+      const label = JSON.stringify(children).slice(0, 40);
+      await expect(asked('concacaf.champions', { ...recorded('concacaf.champions'), children }), label).rejects.toThrow();
     }
   });
 

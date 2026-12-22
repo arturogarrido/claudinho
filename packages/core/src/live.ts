@@ -24,7 +24,7 @@ import { buildBracketView } from './bracket/resolve';
 import { loadBracketTopology } from './bracket/topology';
 import type { BracketResult, BracketView } from './bracket/types';
 
-import { bracketCapability, bundleApplies, teamKind } from './competition';
+import { bracketCapability, bundleApplies, standingsShapeOf, teamKind } from './competition';
 import { resolveClub, rosterFor } from './teams';
 import { takeBounded } from './trust/bounded';
 import { agreedSeason } from './trust/season';
@@ -326,6 +326,10 @@ export interface StandingsResult {
    * while a table may be missing is `degraded`, not "no such group".
    */
   incomplete?: true;
+  /** The competition is written down as having no table (`STANDINGS_SHAPE` `none`): nothing was asked. */
+  inapplicable?: true;
+  /** Beside `inapplicable`: what it is said of, for its sentence (core `verdictNotice`). */
+  capability?: 'standings';
 }
 
 /**
@@ -340,7 +344,8 @@ export interface StandingsResult {
  * a group not playing today) — the bug this replaced. A degraded roster is
  * explicitly zeroed; a confidently-wrong table is the failure mode we refuse.
  *
- * An empty `tables` with `degraded: false` means either the fetch succeeded but
+ * Read `inapplicable` first (below): without it, an empty `tables` with
+ * `degraded: false` means either the fetch succeeded but
  * the asked-for group wasn't in it, or the group is definitively outside the
  * adapter's declared scope (caller renders "no such group"). A group declared
  * in that expected scope but omitted from a partial
@@ -352,6 +357,10 @@ export interface StandingsResult {
  * never borrow the bundled World Cup roster.
  *
  * `group` is a table KEY (`A`, `A1`, `A-B`, `LEAGUE`), matched in any case.
+ *
+ * A competition written down as having no table answers `inapplicable` for any
+ * key, with no request and no attribution, as `getBracket` does for a league
+ * with no bracket: the fact is ours, not an answer of the provider's.
  *
  * Two different things can be "not whole". A table whose rows were refused is
  * `partial` (on the table). A provider result from which a whole TABLE is
@@ -368,6 +377,9 @@ export async function getStandings(
   adapter: ProviderAdapter,
   group?: string,
 ): Promise<StandingsResult> {
+  if (standingsShapeOf(adapter.competition) === 'none') {
+    return { tables: [], degraded: false, inapplicable: true, capability: 'standings' };
+  }
   const want = group?.toUpperCase();
   const expected = adapter.expectedStandingsGroups;
   if (want && expected && !expected.includes(want)) {

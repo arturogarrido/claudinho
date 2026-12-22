@@ -26,7 +26,8 @@
  *                          saved choice): no answer is made for any
  *                          competition, and the sentence says how to choose;
  *       `unsupported`      the feature is not offered for this competition yet;
- *       `inapplicable`     the competition has no such thing (no bracket);
+ *       `inapplicable`     the competition has no such thing (no bracket, no
+ *                          table: `capability` says which, for the sentence);
  *       `unknownTeam`      the roster the competition has holds no team by
  *                          that name (`query` names it): the bundled nations
  *                          on the World Cup, elsewhere the table read whole
@@ -80,10 +81,17 @@ export interface VerdictSource {
   readonly unsupported?: boolean;
   /**
    * The competition has no such thing at all (a league season with no knockout
-   * tie of its own has no bracket). Not "not yet": a capability that does not
+   * tie of its own has no bracket; a cup of knockout ties only has no table).
+   * Not "not yet": a capability that does not
    * apply.
    */
   readonly inapplicable?: boolean;
+  /**
+   * What an `inapplicable` is said of, which its sentence names: the
+   * competition's table (`standings`); absent, its bracket. Not a verdict, and
+   * not forwarded: the structured key stands in the answer of the tool asked.
+   */
+  readonly capability?: 'standings';
   /**
    * The competition's table, read WHOLE, and its fixtures over discovery's
    * span hold no team by the name asked for. A claim about that evidence, not
@@ -254,7 +262,9 @@ export function servedExtras(
 export function verdictNotice(result: VerdictSource, lang?: string): string | undefined {
   if (result.noCompetition === true) return t(lang, 'competition.none');
   if (result.unsupported === true) return t(lang, 'competition.unsupported');
-  if (result.inapplicable === true) return t(lang, 'competition.noBracket');
+  if (result.inapplicable === true) {
+    return t(lang, result.capability === 'standings' ? 'competition.noTable' : 'competition.noBracket');
+  }
   if (result.unknownTeam === true) {
     // The name as asked; a result that does not say it still gets a sentence.
     const team = typeof result.query === 'string' ? result.query : '';
