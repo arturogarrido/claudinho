@@ -4,7 +4,7 @@
  * refresher's cache file.
  */
 import { describe, expect, it } from 'vitest';
-import { MAX_SCHEDULE_INDEX, parseCachedScheduleIndex, scheduleEntryOf, sealScheduleEntry } from '../src/trust/schedule';
+import { MAX_SCHEDULE_INDEX, parseCachedScheduleIndex, readCachedScheduleIndex, scheduleEntryOf, sealScheduleEntry } from '../src/trust/schedule';
 import type { Match } from '../src/types';
 
 const match = (over: Partial<Match> = {}): Match =>
@@ -95,10 +95,26 @@ describe('a stored index', () => {
     expect(parseCachedScheduleIndex([entry(1), { id: 'x y' }, null, entry(2)])).toEqual([entry(1), entry(2)]);
   });
 
-  it('is in kickoff order, and an id held twice counts once (the first)', () => {
+  it('is in kickoff order', () => {
     const late = entry(1, '2026-10-12T14:00:00.000Z');
     const early = entry(2, '2026-10-11T14:00:00.000Z');
-    const again = { ...entry(1, '2026-10-20T14:00:00.000Z'), on: false };
-    expect(parseCachedScheduleIndex([late, early, again])).toEqual([early, late]);
+    expect(parseCachedScheduleIndex([late, early])).toEqual([early, late]);
+  });
+
+  it('an id held twice: once when its entries are the same, none when they differ, in any order; never whole', () => {
+    const one = entry(1, '2026-10-12T14:00:00.000Z');
+    const other = entry(2, '2026-10-11T14:00:00.000Z');
+    const read = (list: unknown[]) => readCachedScheduleIndex(list);
+    // The same entry written two ways: keys in another order, the kickoff in another spelling.
+    const same = { on: one.on, kickoff: '2026-10-12T14:00Z', id: one.id };
+    expect(read([one, other, same])).toEqual({ entries: [other, one], whole: false });
+    expect(read([same, one, other])).toEqual({ entries: [other, one], whole: false });
+    for (const differs of [{ ...one, on: !one.on }, { ...one, kickoff: '2026-10-20T14:00:00.000Z' }]) {
+      for (const list of [[one, differs, other], [differs, other, one], [one, one, differs, other], [one, differs, one, other]]) {
+        expect(read(list)).toEqual({ entries: [other], whole: false });
+      }
+    }
+    // A record that is no entry names none: its readable copy stands.
+    expect(read([{ ...one, kickoff: 'x' }, one, other])).toEqual({ entries: [other, one], whole: false });
   });
 });
