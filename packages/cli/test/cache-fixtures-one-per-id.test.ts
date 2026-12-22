@@ -8,10 +8,10 @@
  * - copies that are the same record (keys in any order) are one; copies that differ give none, in any order;
  * - every examined record whose `id` is a string names it, one no reader can seal and another club's included;
  * - a later copy is compared, never sealed, and a split id takes none of the 64 sealed places;
- * - on the bundled competition a split overlay leaves the bundled record: an unresolved slot, so the line names no
- *   pairing for it.
+ * - on the bundled competition a split overlay leaves the bundled record: a knockout's unresolved slot, so the line
+ *   names no pairing for it, or a group match at its bundled kickoff.
  */
-import type { Match, Pin } from '@claudinho/core';
+import { allFixtures, type Match, type Pin } from '@claudinho/core';
 import { describe, expect, it } from 'vitest';
 import { ambientView } from '../src/ambient';
 import type { CacheState } from '../src/cache';
@@ -150,7 +150,8 @@ describe('the bundled competition\'s knockout overlay: one record per match id',
   const state = (fixtures: Match[]) =>
     ({ updatedAt: at.toISOString(), live: [], liveComplete: true, degraded: false, source: 'espn', competition: 'fifa.world', fixtures, fixturesUpdatedAt: at.toISOString() }) as unknown as CacheState;
   const pairing = (fixtures: Match[], pin?: Pin) => {
-    const m = countdownSchedule(state(fixtures), true, 'nation', pin).schedule?.find((x) => x.id === R32);
+    // An absent schedule is the whole bundle.
+    const m = (countdownSchedule(state(fixtures), true, 'nation', pin).schedule ?? allFixtures()).find((x) => x.id === R32);
     return m && `${m.home.code} ${m.away.code}`;
   };
 
@@ -160,6 +161,20 @@ describe('the bundled competition\'s knockout overlay: one record per match id',
       expect(renderPrompt(state([...list]), { now: at, flags: false })).not.toMatch(/KOR|CZE|CAN/);
       expect(pairing([...list], CAN)).toBeUndefined();
     }
+  });
+
+  it('two kickoffs for one group match: the bundled one, in either order', () => {
+    // The opening match, Mexico v South Africa: the bundle holds its kickoff and both sides.
+    const opening = allFixtures().find((m) => m.id === '760415') as Match;
+    const kick = Date.parse(opening.kickoff);
+    const now = new Date(kick - 3 * HOUR);
+    const moved = (ms: number): Match => ({ ...opening, kickoff: iso(kick + ms) });
+    const read = (list: Match[]) => {
+      const view = ambientView({ ...state(list), updatedAt: now.toISOString() } as CacheState, { now, flags: false });
+      return [view.line, view.next?.id, Date.parse(view.next?.kickoff ?? '')];
+    };
+    for (const list of orders([moved(HOUR), moved(2 * HOUR)])) expect(read([...list])).toEqual(['⚽ MEX vs RSA in 3h0m', opening.id, kick]);
+    expect(read([moved(HOUR)])).toEqual(['⚽ MEX vs RSA in 4h0m', opening.id, kick + HOUR]);
   });
 
   it('two copies of one pairing: that pairing', () => {

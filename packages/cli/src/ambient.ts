@@ -6,11 +6,11 @@
  * path's rules: pure, no network, no market, no file read.
  */
 import type { AmbientAlso, AmbientFinishedMatch, AmbientMatch, AmbientView, CompetitionKey, Match, MatchEvent, Pin, TeamKind } from '@claudinho/core';
-import { isPinnedSide, parseCachedMatch, parsedValue, sealEvent, selectedCompetition, selectionExtras, takeBounded } from '@claudinho/core';
+import { allFixtures, isPinnedSide, parseCachedMatch, parsedValue, sealEvent, selectedCompetition, selectionExtras, takeBounded } from '@claudinho/core';
 import { type CacheState, stampAgeMs, validStamp } from './cache';
 import { hookLine, hookNames, renderHook } from './hook';
 import { IdCopies, namedId } from './onePerId';
-import { FINISHED_TTL_MS, MAX_PLAY } from './play';
+import { FINISHED_TTL_MS, MAX_PLAY, playRecordIds } from './play';
 import {
   type AlsoTeam,
   type AmbientPick,
@@ -18,8 +18,6 @@ import {
   countdownSchedule,
   DISPLAY_STALE_MS,
   defaultTeamKind,
-  type HeldInPlay,
-  heldInPlay,
   isPicked,
   liveRecordsFromCache,
   liveWhole,
@@ -86,7 +84,7 @@ function lastGoalOf(m: Match, raw: unknown): MatchEvent | null {
  * future is not believed. Bounded before any per-entry work; each record
  * sealed by the live records' constructor (`events: false`, the competition's
  * kind), status `FT` with a score; never one whose id an examined live record
- * holds in play (`inPlay`, which gives the statusline's `inPlayIds`, asked here only
+ * holds in play (`inPlay`, which gives the statusline's `inPlayIds`, asked only
  * once an entry reaches that check, after its stamp, its seal and, for an extra
  * team's reader, the team check, so another club's entry builds no set; a live
  * record counts when it passes the live reader's cheap test, sealed or not,
@@ -147,8 +145,8 @@ interface SnapshotOpts {
   readonly flags: boolean;
   readonly pick: AmbientPick;
   readonly pin: Pin | undefined;
-  /** What it holds in play (`heldInPlay`), the one answer its readers share. */
-  readonly held: HeldInPlay;
+  /** The ids its record of play holds (`playRecordIds`), read once by the caller. */
+  readonly played: ReadonlySet<string>;
   /** An extra team's snapshot: that team's matches alone. */
   readonly team?: Pin;
 }
@@ -169,18 +167,18 @@ interface SnapshotOpts {
  * its list is `current` (a believed snapshot's inside its display window, not
  * degraded, its read whole as the snapshot states, not syncing); the fixture
  * the countdown would name from it (`countdownFixture`, the line's own rule: an
- * upcoming fixture or a DUE one, a kickoff the feed has not marked live yet,
- * never one the snapshot holds in play);
+ * upcoming fixture or a DUE one, a kickoff the feed has not marked live yet),
+ * never a match this same list has (one that kicked off before its time);
  * the snapshot's own facts and the deadline of its live scores, its stamp
  * judged by the reader's own rule (`stampAgeMs`).
  */
 function snapshotRead(state: CacheState | undefined, opts: SnapshotOpts): SnapshotRead {
-  const { nowMs, defaultCompetition, kind, pick, pin, held, team } = opts;
+  const { nowMs, defaultCompetition, kind, pick, pin, team } = opts;
   // The hook's own options for each record's line: the same flags, and its
   // roster names on the bundled competition.
   const hookOpts = { flags: opts.flags, pin: defaultCompetition };
 
-  const { list, sources } = liveRecordsFromCache(state, nowMs, kind, team);
+  const { list, sources, inPlay } = liveRecordsFromCache(state, nowMs, kind, team);
   // Each sealed record's stored `lastGoal`, re-sealed by core's one event
   // constructor and kept only as a scoring event of its own side (one object
   // per listed record, at most the list's cap); any other value is null.
@@ -198,6 +196,9 @@ function snapshotRead(state: CacheState | undefined, opts: SnapshotOpts): Snapsh
     lastGoal: lastGoals.get(m) ?? null,
   }));
   const { cachedFixtures, schedule } = countdownSchedule(state, defaultCompetition, kind, team);
+  // `next` is never a match `live` lists. An absent schedule is the whole bundle.
+  const listed = new Set(items.map((m) => m.id));
+  const ahead = listed.size > 0 ? (schedule ?? allFixtures()).filter((m) => !listed.has(m.id)) : schedule;
   // The snapshot's stamp by the reader's own rule (`stampAgeMs`, as
   // `liveMatchesFromCache` judges it): one further in the future than the
   // skew allowance is not believed, and gives neither a stamp nor a deadline.
@@ -211,7 +212,7 @@ function snapshotRead(state: CacheState | undefined, opts: SnapshotOpts): Snapsh
     state,
     nowMs,
     kind,
-    held.liveIds,
+    inPlay,
     team,
   ).map((m) => ({ ...m, pinnedSide: pinnedSideOf(m, pin), names: hookNames(m, defaultCompetition), line: hookLine(m, hookOpts) }));
   // The list is current when the reader's window holds the snapshot, the
@@ -227,7 +228,7 @@ function snapshotRead(state: CacheState | undefined, opts: SnapshotOpts): Snapsh
   // cap, or holding a record nobody could read, does not say nothing is on.
   const syncing =
     list.items.length === 0 &&
-    syncingWindow(state, nowMs, liveWhole(list.complete, state), defaultCompetition, cachedFixtures, schedule, pick, held, team) !==
+    syncingWindow(state, nowMs, liveWhole(list.complete, state), defaultCompetition, cachedFixtures, schedule, pick, team) !==
       undefined;
   return {
     live: { items, total: list.total, shown: list.shown, truncated: list.truncated, complete: list.complete },
@@ -240,7 +241,7 @@ function snapshotRead(state: CacheState | undefined, opts: SnapshotOpts): Snapsh
       (list.complete || items.length > 0) &&
       !syncing,
     syncing,
-    next: countdownFixture(nowMs, schedule, pick, held) ?? null,
+    next: countdownFixture(nowMs, ahead, pick, opts.played) ?? null,
     degraded: state?.degraded === true,
     source: typeof state?.source === 'string' ? state.source : null,
     updatedAt: stamp === undefined ? null : new Date(stamp).toISOString(),
@@ -257,7 +258,7 @@ function alsoEntry(of: AlsoTeam, nowMs: number, flags: boolean): AmbientAlso {
     flags,
     pick: { team: of.team },
     pin: of.team,
-    held: heldInPlay(of.state, nowMs),
+    played: playRecordIds(of.state?.play, nowMs),
     team: of.team,
   });
   // A selected competition: core's key is present (see `selectionExtras`).
@@ -272,9 +273,9 @@ function alsoEntry(of: AlsoTeam, nowMs: number, flags: boolean): AmbientAlso {
  * line IS (`idle`, `empty`, `syncing`: from the one render, before the width's
  * cut) and its parts as the fitter placed them (`lineParts`), and the
  * structured twin of what they read: the main competition's snapshot
- * ({@link snapshotRead}; what it holds in play read ONCE at most, without a
- * seal, and handed to the line and to `next` alike, so with no extra team
- * `next` is the fixture a countdown line names). With extra teams in effect (`also`, for
+ * ({@link snapshotRead}; the record of play's ids read ONCE, without a seal,
+ * and handed to the line and to `next` alike, so with no extra team `next` is
+ * the fixture a countdown line names). With extra teams in effect (`also`, for
  * a reader that asked): the line and the block are across all of them, the
  * main snapshot's own keys are not, and two keys are added, the match the line
  * names first (`lead`) and each extra team's own snapshot (`also`). Pure and
@@ -291,10 +292,10 @@ export function ambientView(state: CacheState | undefined, opts: AmbientOpts = {
   const read = { ...rest, now };
   // ONE render of the line: what it is is read before the width's cut (a
   // narrow band cuts the text, never what the view says of it).
-  // What the main snapshot holds in play, one answer for the line, for
-  // `syncing` and `next`, and for `finished` (its live list's ids).
-  const held = heldInPlay(state, nowMs);
-  const prompt = promptLine(state, { ...read, lang }, held);
+  // The record of play's ids, read once (`playRecordIds`: its bounds, no
+  // seal) for the line's countdown and for `next`.
+  const played = playRecordIds(state?.play, nowMs);
+  const prompt = promptLine(state, { ...read, lang }, played);
   const context = renderHook(state, read);
   const main = snapshotRead(state, {
     nowMs,
@@ -303,7 +304,7 @@ export function ambientView(state: CacheState | undefined, opts: AmbientOpts = {
     flags,
     pick: opts.pick,
     pin: opts.pin ?? (opts.pick && 'team' in opts.pick ? opts.pick.team : undefined),
-    held,
+    played,
   });
   const also = (opts.also ?? []).map((of) => alsoEntry(of, nowMs, flags));
   const { lead } = prompt;

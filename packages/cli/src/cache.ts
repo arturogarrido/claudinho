@@ -132,10 +132,10 @@ export interface CacheState {
    * finished. Advanced by both publishers under the lock on every live read
    * and carried on every publish. Input when read back: the refresher believes
    * it through `advancePlay`, the ambient reader's `finished` list through its
-   * own bounds, and the countdown and the syncing window only its ids, through
-   * `playRecordIds` (the record's bounds, no seal), and only when they ask of a
-   * fixture within 30 minutes of its kickoff (`heldInPlay`, `statusline.ts`).
-   * Absent on a snapshot written before it.
+   * own bounds, and the countdown (`prompt`'s line and the ambient view's
+   * `next`) only its ids, once per render, through `playRecordIds` (the
+   * record's bounds, no seal); the hook never reads it. Absent on a snapshot
+   * written before it.
    */
   play?: PlayState;
 }
