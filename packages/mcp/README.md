@@ -66,7 +66,7 @@ Every tool is read-only, and two of them never touch the network.
 | `get_today` | the fixtures for a date (default: today) in the caller's timezone, with live scores |
 | `get_live` | the matches in play right now |
 | `get_match` | one match by id, with the goals and cards the provider sent for a match in play or finished |
-| `get_next_fixture` | a team's next match, by name or code (`Arsenal`, `ARS`, `Mexico`, `MEX`); with no `team`, the server's `CLAUDINHO_TEAM`, else the team the user pinned (`claudinho follow <alias> --team <name>`, or an extra team's `claudinho follow --also <alias> --team <name>`) when the request is for its competition; with no `competition` either, every team the user follows |
+| `get_next_fixture` | a team's next match, by name or code (`Arsenal`, `ARS`, `Mexico`, `MEX`); with no `team`, the server's `CLAUDINHO_TEAM`, else the team the user pinned (`claudinho follow <alias> --team <name>`, or an extra team's `claudinho follow --also <alias> --team <name>`) when the request is for its competition; with no `competition` either, every team the user follows (while the server sets neither `CLAUDINHO_TEAM` nor `CLAUDINHO_COMPETITION`) |
 | `get_standings` | the standings: every table, or one by its key (a group letter, or `A1`, `A-B`, `LEAGUE`) |
 | `get_bracket` | the knockout bracket, World Cup only, from the Round of 32 to the final; an optional `stage` (`R32`, `R16`, `QF`, `SF`, `3P`, `F`) keeps one round |
 | `get_market_signal` | World Cup prediction-market odds for a match (`matchId`), a team's current or next match (`team`, a 3-letter code such as `MEX`), or a date; informational only |

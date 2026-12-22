@@ -130,7 +130,7 @@ claudinho next                                            # the next match of ea
 `claudinho next`, the statusline, the prompt hook, `claudinho vibe` and the Codex footer then cover all
 of them, and `claudinho follow` lists them; from an extra competition they show your team's matches and no
 other club's. An agent that asks the MCP server for your next match, naming no team and no competition, is
-answered for each of them too. `today`, `live`, `match`, `table`, `bracket` and `markets` answer for one competition. The
+answered for each of them too, while the server sets neither `CLAUDINHO_TEAM` nor `CLAUDINHO_COMPETITION`. `today`, `live`, `match`, `table`, `bracket` and `markets` answer for one competition. The
 [CLI README](packages/cli/README.md#teams-in-more-than-one-competition) has the rules, and what
 `--competition`, `CLAUDINHO_COMPETITION` and `CLAUDINHO_TEAM` change. `claudinho follow --drop champions-league`
 removes one. The Claude Code plugin shows them too, from plugin 0.14.0 with CLI 0.17.0 (off

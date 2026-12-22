@@ -404,6 +404,13 @@ describe('what an agent is told', () => {
       // While the server's environment decides there is one team: said wherever every team is promised.
       expect(next?.description).toContain('neither CLAUDINHO_TEAM nor CLAUDINHO_COMPETITION set on the server');
       expect(INSTRUCTIONS).toContain('empty while the server sets CLAUDINHO_TEAM or CLAUDINHO_COMPETITION');
+      const properties = (next?.outputSchema?.properties ?? {}) as Record<string, { description?: string }>;
+      expect(properties.also?.description).toContain('the server sets neither CLAUDINHO_TEAM nor CLAUDINHO_COMPETITION');
+      const arg = mine?.arguments?.find((x) => x.name === 'team');
+      expect(arg?.description).toContain('while the server sets neither CLAUDINHO_TEAM nor CLAUDINHO_COMPETITION');
+      // The prompt cannot read the environment: it asks for the other teams the answer holds, and promises none.
+      expect(await text()).toContain('and the same for each other team of mine the answer holds');
+      expect(await text()).not.toContain('each other team I follow');
       expect(INSTRUCTIONS).toContain("the first block need not be the main team's");
       // A named team is one team: nothing about the others.
       expect(await text({ team: 'Arsenal' })).not.toMatch(/of also|beside also|holds also|other team/);

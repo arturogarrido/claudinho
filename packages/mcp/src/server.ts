@@ -432,7 +432,7 @@ const nextOut = {
     .array(z.object(nextOneOut).passthrough())
     .optional()
     .describe(
-      "Present when the request named neither a team nor a competition and the user follows extra teams: their answers, in the order they are saved, each with these same keys and its own competition. The keys beside also are then the main team's (team is empty when none is pinned in the main competition)",
+      "Present when the request named neither a team nor a competition, the server sets neither CLAUDINHO_TEAM nor CLAUDINHO_COMPETITION, and the user follows extra teams: their answers, in the order they are saved, each with these same keys and its own competition. The keys beside also are then the main team's (team is empty when none is pinned in the main competition)",
     ),
   ...responseMeta,
 };
@@ -1104,7 +1104,7 @@ export function buildServer(): McpServer {
     team: clubArg
       .optional()
       .describe(
-        "A club's or a nation's code or name in the competition you follow, e.g. Arsenal, ARS, Mexico or MEX. Omit it for your team: the server's CLAUDINHO_TEAM when it is set, else the one pinned with claudinho follow --team, and your other followed teams",
+        "A club's or a nation's code or name in the competition you follow, e.g. Arsenal, ARS, Mexico or MEX. Omit it for your team: the server's CLAUDINHO_TEAM when it is set, else the one pinned with claudinho follow --team; while the server sets neither CLAUDINHO_TEAM nor CLAUDINHO_COMPETITION, your other followed teams too",
       ),
   };
   const myTeam = server.registerPrompt(
@@ -1126,7 +1126,7 @@ export function buildServer(): McpServer {
       const text = [
         team
           ? `Tell me about ${team}'s next match and ${team}'s current standing.`
-          : "Tell me about my team's next match and its current standing, and the same for each other team I follow.",
+          : "Tell me about my team's next match and its current standing, and the same for each other team of mine the answer holds.",
         `Start with the competition I follow: call get_next_fixture ${team ? `with ${team} as team (a team's code or name)` : 'with no team'} and no competition argument (the server's competition applies, else my saved choice).`,
         'If it answers noCompetition, tell me to run claudinho follow <alias> and stop.',
         'If it answers an error naming the competitions, relay it and stop.',
