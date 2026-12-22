@@ -134,7 +134,7 @@ play), and either may carry `horizon` when none falls in the next 14 days.
 Between two seasons, `get_today`, `get_live`, `get_next_fixture` and
 `get_match` carry `betweenEditions`. `get_bracket` answers `inapplicable` for a league season with no
 knockout tie (the Premier League, LALIGA), and `unsupported` for every other competition but the
-World Cup. A club has no `flag`. A match's `stage` is `REGULAR` for a league's season, `LEAGUE` for
+World Cup. `get_standings` answers `inapplicable` for a cup with no table (the Concacaf Champions Cup). A club has no `flag`. A match's `stage` is `REGULAR` for a league's season, `LEAGUE` for
 a cup's league phase, `PO` for play-offs, or `OTHER` with the provider's own words in `stageLabel`.
 
 **Markets.** `get_today` and `get_match` carry `marketComplete`, and

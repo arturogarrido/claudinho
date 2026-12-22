@@ -945,11 +945,13 @@ async function standingsAnswer(
 
   if (shaped.length === 0) {
     const g = args.group?.toUpperCase();
-    const msg = degraded
-      ? t(args.lang, 'standings.unavailable')
-      : g
-        ? t(args.lang, 'standings.none', { group: g })
-        : t(args.lang, 'standings.empty');
+    const msg =
+      verdictNotice(result, args.lang) ??
+      (degraded
+        ? t(args.lang, 'standings.unavailable')
+        : g
+          ? t(args.lang, 'standings.none', { group: g })
+          : t(args.lang, 'standings.empty'));
     return {
       ...disclaimed(msg, source, args.lang),
       data: { degraded, source: source ?? null, tables: args.group ? null : [], ...verdictExtras(result) },
@@ -1070,13 +1072,12 @@ export async function standingsResourceText(
       ).text,
     );
   }
-  const { tables, degraded, source } = await getStandings(adapter, g);
+  const result = await getStandings(adapter, g);
+  const { tables, degraded, source } = result;
   const tb = tables[0];
   let text = tb
     ? standingsTable(tb, tb.rows)
-    : degraded
-      ? 'Live standings unavailable.'
-      : `No group ${g}.`;
+    : (verdictNotice(result) ?? (degraded ? 'Live standings unavailable.' : `No group ${g}.`));
   // Before the table, as in `get_standings`: a reader meets what qualifies the
   // rows before the rows.
   if (tb?.partial) text = `(${t(undefined, 'standings.partial', { n: String(tb.partial.omitted) })})\n${text}`;

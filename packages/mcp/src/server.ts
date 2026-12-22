@@ -56,7 +56,7 @@ const VOICE =
 
 export const INSTRUCTIONS = `Claudinho serves live scores, fixtures, and standings for one football competition per request, chosen by the tool call's competition argument (an alias such as premier-league, its name (Premier League) or a short form (epl), or an ESPN slug such as eng.1), else the server's CLAUDINHO_COMPETITION, else the user's saved choice (set with claudinho follow <alias>). With none of the three, every competition-answering tool answers noCompetition with a sentence saying what to do: pass competition, or ask the user to run claudinho follow <alias>. list_competitions lists the supported competitions, their aliases and what each offers, offline. Every tool's text but get_team's and list_competitions' starts with the competition it is for, and its structured data carries it as competition (list_competitions says it last, as Current, and in data.current; get_team is the World Cup's roster). An unknown competition is a tool error that suggests the nearest alias when there is one and lists the aliases.
 get_next_fixture takes a team as a name or a code: a club's ("Arsenal", "ARS") in a club competition, a nation's ("Mexico", "MEX") in the World Cup. get_next_fixture with no team answers for the server's CLAUDINHO_TEAM, else for the team the user pinned (claudinho follow <alias> --team <name>) when the request is for that team's competition. The user may follow up to three teams, each in its own competition (claudinho follow --also <alias> --team <name>); one request answers for one competition, so to answer for another of their teams, pass that team's competition. Several teams matching one name come back as candidates; ask which one, never pick. get_market_signal takes a nation's 3-letter code (market signals are read for the World Cup alone). get_team resolves a nation's name to its code in the World Cup roster, offline; it knows no clubs.
-Use get_live during matches, get_today for a day's schedule, get_next_fixture for a specific team, get_standings for standings tables, and get_bracket for the knockout tree (a league season with no knockout tie answers inapplicable).
+Use get_live during matches, get_today for a day's schedule, get_next_fixture for a specific team, get_standings for standings tables (a cup with no table answers inapplicable), and get_bracket for the knockout tree (a league season with no knockout tie answers inapplicable).
 Off the World Cup, get_next_fixture and get_match search from yesterday to 14 days ahead: an empty answer carrying horizon or window is about that span, not about the team or the match. betweenEditions means the competition's edition has ended and the next has not started.
 Never infer that a fixture is happening now from get_next_fixture: relay the returned competition, the fixture, its date and its state, and call it in play only when the returned state says so; an empty answer keeps its horizon or verdict, never an invented fixture.
 An empty get_today or get_live may carry nextDay or nextKickoff: the next day with a fixture, or the next kickoff ahead, never a match in play now; horizon says none falls in the next 14 days.
@@ -214,7 +214,7 @@ const responseMeta = {
 /**
  * The first replacing verdict (core `selectionVerdict`): nothing is chosen, so
  * nothing was read. Declared on EVERY competition-answering tool (the
- * standings tool too, which declares no other replacing verdict).
+ * standings tool too, which declares one other: `inapplicable`).
  */
 const noCompetitionOut = {
   noCompetition: z
@@ -390,6 +390,10 @@ const standingsOut = {
   source: src,
   tables: z.union([anyObj, z.array(anyObj), z.null()]),
   ...noCompetitionOut,
+  inapplicable: z
+    .literal(true)
+    .optional()
+    .describe('Present (true) when this competition has no table at all (a cup of knockout ties only): there is none to show, and nothing was read'),
   ...incompleteOut,
   ...selectionOut,
   ...responseMeta,
@@ -889,7 +893,7 @@ export function buildServer(): McpServer {
     {
       title: 'Standings',
       description:
-        'Live cumulative standings: omit group for every table, or pass one table\'s key: a group letter (A–L in the World Cup), A1 for a numbered group, A-B for group B of league A, LEAGUE for a league\'s single table. Each table that is not a lettered group carries a label (the provider\'s name) and its title shows the key in parentheses. Returns ranked rows (team, played, W/D/L, goal difference, points). incomplete:true means a table could not be read and the tables returned are not the whole competition; a table with partial is missing rows. Use get_today for fixtures/scores and get_next_fixture for one team. If unavailable, the World Cup returns its roster at zero; competitions without a compatible bundled roster return no tables. Both are flagged degraded.',
+        'Live cumulative standings: omit group for every table, or pass one table\'s key: a group letter (A–L in the World Cup), A1 for a numbered group, A-B for group B of league A, LEAGUE for a league\'s single table. Each table that is not a lettered group carries a label (the provider\'s name) and its title shows the key in parentheses. Returns ranked rows (team, played, W/D/L, goal difference, points). incomplete:true means a table could not be read and the tables returned are not the whole competition; a table with partial is missing rows. Use get_today for fixtures/scores and get_next_fixture for one team. If unavailable, the World Cup returns its roster at zero; competitions without a compatible bundled roster return no tables. Both are flagged degraded. A competition with no table of its own (the Concacaf Champions Cup, knockout ties only) answers inapplicable: there is none to show.',
       inputSchema: {
         group: groupArg.optional().describe('Table key: a group letter (A), or A1, A-B, LEAGUE (omit for all)'),
         ...commonArgs,
