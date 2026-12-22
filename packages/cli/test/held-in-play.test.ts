@@ -6,7 +6,8 @@
  *
  * The rule: a fixture whose kickoff is within 30 minutes, before or after, is held when its id is in the snapshot's
  * record of play, or when the snapshot's live list has it in play (as the finished list asks: a live status and a code
- * on both sides, sealed or not) and that list was read no earlier than 30 minutes before that kickoff. Past either
+ * on both sides, sealed or not) and that list was read no earlier than 30 minutes before that kickoff, or when its own
+ * record says it is in play (that record carries the kickoff, so it is evidence of that one). Past either
  * bound the evidence is about another day: a match called off and moved keeps its old live record until the next live
  * read, and it IS the next match.
  *
@@ -115,6 +116,15 @@ describe('`next` never names a match in play', () => {
     const refused = { ...playing(m), kickoff: 'not a time' } as Match;
     const [main, extra] = views(snapshot([m, NEXT_WEEK], 0, { live: [refused] }));
     expect([main?.next, extra?.next]).toEqual(['2', '2']);
+  });
+
+  it('the schedule\'s own record says it is in play, and nothing else does yet: held, inside the same 30 minutes', () => {
+    for (const status of ['LIVE', 'HT'] as const) {
+      const m = (min: number) => ({ ...playing(today(min)), status }) as Match;
+      expect(views(snapshot([m(5), NEXT_WEEK])), status).toEqual(both(WEEK, '2'));
+      expect(views(continued(snapshot([m(5), NEXT_WEEK], 10))), status).toEqual(both(SYNCING, '2', true));
+      expect(views(snapshot([m(31), NEXT_WEEK])).map((v) => v.next), status).toEqual(['1', '1']);
+    }
   });
 
   it('a finished record left in the live list holds nothing', () => {

@@ -483,8 +483,9 @@ describe('statusline — hot-path work is bounded by the cap, not the cache size
  * not fixing the class.
  */
 describe('statusline — the FIXTURES path is bounded too', () => {
-  it('stops examining fixtures after the result cap is full', () => {
-    let touched = 0;
+  it('seals no fixture past the result cap, and names no id past the 512 it examines', () => {
+    let named = 0;
+    let sealed = 0;
     const fixtures = Array.from({ length: 600 }, (_, i) => {
       const fixture = m(String(900000 + i), ['MEX', '🇲🇽'], ['RSA', '🇿🇦'], {
         stage: 'R32',
@@ -494,8 +495,16 @@ describe('statusline — the FIXTURES path is bounded too', () => {
       Object.defineProperty(fixture, 'id', {
         enumerable: true,
         get() {
-          touched = Math.max(touched, i + 1);
+          named = Math.max(named, i + 1);
           return String(900000 + i);
+        },
+      });
+      // Only the seal reads a venue.
+      Object.defineProperty(fixture, 'venue', {
+        enumerable: true,
+        get() {
+          sealed = Math.max(sealed, i + 1);
+          return 'V';
         },
       });
       return fixture;
@@ -508,7 +517,7 @@ describe('statusline — the FIXTURES path is bounded too', () => {
     } as unknown as CacheState;
     const now = new Date('2026-06-11T20:00:00Z');
     expect(renderPrompt(state, { now })).not.toBe('');
-    expect(touched).toBeLessThanOrEqual(64);
+    expect([named, sealed]).toEqual([512, 64]);
   });
 
   it('does not claim an exact overflow after the reader cap stops the scan', () => {

@@ -681,7 +681,8 @@ describe('an extra competition is read live only while your team can be in play 
   });
 
   it('two records of one id that disagree: maybe yours', () => {
-    expect(extra({ ahead: [CUP, { ...OTHER, id: '2001', kickoff: iso(NOW + HOUR) }] })).toBe(UCL);
+    const index = [{ id: '2001', kickoff: CUP.kickoff, on: true }];
+    expect(extra({ ahead: [CUP, { ...OTHER, id: '2001', kickoff: iso(NOW + HOUR) }], schedule: { index } })).toBe(UCL);
   });
 
   it('a match that outlasts its window is read while it is yours: in the live list, or after a read that failed', () => {
