@@ -146,7 +146,7 @@ interface AlsoMatches {
 /** What {@link countdownSchedule} reads of a snapshot. */
 interface ScheduleRead {
   readonly cachedFixtures: Match[];
-  readonly schedule: Match[] | undefined;
+  readonly schedule: Match[];
 }
 
 /** A followed snapshot's live matches, and whether its cached list was scanned to its end and readable. */
@@ -157,6 +157,8 @@ interface SnapshotLive {
   readonly complete: boolean;
   /** Its schedule, for a caller that already read it. */
   readonly read?: ScheduleRead;
+  /** What it holds in play, for a caller that asks more than its window. */
+  readonly held?: HeldInPlay;
 }
 
 /** An extra team's live matches, from its own snapshot. */
@@ -271,14 +273,12 @@ export const KICKOFF_DUE_MS = 30 * 60_000;
 
 /**
  * A DUE fixture: its kickoff passed by at most {@link KICKOFF_DUE_MS} (kickoff
- * <= now <= kickoff + the bound), its status exactly SCHEDULED, and not one the
- * snapshot's record of play holds (`played`: seen in play, or finished in the
- * record's last 10 minutes, whatever the schedule's stale status says; an id
- * the record no longer holds can be due again). An unreadable kickoff is never
- * due.
+ * <= now <= kickoff + the bound), its status exactly SCHEDULED. An unreadable
+ * kickoff is never due. The countdown leaves out one the snapshot holds in play
+ * ({@link heldInPlay}), as it does an upcoming one.
  */
-function isDue(m: Match, nowMs: number, played: ReadonlySet<string>): boolean {
-  if (m.status !== 'SCHEDULED' || played.has(m.id)) return false;
+function isDue(m: Match, nowMs: number): boolean {
+  if (m.status !== 'SCHEDULED') return false;
   const k = Date.parse(m.kickoff);
   return k <= nowMs && nowMs <= k + KICKOFF_DUE_MS;
 }
@@ -287,24 +287,64 @@ function isDue(m: Match, nowMs: number, played: ReadonlySet<string>): boolean {
  * An UPCOMING fixture, as the countdown has it: its kickoff strictly after the
  * request's clock (and, by core's `isUpcoming`, not postponed or cancelled). A
  * kickoff at or before the clock is a candidate only as a due one
- * ({@link isDue}), with every due check: exactly at kickoff, a record LIVE, HT
- * or FT, or one the record of play holds, is not "now".
+ * ({@link isDue}): exactly at kickoff, a record LIVE, HT or FT is not "now".
  */
 function isAhead(m: Match, nowMs: number): boolean {
   return Date.parse(m.kickoff) > nowMs && isUpcoming(m, new Date(nowMs));
 }
 
+/** What one snapshot holds in play ({@link heldInPlay}). */
+export interface HeldInPlay {
+  /** Whether it holds this fixture in play. */
+  readonly holds: (m: Match) => boolean;
+  /** The ids its live list has in play ({@link inPlayIds}). */
+  readonly liveIds: () => ReadonlySet<string>;
+}
+
+/**
+ * THE rule for a fixture HELD IN PLAY, which the countdown never names and the
+ * syncing window takes before its kickoff: the fixture's kickoff is within
+ * {@link KICKOFF_DUE_MS} of the clock, before or after, inclusive, and either
+ * the snapshot's record of play holds its id (`playRecordIds`: seen in play, or
+ * finished in the record's last 10 minutes), or its live list has it in play
+ * ({@link inPlayIds}) in a snapshot whose stamp is believed (`stampAgeMs`) and
+ * no earlier than {@link KICKOFF_DUE_MS} before that kickoff. Past either bound
+ * the evidence can be of another day: a match called off and moved keeps its
+ * old live record until the next live read.
+ *
+ * Neither set is read before a fixture inside the bound is asked of, and each
+ * is read at most once: one answer is made a snapshot and handed to its
+ * readers.
+ */
+export function heldInPlay(state: CacheState | undefined, nowMs: number): HeldInPlay {
+  let played: ReadonlySet<string> | undefined;
+  let live: ReadonlySet<string> | undefined;
+  const liveIds = () => (live ??= inPlayIds(state));
+  // When the live list was read; a stamp nobody believes is before every kickoff.
+  const readMs = nowMs - ageMs(state, nowMs);
+  return {
+    liveIds,
+    holds: (m) => {
+      const k = Date.parse(m.kickoff);
+      if (!(Math.abs(nowMs - k) <= KICKOFF_DUE_MS)) return false;
+      played ??= playRecordIds(state?.play, nowMs);
+      return played.has(m.id) || (readMs >= k - KICKOFF_DUE_MS && liveIds().has(m.id));
+    },
+  };
+}
+
 /**
  * The countdown's RESOLVED candidates, earliest kickoff first: the upcoming
- * fixtures ({@link isAhead}) and the due ones ({@link isDue}) together. Skips
- * unresolved knockout placeholders so the countdown fails closed to "⚽ —"
- * rather than leaking "🏳️ vs 🏳️" once the group stage ends and every static
- * fixture is a placeholder.
+ * fixtures ({@link isAhead}) and the due ones ({@link isDue}) together, none
+ * the snapshot holds in play ({@link heldInPlay}). Skips unresolved knockout
+ * placeholders so the countdown fails closed to "⚽ —" rather than leaking
+ * "🏳️ vs 🏳️" once the group stage ends and every static fixture is a
+ * placeholder.
  */
-function countdownCandidates(nowMs: number, fixtures: Match[] = allFixtures(), played: ReadonlySet<string>): Match[] {
+function countdownCandidates(nowMs: number, fixtures: readonly Match[], held: HeldInPlay): Match[] {
   return [...fixtures]
     .sort(byKickoff)
-    .filter((m) => isResolvedFixture(m) && (isAhead(m, nowMs) || isDue(m, nowMs, played)));
+    .filter((m) => isResolvedFixture(m) && (isAhead(m, nowMs) || isDue(m, nowMs)) && !held.holds(m));
 }
 
 export interface PromptOpts {
@@ -494,6 +534,36 @@ export const MAX_LIVE_CONSIDERED = 64;
 const MAX_LIVE_EXAMINED = 512;
 
 /**
+ * The first pass of every scan of a cached list ({@link scanLive},
+ * {@link sealFixtures}, {@link teamSchedule}), which seals nothing: the records
+ * the second pass reads, in the file's order. Each of the first
+ * {@link MAX_LIVE_EXAMINED} names its id before any test, a later record of an
+ * id is compared with the first and read no further (`onePerId.ts`), and no
+ * record of an id whose records differ is given, so it takes no sealed place.
+ * `skips`: a record this reader leaves unread (another club's match, for an
+ * extra team's); it still names its id. `splitRead`: a split id some record of
+ * which was not skipped, so the list read is not whole.
+ */
+function firstRecords(list: readonly unknown[], skips?: (record: unknown) => boolean): { records: readonly unknown[]; splitRead: boolean } {
+  const copies = new IdCopies();
+  const first: unknown[] = [];
+  const examined = Math.min(list.length, MAX_LIVE_EXAMINED);
+  for (let i = 0; i < examined; i++) {
+    const rec = list[i];
+    const skipped = skips?.(rec) === true;
+    const id = namedId(rec);
+    if (id !== undefined && copies.repeats(id, rec, skipped)) continue;
+    if (!skipped) first.push(rec);
+  }
+  if (!copies.anySplit) return { records: first, splitRead: false };
+  const split = (rec: unknown): boolean => {
+    const id = namedId(rec);
+    return id !== undefined && copies.isSplit(id);
+  };
+  return { records: first.filter((rec) => !split(rec)), splitRead: copies.splitRead };
+}
+
+/**
  * Cached knockout fixtures, sealed until we have enough — NOT sliced first.
  *
  * The sibling of the live-list bug, and it survived the round that fixed that
@@ -501,6 +571,11 @@ const MAX_LIVE_EXAMINED = 512;
  * those, so 64 malformed shapes could hide the first real resolved pairing and
  * the statusline fell back to "⚽ —" with a confirmed tie sitting in the cache.
  * Bound the CANDIDATES examined, not the RESULTS kept.
+ *
+ * One record per match id ({@link firstRecords}): an id whose records differ
+ * gives none, and the list is then not `complete`. `truncated` only when
+ * records past the examined bound, or past the sealed cap, were left unread; a
+ * later copy is compared, so it is not one.
  *
  * `events: false` — this surface renders a scoreline, not a timeline, and
  * sealing per-event labels is the dominant cost on a 150ms budget.
@@ -516,12 +591,15 @@ export function sealFixtures(raw: unknown, kind: TeamKind): BoundedList<Match> {
   if (!Array.isArray(raw)) {
     return { items: [], total: 0, shown: 0, truncated: false, complete: false };
   }
+  const { records, splitRead } = firstRecords(raw);
   const out: Match[] = [];
-  let inspected = 0;
-  let readable = true;
-  for (const rec of raw) {
-    if (out.length >= MAX_LIVE_CONSIDERED || inspected >= MAX_LIVE_EXAMINED) break;
-    inspected++;
+  let truncated = raw.length > MAX_LIVE_EXAMINED;
+  let readable = !splitRead;
+  for (const rec of records) {
+    if (out.length >= MAX_LIVE_CONSIDERED) {
+      truncated = true;
+      break;
+    }
     if (!isMatchShaped(rec)) {
       readable = false;
       continue;
@@ -530,15 +608,14 @@ export function sealFixtures(raw: unknown, kind: TeamKind): BoundedList<Match> {
     if (sealed) out.push(sealed);
     else readable = false;
   }
-  const exhausted = inspected === raw.length;
-  const complete = exhausted && readable;
+  const complete = !truncated && readable;
   return {
     items: out,
     // Exact only when complete; otherwise this is the number actually sealed.
     // Callers use a nonnumeric marker for an incomplete scan.
     total: out.length,
     shown: out.length,
-    truncated: !exhausted,
+    truncated,
     complete,
   };
 }
@@ -563,9 +640,9 @@ export function alsoLive(also: readonly AlsoTeam[] | undefined, nowMs: number): 
 }
 
 /** A followed snapshot's own syncing window ({@link syncingWindow}), an extra team's being that team's alone. */
-function ownWindow({ of, complete, read }: SnapshotLive, nowMs: number, pick?: AmbientPick): Match[] | undefined {
+function ownWindow({ of, complete, read, held }: SnapshotLive, nowMs: number, pick?: AmbientPick): Match[] | undefined {
   const { cachedFixtures, schedule } = read ?? countdownSchedule(of.state, of.defaultCompetition, of.teamKind, of.team);
-  return syncingWindow(of.state, nowMs, liveWhole(complete, of.state), of.defaultCompetition, cachedFixtures, schedule, pick, of.team);
+  return syncingWindow(of.state, nowMs, liveWhole(complete, of.state), of.defaultCompetition, cachedFixtures, schedule, pick, held ?? heldInPlay(of.state, nowMs), of.team);
 }
 
 /**
@@ -588,20 +665,16 @@ export function liveListsWhole(main: SnapshotLive, also: readonly AlsoLive[], no
  * {@link liveMatchesFromCache}, with the cached record each sealed match was
  * made from (`sources[i]` for `list.items[i]`), for the one reader that reads a
  * field the seal does not carry: the ambient view's `lastGoal`, which it
- * re-seals itself. The list is the same list, by the same rules. And `inPlay`,
- * which gives the set ({@link inPlayIds}) the ambient view lists none of as
- * finished: built the first time it is asked, and only then (the view asks
- * only for a finished entry that reaches that check), the same set after.
+ * re-seals itself. The list is the same list, by the same rules.
  */
 export function liveRecordsFromCache(
   state: CacheState | undefined,
   nowMs: number,
   kind: TeamKind,
   team?: Pin,
-): { list: BoundedList<Match>; sources: readonly object[]; inPlay: () => ReadonlySet<string> } {
+): { list: BoundedList<Match>; sources: readonly object[] } {
   const { list, sources } = scanLive(state, nowMs, kind, team);
-  let inPlay: ReadonlySet<string> | undefined;
-  return { list, sources, inPlay: () => (inPlay ??= inPlayIds(state)) };
+  return { list, sources };
 }
 
 /**
@@ -611,12 +684,12 @@ export function liveRecordsFromCache(
  * sides), whether or not it seals, whether or not an extra team's reader skips
  * it as another club's, a first copy of its id or a later one, and whatever the
  * snapshot's age: the live list's display window (`DISPLAY_STALE_MS`) is not
- * asked here. A stale record in play keeps a finished match off the finished
- * list only while that list would hold it, its entry's own ten minutes
- * (`FINISHED_TTL_MS`), so what it hides is bounded by them. A finished record
- * left in the live list is not in play there, and keeps nothing out. The
- * statusline and the hook pay for no such set, and `ambient --json` only when
- * a finished entry reaches its check, once a snapshot.
+ * asked here. Each reader has its own bound on a stale record: the finished
+ * list hides a match only for its entry's own ten minutes (`FINISHED_TTL_MS`),
+ * and {@link heldInPlay} asks when the list was read. A finished record left in
+ * the live list is not in play there, and keeps nothing out. Built only for a
+ * finished entry that reaches its check, or for a fixture near its kickoff that
+ * the record of play does not hold.
  */
 function inPlayIds(state: CacheState | undefined): Set<string> {
   const inPlay = new Set<string>();
@@ -692,33 +765,16 @@ function scanLive(
   // RESULTS keeps a real match from being crowded out by junk.
   const out: Match[] = [];
   const sources: object[] = [];
-  const copies = new IdCopies();
-  const inspected = Math.min(liveArr.length, MAX_LIVE_EXAMINED);
-  // Pass 1, nothing sealed: each examined record names its id and a later copy is compared with the first. The second
-  // pass reads only the records listed here, in the file's order: a first record of its id, or one that names none,
-  // that is not another club's. With none listed (an extra team's reader that skipped every record), it reads nothing.
-  const toRead: number[] = [];
-  for (let i = 0; i < inspected; i++) {
-    const raw = liveArr[i];
-    const others = team !== undefined && isOthersMatch(raw, team);
-    // The id is named before the skip: a later record of it is compared with the first, and read no further.
-    const id = namedId(raw);
-    if (id !== undefined && copies.repeats(id, raw, others)) continue;
-    if (!others) toRead.push(i);
-  }
+  // Pass 1, nothing sealed. With every record another club's (an extra team's reader), pass 2 reads nothing.
+  const { records, splitRead } = firstRecords(liveArr, team && ((raw) => isOthersMatch(raw, team)));
   // Every record that sealed, kept or not: an extra team's reader pays for the ones that turn out another club's.
   let sealedCount = 0;
-  let readable = true;
+  // An id whose records differ gave none of them, and the list is then not whole.
+  let readable = !splitRead;
   // A record past the sealed cap that the scan would have sealed: the list is cut there.
   let unsealed = false;
-  // Pass 2, over the records pass 1 listed: every split id is known, so none of its records is sealed or takes a sealed
-  // place.
-  for (const i of toRead) {
-    const raw = liveArr[i];
-    if (copies.anySplit) {
-      const id = namedId(raw);
-      if (id !== undefined && copies.isSplit(id)) continue;
-    }
+  // Pass 2, over the records pass 1 gave.
+  for (const raw of records) {
     // Past the sealed cap a record is not sealed (pass 1 named its id and compared its copies).
     if (sealedCount >= MAX_LIVE_CONSIDERED) {
       unsealed = true;
@@ -739,10 +795,7 @@ function scanLive(
       sources.push(raw);
     } else if (!sealed || (team?.id !== undefined && !isOthersMatch(sealed, team))) readable = false;
   }
-  // An id whose records differ gave none of them (pass 2 sealed none), and the list is then not whole.
-  const splitRead = copies.splitRead;
-  if (splitRead) readable = false;
-  const truncated = inspected < liveArr.length || unsealed;
+  const truncated = liveArr.length > MAX_LIVE_EXAMINED || unsealed;
   const complete = !truncated && readable;
 
   return {
@@ -795,14 +848,15 @@ export function promptLine(
   state: CacheState | undefined,
   opts: PromptOpts = {},
   /**
-   * The ids the snapshot's record of play holds, read ONCE by a caller that
-   * renders more than the line (`ambientView`, which hands the same set to
-   * `countdownFixture`). Absent: the line reads them itself, and only at its
-   * countdown (a live or syncing line reads none).
+   * What the snapshot holds in play, from a caller that renders more than the
+   * line (`ambientView`, which asks the same answer for `next`). Absent: the
+   * line's own. Its sets are read only for a fixture near its kickoff
+   * ({@link heldInPlay}), and the countdown's fixtures are asked of only when
+   * there is no live match to show.
    */
-  played?: ReadonlySet<string>,
+  held?: HeldInPlay,
 ): { line: string; unfitted: string; parts: AmbientLinePart[]; syncing: boolean; lead: FollowedMatch | undefined } {
-  const rendered = renderPromptLine(state, opts, played);
+  const rendered = renderPromptLine(state, opts, held);
   const unfitted = rendered.text;
   const line = truncateVisible(unfitted, lineColumns(opts));
   // The band's parts, from the score ranges the fitter placed, through the
@@ -816,7 +870,7 @@ export function promptLine(
   };
 }
 
-function renderPromptLine(state: CacheState | undefined, opts: PromptOpts = {}, played?: ReadonlySet<string>): Rendered {
+function renderPromptLine(state: CacheState | undefined, opts: PromptOpts = {}, given?: HeldInPlay): Rendered {
   const now = opts.now ?? new Date();
   const nowMs = now.getTime();
   const defaultCompetition = opts.defaultCompetition ?? true;
@@ -824,6 +878,7 @@ function renderPromptLine(state: CacheState | undefined, opts: PromptOpts = {}, 
   const flags = opts.flags ?? true;
   const pick = opts.pick;
   const kind = opts.teamKind ?? defaultTeamKind(defaultCompetition);
+  const held = given ?? heldInPlay(state, nowMs);
 
   const liveList = liveMatchesFromCache(state, nowMs, kind);
   const extras = alsoLive(opts.also, nowMs);
@@ -835,7 +890,7 @@ function renderPromptLine(state: CacheState | undefined, opts: PromptOpts = {}, 
   // (still NETWORK-FREE: reads only the cache). Used by both the syncing and
   // next-fixture branches below.
   const read = countdownSchedule(state, defaultCompetition, kind);
-  const main: SnapshotLive = { of: { state, defaultCompetition, teamKind: kind }, items: liveList.items, complete: liveList.complete, read };
+  const main: SnapshotLive = { of: { state, defaultCompetition, teamKind: kind }, items: liveList.items, complete: liveList.complete, read, held };
   const { schedule } = read;
   const width = lineColumns(opts);
 
@@ -868,7 +923,11 @@ function renderPromptLine(state: CacheState | undefined, opts: PromptOpts = {}, 
 
   // What each extra team has in its own snapshot: its syncing window (below)
   // and its countdown. Read only now: a live match beats both.
-  const ahead = extras.map((a) => ({ ...a, read: countdownSchedule(a.of.state, a.of.defaultCompetition, a.of.teamKind, a.of.team) }));
+  const ahead = extras.map((a) => ({
+    ...a,
+    read: countdownSchedule(a.of.state, a.of.defaultCompetition, a.of.teamKind, a.of.team),
+    held: heldInPlay(a.of.state, nowMs),
+  }));
 
   // Cold/stale cache during a live window: say "live · syncing" (see
   // `syncingWindow`, the one rule, which the ambient view asks too).
@@ -900,17 +959,16 @@ function renderPromptLine(state: CacheState | undefined, opts: PromptOpts = {}, 
   // (resolved knockout pairings show; unresolved 🏳️ slots are skipped, so this
   // fails closed to "⚽ —", never "🏳️ vs 🏳️"), the picked team's next first.
   // A DUE fixture (a kickoff passed by at most `KICKOFF_DUE_MS` that the feed
-  // still lists as SCHEDULED and the record of play does not hold) is a
-  // candidate beside the upcoming ones: the feed lags the whistle, and the line
-  // must not jump to next week's match meanwhile. A kickoff at or before the
-  // request's clock reads "⚽ <home> vs <away> now" (core's `countdown` decides).
-  // The record of play's ids are read here, once, and only here (the cheap
-  // reader: its bounds, no seal), unless the caller already read them. An
-  // extra team's fixture is asked against its OWN snapshot's record.
+  // still lists as SCHEDULED) is a candidate beside the upcoming ones: the feed
+  // lags the whistle, and the line must not jump to next week's match
+  // meanwhile. A kickoff at or before the request's clock reads
+  // "⚽ <home> vs <away> now" (core's `countdown` decides). A match the snapshot
+  // holds in play is never one (`heldInPlay`); an extra team's is asked of its
+  // OWN snapshot.
   const lead = soonestOfYours(
-    countdownFixture(nowMs, schedule, pick, played ?? playRecordIds(state?.play, nowMs)),
+    countdownFixture(nowMs, schedule, pick, held),
     pick,
-    ahead.map(({ of, read: own }) => ({ of, next: countdownFixture(nowMs, own.schedule, undefined, playRecordIds(of.state?.play, nowMs)) })),
+    ahead.map(({ of, read: own, held: theirs }) => ({ of, next: countdownFixture(nowMs, own.schedule, undefined, theirs) })),
   );
   if (lead) {
     const next = lead.match;
@@ -998,18 +1056,18 @@ function fitLiveLine(segments: readonly Segment[], overflow: number, complete: b
  * the same schedule, holding that team's fixtures alone. Another team's record
  * is sealed only when its id is one of this team's fixtures: the feed replaced
  * that pairing, and the fixture is this team's no longer. Every other one is
- * examined and left out, so none costs a seal or takes a place in the list.
+ * examined and left out, so none costs a seal or takes a place in the list. One
+ * record per match id ({@link firstRecords}): an id whose records differ, another
+ * team's among them, changes nothing, so on the bundle its own fixture stands.
  */
 function teamSchedule(raw: unknown, kind: TeamKind, team: Pin, defaultCompetition: boolean): ScheduleRead {
   const yours = (m: Match) => isPicked(m, { team });
   // Every bundled id keeps its place, another team's as undefined: two ties at one kickoff are told apart by this order, the main reader's.
   const byId = new Map((defaultCompetition ? allFixtures() : []).map((m): [string, Match | undefined] => [m.id, yours(m) ? m : undefined]));
   const cachedFixtures: Match[] = [];
-  let inspected = 0;
   let sealed = 0;
-  for (const rec of Array.isArray(raw) ? raw : []) {
-    if (sealed >= MAX_LIVE_CONSIDERED || inspected >= MAX_LIVE_EXAMINED) break;
-    inspected++;
+  for (const rec of firstRecords(Array.isArray(raw) ? raw : []).records) {
+    if (sealed >= MAX_LIVE_CONSIDERED) break;
     if (!isMatchShaped(rec) || (isOthersMatch(rec, team) && !byId.get(rec.id))) continue;
     const m = parsedValue(parseCachedMatch(rec, { events: false, teamKind: kind }));
     if (m) sealed++;
@@ -1025,8 +1083,7 @@ function teamSchedule(raw: unknown, kind: TeamKind, team: Pin, defaultCompetitio
  * the static schedule merged with the refresher's resolved knockout pairings,
  * off it the schedule slice's display records alone (never the bundle). With
  * `team`, an extra team's reader ({@link teamSchedule}): both hold that team's
- * fixtures alone, and the schedule is always stated (an absent one means the
- * whole bundle).
+ * fixtures alone.
  */
 export function countdownSchedule(
   state: CacheState | undefined,
@@ -1055,11 +1112,7 @@ export function countdownSchedule(
   // Off the bundle the skeleton is ANOTHER competition's schedule: the
   // countdown may read cached fixtures only, never the bundle (audit A03).
   const bundle = defaultCompetition ? allFixtures() : [];
-  const schedule = cachedFixtures.length
-    ? mergeLive(bundle, cachedFixtures)
-    : defaultCompetition
-      ? undefined
-      : [];
+  const schedule = cachedFixtures.length ? mergeLive(bundle, cachedFixtures) : bundle;
   return { cachedFixtures, schedule };
 }
 
@@ -1075,11 +1128,13 @@ export function countdownSchedule(
  * incomplete scan only justifies "syncing" when the schedule says a match may
  * actually be on: on a quiet morning (or after the tournament), cache junk
  * must not turn into a false live-score outage claim. Returns the fixtures in
- * their window, the picked team's first, or undefined when there is no
- * window. Off the bundle the list may be empty: the gate alone says a match
- * can be on. An extra team's (`team`) is never empty, and names both sides:
- * that competition's gate may be open for another club's match, so without a
- * fixture of the team's to name there is nothing of yours to sync.
+ * their window, and with them any whose kickoff is ahead and that the snapshot
+ * holds in play ({@link heldInPlay}: it kicked off early), the picked team's
+ * first, or undefined when there is no window. Off the bundle the list may be
+ * empty: the gate alone says a match can be on. An extra team's (`team`) is
+ * never empty, and names both sides: that competition's gate may be open for
+ * another club's match, so without a fixture of the team's to name there is
+ * nothing of yours to sync.
  */
 /**
  * Whether the live slice the line read is WHOLE: the scan was
@@ -1100,37 +1155,41 @@ export function syncingWindow(
   defaultCompetition: boolean,
   /** The sealed cached fixtures `countdownSchedule` read. */
   cachedFixtures: readonly Match[],
-  schedule: Match[] | undefined,
+  schedule: Match[],
   pick: AmbientPick,
+  /** What the snapshot holds in play. */
+  held: HeldInPlay,
   /** An extra team's window: `cachedFixtures` and `schedule` are that team's alone (`countdownSchedule`). */
   team?: Pin,
 ): Match[] | undefined {
   if (team !== undefined) {
-    const own = syncingWindow(state, nowMs, liveComplete, defaultCompetition, cachedFixtures, schedule, pick)?.filter(isResolvedFixture);
+    const own = syncingWindow(state, nowMs, liveComplete, defaultCompetition, cachedFixtures, schedule, pick, held)?.filter(isResolvedFixture);
     return own?.length ? own : undefined;
   }
   const cacheFresh = !!state && state.degraded !== true && ageMs(state, nowMs) < DISPLAY_STALE_MS;
   if (cacheFresh && liveComplete) return undefined;
+  const early = (m: Match) => Date.parse(m.kickoff) > nowMs && held.holds(m);
   if (!defaultCompetition) {
     // Off the bundle the schedule slice's GATE says whether a match can be in
     // play: a discovered fixture inside its window, or a match that was seen
     // in play and not yet seen to end. Not a probe: that is the refresher
     // asking a question, not a reason to say a match is on.
     if (!scheduleGateOpen(scheduleView(state?.schedule, nowMs), nowMs, { probe: false })) return undefined;
-    // The fixtures there is a full record for, inside their (flat) window
-    // (one that has none was left out by `countdownSchedule`), the picked
-    // team's first.
+    // The fixtures there is a full record for (one that has none was left out
+    // by `countdownSchedule`), inside their (flat) window or held in play
+    // before it, the picked team's first.
     return pickAmbientMatch(
       cachedFixtures
         .filter((m) => {
           const k = Date.parse(m.kickoff);
-          return k <= nowMs && nowMs < k + LIVE_WINDOW_MS;
+          return (k <= nowMs && nowMs < k + LIVE_WINDOW_MS) || early(m);
         })
         .sort(byKickoff),
       pick,
     );
   }
-  const win = pickAmbientMatch(fixturesInLiveWindow(nowMs, schedule), pick);
+  const ahead = schedule.filter(early).sort(byKickoff);
+  const win = pickAmbientMatch([...fixturesInLiveWindow(nowMs, schedule), ...ahead], pick);
   return win.length > 0 ? win : undefined;
 }
 
@@ -1138,20 +1197,21 @@ export function syncingWindow(
  * The fixture the countdown names, THE rule the statusline line and `claudinho
  * ambient --json`'s `next` both use: among the RESOLVED upcoming fixtures (a
  * kickoff strictly after the clock) and the DUE ones (a kickoff passed by at
- * most {@link KICKOFF_DUE_MS}, inclusive, still SCHEDULED, its id not in the
- * record of play, `played`), earliest kickoff first, the picked team's first
- * (an unresolved placeholder slot is skipped, so the line fails closed to
- * "⚽ —", never a placeholder pairing). A kickoff at or before the clock is a
- * candidate only as a due one, on the bundled competition as off it.
+ * most {@link KICKOFF_DUE_MS}, inclusive, still SCHEDULED), never one the
+ * snapshot holds in play (`held`), before its kickoff or after it, earliest
+ * kickoff first, the picked team's first (an unresolved placeholder slot is
+ * skipped, so the line fails closed to "⚽ —", never a placeholder pairing). A
+ * kickoff at or before the clock is a candidate only as a due one, on the
+ * bundled competition as off it.
  */
 export function countdownFixture(
   nowMs: number,
-  schedule: Match[] | undefined,
+  schedule: Match[],
   pick: AmbientPick,
-  /** The ids the snapshot's record of play holds now: seen in play, or finished in its last 10 minutes (`play.ts`'s `playRecordIds`, read once per render). */
-  played: ReadonlySet<string>,
+  /** What the snapshot that schedule is from holds in play ({@link heldInPlay}). */
+  held: HeldInPlay,
 ): Match | undefined {
-  return pickAmbientMatch(countdownCandidates(nowMs, schedule, played), pick)[0];
+  return pickAmbientMatch(countdownCandidates(nowMs, schedule, held), pick)[0];
 }
 
 /**

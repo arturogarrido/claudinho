@@ -1,14 +1,15 @@
 /**
- * ONE record per match id, for the hot path's two scans of cached match
- * records: the live list (`liveRecordsFromCache`, `statusline.ts`, which the
- * statusline, the hook, `vibe` and `ambient --json` read) and the record of
- * play's finished list (`finishedFromCache`, `ambient.ts`). The refresher never
- * writes two records of one id (the provider's parser omits a second, the live
- * slice is replaced whole, the record of play keeps one entry an id); a cache
- * file written by hand, or damaged, can, and a reader that kept every copy (or
- * the first) let one file say two things of one match: two records of one
- * match, reordered between two readings, played its goal moment again and
- * again.
+ * ONE record per match id, for the hot path's scans of cached match records:
+ * in `statusline.ts`, the live list (`scanLive`, which the statusline, the
+ * hook, `vibe` and `ambient --json` read) and the fixtures behind the countdown
+ * and the syncing line (`sealFixtures`, and an extra team's `teamSchedule`); in
+ * `ambient.ts`, the record of play's finished list (`finishedFromCache`). The
+ * refresher never writes two records of one id (the provider's parser omits a
+ * second, the live slice is replaced whole, the record of play keeps one entry
+ * an id); a cache file written by hand, or damaged, can, and a reader that kept
+ * every copy (or the first, or the last) let one file say two things of one
+ * match: two records of one match, reordered between two readings, played its
+ * goal moment again and again.
  *
  * The rule. A scan offers every record it EXAMINES that names an id
  * ({@link namedId}) to {@link IdCopies.repeats}, before it skips, tests or
@@ -16,8 +17,8 @@
  * one is compared with the first ({@link sameRecord}: as values, never by
  * whether either seals) and read no further: never sealed, no place among the
  * sealed. After the scan, an id whose records are not all the same record is
- * SPLIT: none of its records is listed ({@link IdCopies.isSplit}), and the
- * list is not whole ({@link IdCopies.splitRead}) unless every record of it was
+ * SPLIT: none of its records is listed ({@link IdCopies.isSplit}), and a list
+ * that says whether it is whole is not ({@link IdCopies.splitRead}) unless every record of it was
  * one the scan skipped unread (an extra team's reader, another club's match).
  * The record kept stands where its first copy stood, so the answer does not
  * depend on the records' order.

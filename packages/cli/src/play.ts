@@ -68,8 +68,8 @@ function believedAt(at: unknown, now: number, ttl: number): at is string {
 }
 
 /**
- * The ids the record of play holds, as the hot path asks them (the countdown's
- * due rule, `statusline.ts`): every `seen` id and every `finished` entry's
+ * The ids the record of play holds, as the hot path asks them (`statusline.ts`'s
+ * `heldInPlay`, for the countdown and the syncing window): every `seen` id and every `finished` entry's
  * `match.id`, each entry checked by the record's own bounds and nothing more:
  * each list bounded at its first {@link MAX_PLAY} entries before any per-entry
  * work (`takeBounded`), an id of the grammar, a stamp believed at `now` (a

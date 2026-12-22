@@ -134,8 +134,9 @@ export interface AmbientAlso
   /** The saved team, which every record of `live` has as `picked` and `pinned`. */
   readonly pick: Pin;
   /**
-   * This team's own fixture is inside its window and no live match of its own was read: what the view's `syncing`
-   * says of the LINE, said of this entry (the line may name another match). Its `current` is then false.
+   * This team's own fixture is inside its window, or held in play a little before its kickoff, and no live match of
+   * its own was read: what the view's `syncing` says of the LINE, said of this entry (the line may name another
+   * match). Its `current` is then false.
    */
   readonly syncing: boolean;
 }
@@ -181,12 +182,12 @@ export interface AmbientView {
    */
   readonly empty: boolean;
   /**
-   * The line is the syncing line (`live · syncing…`): a fixture is inside its window and no live match was read
-   * whole. Said by the line's own rule (`syncingWindow`), never read from the text; `next` is decided apart from it,
-   * so a syncing view can carry a later fixture there. A program polls at the live pace while this is true. With extra
-   * teams asked for, it is still the LINE's: true for an extra team's fixture, false while the line shows any live
-   * match, the main competition syncing behind it or not (`current` says that). An added key: `api` stays 1; a CLI
-   * before it states none.
+   * The line is the syncing line (`live · syncing…`): a fixture is inside its window, or held in play a little before
+   * its kickoff, and no live match was read whole. Said by the line's own rule (`syncingWindow`), never read from the
+   * text; `next` is decided apart from it, so a syncing view can carry a later fixture there. A program polls at the
+   * live pace while this is true. With extra teams asked for, it is still the LINE's: true for an extra team's
+   * fixture, false while the line shows any live match, the main competition syncing behind it or not (`current` says
+   * that). An added key: `api` stays 1; a CLI before it states none.
    */
   readonly syncing: boolean;
   /**
@@ -242,10 +243,11 @@ export interface AmbientView {
    * The fixture the statusline's countdown names (its resolved pairing; the
    * preference's first), whether or not a match is in play now; `null` when
    * there is none to count down to. A fixture ahead, or a DUE one (still
-   * scheduled, its kickoff passed by at most 30 minutes, not held by the
-   * snapshot's record of play: the line reads "now"); never one in play. With
-   * extra teams asked for, the main competition's own; the line may count down
-   * to another team's sooner match (`lead`).
+   * scheduled, its kickoff passed by at most 30 minutes: the line reads
+   * "now"); never one the snapshot holds in play, by its record of play or its
+   * live list, within 30 minutes of its kickoff, before or after. With extra
+   * teams asked for, the main competition's own; the line may count down to
+   * another team's sooner match (`lead`).
    */
   readonly next: Match | null;
   /**
