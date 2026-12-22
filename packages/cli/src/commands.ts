@@ -66,6 +66,7 @@ import {
   type Pin,
   pinsElsewhere,
   pinUnder,
+  savedTeamsInEffect,
   savedSlug,
   competitionLabel,
   followedTeamsLabel,
@@ -1107,7 +1108,7 @@ function printNext(blocks: readonly NextBlock[], { cfg, t }: Ctx, now: Date): vo
  * `claudinho next [team]`: the next fixture of one team, by
  * {@link teamAsked}'s precedence (the argument, `CLAUDINHO_TEAM`, the saved
  * pin), in the selected competition. With no argument, while the saved teams
- * are in effect ({@link savedTeamsInEffect}) and the file holds extra ones, of
+ * are in effect (core `savedTeamsInEffect`) and the file holds extra ones, of
  * every saved team, each in its own competition ({@link nextAcross}).
  */
 export async function cmdNext(team: string | undefined, ctx: Ctx): Promise<void> {
@@ -2382,22 +2383,9 @@ function believedConfig(read: UserConfigRead): UserConfig | undefined {
   return read.kind === 'read' ? read.config : undefined;
 }
 
-/**
- * Whether the saved teams are IN EFFECT together, the extra ones beside the
- * main one: the saved choice decided the competition `selection` is for, and
- * `CLAUDINHO_TEAM` is unset (set, readable or not, it overrides every saved
- * team). The ONE rule `next` with no team (whether it answers for them all),
- * the ambient surfaces (whether they show them), `follow`'s report (`Also:`)
- * and `follow --list` (`+`) ask; under anything else the extra teams are only
- * saved.
- */
-function savedTeamsInEffect(selection: CompetitionSelection, team: TeamEnv): boolean {
-  return selection.kind === 'selected' && selection.chosenBy === 'saved' && team.kind === 'unset';
-}
-
 /** The extra saved teams in effect for this invocation, in the file's order: what `next` with no team and the ambient surfaces add. */
 function alsoInEffect(cfg: CliConfig): readonly FollowedTeam[] {
-  return savedTeamsInEffect(cfg.selection, teamEnvOf()) ? (believedConfig(cfg.userConfig?.read ?? NO_SAVED)?.also ?? []) : [];
+  return savedTeamsInEffect(cfg.selection, teamEnvOf().kind !== 'unset') ? (believedConfig(cfg.userConfig?.read ?? NO_SAVED)?.also ?? []) : [];
 }
 
 /** A pinned team as a person reads it. */
@@ -2728,7 +2716,7 @@ interface FollowFacts {
  *     `CLAUDINHO_TEAM` overrides it;
  *   - the extra teams (`Also:`, one line per entry, each with its
  *     competition), only while the saved teams are in effect
- *     ({@link savedTeamsInEffect}: the saved choice decided the competition
+ *     (core `savedTeamsInEffect`: the saved choice decided the competition
  *     reported and `CLAUDINHO_TEAM` is unset);
  *   - the saved choice (`saved`, the file whole in the JSON, its `team` and
  *     its `also` in it), its line when another competition (or a refused
@@ -2871,7 +2859,7 @@ function followReport(ctx: Ctx, mode: 'show' | 'write' | 'off', facts: FollowFac
   // The extra teams beside it, only while the saved teams are in effect (the
   // main competition is then the one reported, so the others are the extra
   // entries, no more).
-  const alsoFollowed = savedTeamsInEffect(effect, teamEnv);
+  const alsoFollowed = savedTeamsInEffect(effect, teamEnv.kind !== 'unset');
   if (alsoFollowed) {
     for (const e of others) out(`  ${t('follow.also', { team: pinLabel(e.team), competition: competitionLabel(e.competition) })}`);
   }
@@ -3013,7 +3001,7 @@ function followOff(ctx: Ctx, saved: { path: string; read: UserConfigRead }): voi
  * `follow --list`: the supported competitions as `list_competitions` lists
  * them (core `listCompetitions`), one row each (alias · name · nations or
  * clubs · what it offers), the current one marked `›`. While the saved teams
- * are in effect ({@link savedTeamsInEffect}), the extra entries' rows are
+ * are in effect (core `savedTeamsInEffect`), the extra entries' rows are
  * marked `+`, an entry whose competition the table does not hold has a row of
  * its own after the table's (its slug, said to be experimental), the title
  * says what `+` is, and the entries are `also` in the JSON. Otherwise the list
@@ -3021,7 +3009,7 @@ function followOff(ctx: Ctx, saved: { path: string; read: UserConfigRead }): voi
  */
 function followList(ctx: Ctx, path: string, config: UserConfig | undefined): void {
   const { cfg, t } = ctx;
-  const extras = savedTeamsInEffect(cfg.selection, teamEnvOf()) ? (config?.also ?? []) : [];
+  const extras = savedTeamsInEffect(cfg.selection, teamEnvOf().kind !== 'unset') ? (config?.also ?? []) : [];
   const current = cfg.selection.kind === 'selected' ? cfg.selection.slug : undefined;
   const listed = listCompetitions(SUPPORTED, selectionExtras(cfg.selection).competition ?? null);
   if (cfg.json) {

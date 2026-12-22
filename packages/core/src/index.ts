@@ -367,6 +367,7 @@ export {
   pinUnder,
   readUserConfig,
   savedSlug,
+  savedTeamsInEffect,
   type FollowedTeam,
   type NoConfigReason,
   type Pin,

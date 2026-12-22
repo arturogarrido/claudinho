@@ -62,7 +62,7 @@ describe('my_team prompt', () => {
       // The market read is conditional on the competition and bound to the RETURNED fixture (by its id, never by the
       // team's code: a code selects the team's current match, which can differ from its next one); off the World
       // Cup the agent calls nothing and says nothing about markets.
-      expect(text).toMatch(/[Oo]nly when the competition is the World Cup/);
+      expect(text).toMatch(/[Oo]nly when the answer's competition is the World Cup/);
       expect(text).toMatch(/matchId/);
       expect(text).toMatch(/the fixture get_next_fixture returned|the fixture it returned|that fixture's id/);
       expect(text).not.toMatch(/3-letter code/);

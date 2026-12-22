@@ -2,9 +2,8 @@
  * The extra entries on MCP ("your teams, wherever they play"): the server reads
  * the same file with core's reader and asks the same two rules. A request for
  * an extra entry's competition, with no `team`, answers for the team pinned
- * there; the main competition's answers do not move; and the no-team sentence
- * names every saved team that is another competition's. No tool and no schema
- * changes (`tools/list` is compared by bytes outside this file).
+ * there, and one for the main competition for the main team; and the no-team
+ * sentence names every saved team that is another competition's.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -72,9 +71,9 @@ describe('get_next_fixture with no team', () => {
     expect(d.competition).toMatchObject({ slug: 'uefa.champions', chosenBy: 'flag' });
   });
 
-  it('for the saved competition answers for the main team, as before', async () => {
+  it('for the main competition, named, answers for the main team, as before (with none named: `next-across.test.ts`)', async () => {
     put({ version: 1, competition: 'mex.1', team: GDL, also: [{ competition: 'uefa.champions', team: ARS }] });
-    const d = await data({ adapter: serving('mex.1', LEAGUE), now: NOW });
+    const d = await data({ competition: 'liga-mx', adapter: serving('mex.1', LEAGUE), now: NOW });
     expect(d.team).toMatchObject({ id: 'espn:219' });
     expect(d.fixture?.id).toBe('800000002');
   });

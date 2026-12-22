@@ -17,6 +17,7 @@
  * team is dropped alone, and the rest of the file stays.
  */
 import { join, posix, win32 } from 'node:path';
+import type { CompetitionSelection } from './competition';
 import { lookAtOwnFile } from './files';
 import { BUNDLED_SLUG, competitionValue } from './supported';
 import { TEAM_CODE_COLUMNS } from './trust/match';
@@ -269,4 +270,15 @@ export function pinsElsewhere(selected: string | undefined, config: UserConfig |
     ...(config.also ?? []),
   ];
   return saved.filter((f) => f.competition !== selected);
+}
+
+/**
+ * Whether the saved teams are IN EFFECT together, the extra ones beside the
+ * main one: the saved choice decided the competition `selection` is for, and
+ * no team is set in the environment (`CLAUDINHO_TEAM`, readable or not: it
+ * overrides every saved team). The ONE rule both edges ask, before they answer
+ * for, show or name the extra teams; under anything else those are only saved.
+ */
+export function savedTeamsInEffect(selection: CompetitionSelection, teamSet: boolean): boolean {
+  return selection.kind === 'selected' && selection.chosenBy === 'saved' && !teamSet;
 }
