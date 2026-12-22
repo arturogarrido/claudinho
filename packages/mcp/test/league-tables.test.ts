@@ -99,13 +99,26 @@ describe('get_standings shows the table the competition has', () => {
     expect(Object.keys((r.data as { tables: Table }).tables)).toEqual(['group', 'standings']);
   });
 
-  it('a competition with no table by design: "No standings available", attributed, not an outage', async () => {
+  it('a competition with no table by design: the verdict in text and data, nothing asked, no provider named', async () => {
+    requests = 0;
     const r = await toolGetStandings(common('concacaf.champions'));
-    expect(r.text).toContain('No standings available.');
+    expect(r.text).toBe(`Concacaf Champions Cup · from the request\nThis competition has no table.\n\n${DISCLAIMER}`);
+    expect((await toolGetStandings({ group: 'A', ...common('concacaf.champions') })).data).toMatchObject({ tables: null, inapplicable: true });
+    for (const [lang, sentence] of [
+      ['es', 'Esta competición no tiene clasificación.'],
+      ['pt', 'Esta competição não tem classificação.'],
+      ['fr', 'Cette compétition n’a pas de classement.'],
+    ] as const) {
+      expect((await toolGetStandings({ lang, ...common('concacaf.champions') })).text, lang).toContain(sentence);
+    }
+    expect(requests).toBe(0);
+    // Declared, or the SDK would strip it.
+    expect(() => strict('get_standings', r.data)).not.toThrow();
     expect(r.data).toEqual({
       degraded: false,
-      source: 'espn',
+      source: null,
       tables: [],
+      inapplicable: true,
       competition: { slug: 'concacaf.champions', alias: 'concacaf-champions-cup', name: 'Concacaf Champions Cup', chosenBy: 'flag' },
     });
   });
@@ -114,17 +127,23 @@ describe('get_standings shows the table the competition has', () => {
     // Found in review: they were English literals. Under this competition the
     // empty answer used to be the localized "unavailable"; it must not become
     // an English sentence for a Spanish reader.
-    const empty = await toolGetStandings({ lang: 'es', ...common('concacaf.champions') });
+    // An empty answer of a competition that has a table (one with none by design states a verdict instead).
+    const emptied = () => {
+      const c = common('eng.1');
+      c.adapter.fetchStandings = async () => [];
+      return c;
+    };
+    const empty = await toolGetStandings({ lang: 'es', ...emptied() });
     expect(empty.text).toContain('No hay clasificación disponible.');
     const unknown = await toolGetStandings({ group: 'A', lang: 'es', ...common('uefa.nations') });
     expect(unknown.text).toContain('No se encontró el grupo "A".');
     const pt = await toolGetStandings({ group: 'A', lang: 'pt', ...common('uefa.nations') });
     expect(pt.text).toContain('Grupo "A" não encontrado.');
-    const fr = await toolGetStandings({ lang: 'fr', ...common('concacaf.champions') });
+    const fr = await toolGetStandings({ lang: 'fr', ...emptied() });
     expect(fr.text).toContain('Aucun classement disponible.');
     // Found in review: in Portuguese "none" read as an outage ("Classificação
     // indisponível." beside "Classificação ao vivo indisponível.").
-    const none = await toolGetStandings({ lang: 'pt', ...common('concacaf.champions') });
+    const none = await toolGetStandings({ lang: 'pt', ...emptied() });
     expect(none.text).toContain('Não há classificação disponível.');
     expect(none.text).not.toContain('indisponível');
     // English is what it was.
@@ -180,6 +199,15 @@ describe('standings://{key}', () => {
     const euro = (await standingsResourceText('A', serving('uefa.euro'), sel('uefa.euro'))).split('\n');
     expect(euro[0]).toBe('EURO');
     expect(euro[1]).toBe('Group A');
+  });
+
+  it('a competition with no table says so for any key, with nothing asked', async () => {
+    requests = 0;
+    for (const key of ['A', 'LEAGUE']) {
+      const text = await standingsResourceText(key, serving('concacaf.champions'), selectedCompetition('concacaf.champions', 'saved'));
+      expect(text, key).toBe(`Concacaf Champions Cup\nThis competition has no table.\n\n${DISCLAIMER}`);
+    }
+    expect(requests).toBe(0);
   });
 
   it('a string that is not a key is refused before a request, and says what a key is', async () => {
