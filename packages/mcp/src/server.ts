@@ -55,7 +55,7 @@ const VOICE =
     : `\nVoice: when relaying scores, narrate with lively, regionally-appropriate football-commentary energy in the user's language. Each match line may end with a short exclamation ("— ¡GOOOOL!"): use it as a tone cue. Keep every fact exact; never invent details and never impersonate or name a real commentator.`;
 
 export const INSTRUCTIONS = `Claudinho serves live scores, fixtures, and standings for one football competition per request, chosen by the tool call's competition argument (an alias such as premier-league, its name (Premier League) or a short form (epl), or an ESPN slug such as eng.1), else the server's CLAUDINHO_COMPETITION, else the user's saved choice (set with claudinho follow <alias>). With none of the three, every competition-answering tool answers noCompetition with a sentence saying what to do: pass competition, or ask the user to run claudinho follow <alias>. list_competitions lists the supported competitions, their aliases and what each offers, offline. Every tool's text but get_team's and list_competitions' starts with the competition it is for, and its structured data carries it as competition (list_competitions says it last, as Current, and in data.current; get_team is the World Cup's roster). An unknown competition is a tool error that suggests the nearest alias when there is one and lists the aliases.
-get_next_fixture takes a team as a name or a code: a club's ("Arsenal", "ARS") in a club competition, a nation's ("Mexico", "MEX") in the World Cup. get_next_fixture with no team answers for the server's CLAUDINHO_TEAM, else for the team the user pinned (claudinho follow <alias> --team <name>) when the request is for that team's competition. The user may follow up to three teams, each in its own competition (claudinho follow --also <alias> --team <name>); one request answers for one competition, so to answer for another of their teams, pass that team's competition. Several teams matching one name come back as candidates; ask which one, never pick. get_market_signal takes a nation's 3-letter code (market signals are read for the World Cup alone). get_team resolves a nation's name to its code in the World Cup roster, offline; it knows no clubs.
+get_next_fixture takes a team as a name or a code: a club's ("Arsenal", "ARS") in a club competition, a nation's ("Mexico", "MEX") in the World Cup. get_next_fixture with no team answers for the server's CLAUDINHO_TEAM, else for the team the user pinned (claudinho follow <alias> --team <name>) when the request is for that team's competition. The user may follow up to three teams, each in its own competition (claudinho follow --also <alias> --team <name>): list_competitions names them in followed. get_next_fixture with neither a team nor a competition answers for all of them, the main one in the usual keys and the others in also, each with its own competition. Every other request answers for one competition, so to read another tool for one of their teams, pass that team's competition. Several teams matching one name come back as candidates; ask which one, never pick. get_market_signal takes a nation's 3-letter code (market signals are read for the World Cup alone). get_team resolves a nation's name to its code in the World Cup roster, offline; it knows no clubs.
 Use get_live during matches, get_today for a day's schedule, get_next_fixture for a specific team, get_standings for standings tables (a cup with no table answers inapplicable), and get_bracket for the knockout tree (a league season with no knockout tie answers inapplicable).
 Off the World Cup, get_next_fixture and get_match search from yesterday to 14 days ahead: an empty answer carrying horizon or window is about that span, not about the team or the match. betweenEditions means the competition's edition has ended and the next has not started.
 Never infer that a fixture is happening now from get_next_fixture: relay the returned competition, the fixture, its date and its state, and call it in play only when the returned state says so; an empty answer keeps its horizon or verdict, never an invented fixture.
@@ -408,7 +408,7 @@ const bracketOut = {
   ...selectionOut,
   ...responseMeta,
 };
-const nextOut = {
+const nextOneOut = {
   // The World Cup answers with the nation's code; a club competition with the
   // club the query resolved to (its provider id, code and name), or the query
   // as asked when none was resolved.
@@ -425,6 +425,15 @@ const nextOut = {
   ...verdictOut,
   ...partialOut,
   ...selectionOut,
+};
+const nextOut = {
+  ...nextOneOut,
+  also: z
+    .array(z.object(nextOneOut).passthrough())
+    .optional()
+    .describe(
+      "Present when the request named neither a team nor a competition and the user follows extra teams: their answers, in the order they are saved, each with these same keys and its own competition. The keys beside also are then the main team's (team is empty when none is pinned in the main competition)",
+    ),
   ...responseMeta,
 };
 const marketOut = {
@@ -486,6 +495,18 @@ const listCompetitionsOut = {
     .strict()
     .nullable()
     .describe('The competition this request is for (its competition argument, else the server\'s, else the user\'s saved choice), as every other tool\'s data carries it; null when nothing is chosen'),
+  followed: z
+    .array(
+      z
+        .object({
+          competition: competitionKeyOut.omit({ chosenBy: true }).strict(),
+          team: z.object({ id: z.string().optional(), code: z.string(), name: z.string() }).strict(),
+        })
+        .strict(),
+    )
+    .describe(
+      "The teams the user follows, each with its competition, the main one first: the teams get_next_fixture answers for when a request names neither a team nor a competition. Empty when none is saved, or when the server's CLAUDINHO_TEAM or CLAUDINHO_COMPETITION decides instead",
+    ),
   ...responseMeta,
 };
 
@@ -928,7 +949,7 @@ export function buildServer(): McpServer {
     {
       title: 'Next fixture for a team',
       description:
-        "A team's next match. World Cup: a nation's code or name (MEX, Mexico); a confirmed knockout tie is read from the live overlay, group fixtures from the bundled schedule. A club competition: a club's name or code (Arsenal, ARS), resolved against the competition's roster; its earliest match not yet finished in the 14 days ahead (in play included), with team (the club resolved), candidates when several teams match (no fixture is picked), horizon when none falls in that span, unknownTeam when neither the competition's table (read whole) nor its fixtures over those 14 days hold such a team, rosterIncomplete when the roster could not be read whole and the name (a code or a partial name) could not be resolved without it: ask again with the club's full name. partial means the provider sent records that could not be used: the answer is what was read, and no fixture then does not mean the team is out. With no team: the server's CLAUDINHO_TEAM, else the team the user pinned (claudinho follow <alias> --team <name>) when the request is for that team's competition; a tool error when there is neither.",
+        "A team's next match. World Cup: a nation's code or name (MEX, Mexico); a confirmed knockout tie is read from the live overlay, group fixtures from the bundled schedule. A club competition: a club's name or code (Arsenal, ARS), resolved against the competition's roster; its earliest match not yet finished in the 14 days ahead (in play included), with team (the club resolved), candidates when several teams match (no fixture is picked), horizon when none falls in that span, unknownTeam when neither the competition's table (read whole) nor its fixtures over those 14 days hold such a team, rosterIncomplete when the roster could not be read whole and the name (a code or a partial name) could not be resolved without it: ask again with the club's full name. partial means the provider sent records that could not be used: the answer is what was read, and no fixture then does not mean the team is out. With no team: the server's CLAUDINHO_TEAM, else the team the user pinned (claudinho follow <alias> --team <name>) when the request is for that team's competition; a tool error when there is neither. With neither a team nor a competition, a user who follows extra teams (claudinho follow --also) is answered for every one: the main team in the usual keys, the others in also, each with its own competition.",
       inputSchema: {
         team: clubArg
           .optional()
@@ -988,7 +1009,7 @@ export function buildServer(): McpServer {
     {
       title: 'Supported competitions',
       description:
-        "The competitions Claudinho answers for, one per row: the alias every other tool's competition argument takes (it also takes the name or a short form), the name, the teams (nation or club), the kind (league or cup), and what each surface is (scores, next, standings, bracket, markets: offered, not-offered-yet, or not-applicable), plus current: the competition this request is for. Offline: reads the supported table, never the network. Whether an edition is in season is not listed here; the reads say so (betweenEditions).",
+        "The competitions Claudinho answers for, one per row: the alias every other tool's competition argument takes (it also takes the name or a short form), the name, the teams (nation or club), the kind (league or cup), and what each surface is (scores, next, standings, bracket, markets: offered, not-offered-yet, or not-applicable), plus current: the competition this request is for, and followed: the teams the user follows, each with its competition. Offline: reads the supported table, never the network. Whether an edition is in season is not listed here; the reads say so (betweenEditions).",
       // `lang` localizes the Current line (the names are not localized) and a refusal.
       inputSchema: { competition: competitionArg.optional(), lang: langArg },
       // Read-only AND offline — the supported table ships with the server.
@@ -1090,7 +1111,7 @@ export function buildServer(): McpServer {
     {
       title: 'My team',
       description:
-        "Focus on one team's next match in the competition you follow: its date and state, the team's standing in the table, and, on the World Cup, the prediction-market read.",
+        "Focus on your team's next match in the competition you follow: its date and state, the team's standing when the competition has a table, and, on the World Cup, the prediction-market read.",
       argsSchema: myTeamArgs,
     },
     ({ team: asked }) => {
@@ -1101,7 +1122,7 @@ export function buildServer(): McpServer {
         team
           ? `Tell me about ${team}'s next match and ${team}'s current standing.`
           : "Tell me about my team's next match and its current standing.",
-        "Call each tool for the competition I follow: pass no competition argument (the server's competition applies, else my saved choice).",
+        `Call each tool for the competition I follow: pass no competition argument (the server's competition applies, else my saved choice)${team ? '' : ', but for a team in also, below'}.`,
         'If a tool answers noCompetition, tell me to run claudinho follow <alias> and stop.',
         'If a tool answers an error naming the competitions, relay it and stop.',
         ...(team
@@ -1111,6 +1132,8 @@ export function buildServer(): McpServer {
             ]
           : [
               "Call get_next_fixture with no team: it answers for my team, the server's CLAUDINHO_TEAM when it is set, else the team I pinned for this competition with claudinho follow --team.",
+              'When I follow other teams too, it answers for each of them in also, with its own competition: tell me about every one, the soonest match first, and for a team in also pass its competition to every other tool you call.',
+              'When team is empty beside also, I follow no team in the main competition: say nothing of it.',
               "It answers an error when no team was given, the server's CLAUDINHO_TEAM is unset and none is pinned for this competition, or when CLAUDINHO_TEAM holds nothing readable: then ask me which team and stop.",
               'If it answers unknownTeam, relay that answer as it is, then ask me which team and stop.',
             ]),

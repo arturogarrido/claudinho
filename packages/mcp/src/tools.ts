@@ -72,6 +72,9 @@ import {
   type Pin,
   pinsElsewhere,
   pinUnder,
+  savedSlug,
+  savedTeamsInEffect,
+  selectedCompetition,
   readUserConfig,
   competitionLabel,
   SUPPORTED,
@@ -154,6 +157,8 @@ export interface CommonOpts {
   flavor?: string;
   /** Injected adapter (tests). Defaults to makeAdapter(source). */
   adapter?: ProviderAdapter;
+  /** More injected adapters (tests), for the answer that reads several competitions: each serves its own. */
+  adapters?: readonly ProviderAdapter[];
   /** Injected market provider (tests). Defaults to makeMarketProvider(). */
   marketProvider?: MarketProvider;
   /** Injected clock (tests) for time-dependent gates (live windows, relevance). */
@@ -319,6 +324,10 @@ interface RequestChoice {
   readonly pin?: Pin;
   /** When no saved team applies, the ones that are OTHER competitions', each with its slug: named by the no-team error, never applied. */
   readonly elsewhere: readonly FollowedTeam[];
+  /** The extra teams IN EFFECT for this request (core `savedTeamsInEffect`), in the file's order: what `get_next_fixture` with no team adds. */
+  readonly also: readonly FollowedTeam[];
+  /** The teams a request naming neither a team nor a competition is about, the main one first, whatever THIS one names: `list_competitions`' `followed`. */
+  readonly followed: readonly FollowedTeam[];
 }
 
 /** The choice already resolved for a request, keyed by that request's args object. */
@@ -357,11 +366,17 @@ function choiceOf(args: CommonOpts): RequestChoice {
   const envTeam = process.env.CLAUDINHO_TEAM || undefined;
   // The saved teams that do not apply here, for the error to name truthfully.
   const elsewhere = pin ? [] : pinsElsewhere(selection.kind === 'selected' ? selection.slug : undefined, config);
+  // The same request with no `competition` argument: the saved choice decides
+  // it unless the server's does (an argument that decided says nothing of it).
+  const main = args.competition && !process.env.CLAUDINHO_COMPETITION && config ? savedSlug(config.competition) : undefined;
+  const bare = main !== undefined ? selectedCompetition(main, 'saved') : selection;
   const choice: RequestChoice = {
     selection,
     ...(envTeam !== undefined ? { envTeam } : {}),
     ...(pin ? { pin } : {}),
     elsewhere,
+    also: savedTeamsInEffect(selection, envTeam !== undefined) ? (config?.also ?? []) : [],
+    followed: savedTeamsInEffect(bare, envTeam !== undefined) ? pinsElsewhere(undefined, config) : [],
   };
   perRequestChoice.set(args, choice);
   return choice;
@@ -392,11 +407,13 @@ function selectedOf(args: CommonOpts): SelectedCompetition {
  */
 export function resolveAdapter(args: CommonOpts): ProviderAdapter {
   const { slug: competition } = selectedOf(args);
-  if (args.adapter) {
-    if (args.adapter.competition !== competition) {
-      throw new Error(`The injected adapter serves ${args.adapter.competition}; the request selected ${competition}.`);
+  const injected = [...(args.adapter ? [args.adapter] : []), ...(args.adapters ?? [])];
+  if (injected.length > 0) {
+    const serves = injected.find((a) => a.competition === competition);
+    if (!serves) {
+      throw new Error(`The injected adapter serves ${injected.map((a) => a.competition).join(', ')}; the request selected ${competition}.`);
     }
-    return args.adapter;
+    return serves;
   }
   const resolved = perRequest.get(args);
   if (resolved) return resolved;
@@ -1155,6 +1172,83 @@ function nextAsked(
 }
 
 export function toolGetNextFixture(args: { team?: string } & CommonOpts): Promise<ToolResult> {
+  if (args.team === undefined) {
+    const { also } = choiceOf(args);
+    if (also.length > 0) return nextAcross(args, also);
+  }
+  return nextFor(args);
+}
+
+/**
+ * `get_next_fixture` with neither a team nor a competition, while extra teams
+ * are in effect: every followed team in one answer, each answered in its own
+ * competition exactly as a request for that team alone (its own args object,
+ * its choice written down here: the file is read once). The rule and the
+ * structured form are `claudinho next`'s.
+ *
+ * The reads: every adapter is resolved before any is asked, then the teams are
+ * read at the same time, at ONE clock (the request's, else the first
+ * adapter's); a throttle one of them meets arms the others ({@link keepAdapter}).
+ * An outage is that answer's own `degraded`, and so is anything else an EXTRA
+ * team's read throws: a user who follows one more team never loses the main
+ * team's answer to it. What the main team's read throws is the tool's error.
+ *
+ * The text: a block per team, its mode line first, the soonest kickoff first,
+ * those with no fixture last, equal ones in the file's order; then, once, the
+ * provider when a block's fixture came from a live read, and the disclaimer.
+ *
+ * The data: the main team's as it is answered alone, and `also`, one such
+ * object per extra team in the FILE's order, whose `team` is always an object
+ * (the World Cup's answer names its nation by code: the saved team stands
+ * there). With no team pinned in the main competition nothing is read for it:
+ * `team` is empty, as where no team was asked.
+ */
+async function nextAcross(args: CommonOpts, also: readonly FollowedTeam[]): Promise<ToolResult> {
+  const { selection, pin } = choiceOf(args);
+  const main = pin && selection.kind === 'selected' ? [{ competition: selection.slug, team: pin }] : [];
+  const asked = [...main, ...also].map(({ competition, team }) => {
+    const own: { team?: string } & CommonOpts = { ...args };
+    perRequestChoice.set(own, { selection: selectedCompetition(competition, 'saved'), pin: team, elsewhere: [], also: [], followed: [] });
+    return { team, own, adapter: resolveAdapter(own) };
+  });
+  // There is a first one: `also` is never empty.
+  const now = requestClock(asked[0]!.adapter, args.now);
+  const answers = await Promise.all(
+    asked.map(async ({ team, own }, i) => {
+      own.now = now;
+      const read = nextFor(own);
+      const r = await (i < main.length ? read : read.catch(() => nextUnread(own, team)));
+      const data = r.data as { team: unknown; fixture: Match | null; source: string | null };
+      return { team, block: r.text.slice(0, r.text.length - r.footer.length), data };
+    }),
+  );
+  const kickoff = ({ data }: (typeof answers)[number]) => (data.fixture ? Date.parse(data.fixture.kickoff) : Number.MAX_SAFE_INTEGER);
+  // A stable sort: the answers are in the file's order, the main one first.
+  const soonest = [...answers].sort((a, b) => kickoff(a) - kickoff(b));
+  const source = answers.find(({ data }) => data.source)?.data.source ?? undefined;
+  return {
+    ...disclaimed(soonest.map(({ block }) => block).join('\n\n'), source, args.lang),
+    data: {
+      ...(main.length > 0 ? answers[0]!.data : { team: '', fixture: null, degraded: false, source: null, ...selectionExtras(selection) }),
+      also: answers.slice(main.length).map(({ team, data }) => ({ ...data, team: typeof data.team === 'object' ? data.team : team })),
+    },
+  };
+}
+
+/** The answer for a followed team whose read threw: an outage's, said for its competition. */
+function nextUnread(own: CommonOpts, team: Pin): Promise<ToolResult> {
+  return said(
+    own,
+    async () => ({
+      ...disclaimed(`${headingLine(own.lang, t(own.lang, 'next.label', { team: team.name }))}\n${t(own.lang, 'next.unreachable', { team: team.name })}`),
+      data: { team, fixture: null, degraded: true, source: null },
+    }),
+    () => ({}),
+  );
+}
+
+/** The next fixture of ONE team, in the request's competition. */
+function nextFor(args: { team?: string } & CommonOpts): Promise<ToolResult> {
   return said(args, nextAnswer, (a) => {
     // The team as asked, bounded: the argument, the server's, or the pin's label.
     const asked = nextAsked(a);
@@ -1276,12 +1370,20 @@ export function toolGetTeam(args: { query: string }): ToolResult {
  * list_competitions: the supported table, offline. Every row with its alias,
  * name, teams, kind and capabilities, and the request's selection as
  * `current` (null when nothing is chosen: no argument, no server environment,
- * no saved choice). No edition state: whether an edition is
+ * no saved choice), and `followed`, the saved teams a request that names
+ * neither a team nor a competition answers for (none when the server's
+ * environment decides). No edition state: whether an edition is
  * in season is a fact of a read (`betweenEditions`), not of the table.
  */
 export function toolListCompetitions(args: { competition?: string; lang?: string } = {}): ToolResult {
-  const selection = selectionOf(args);
-  const data = listCompetitions(SUPPORTED, selectionExtras(selection).competition ?? null);
+  const { selection, followed } = choiceOf(args);
+  const data = {
+    ...listCompetitions(SUPPORTED, selectionExtras(selection).competition ?? null),
+    followed: followed.map(({ competition: slug, team }) => {
+      const { alias, name, experimental } = selectedCompetition(slug, 'saved');
+      return { competition: { slug, ...(alias !== undefined ? { alias } : {}), name, ...(experimental ? { experimental: true as const } : {}) }, team };
+    }),
+  };
   const rows = data.competitions.map((c) => {
     const caps = [c.capabilities.scores, c.capabilities.next, c.capabilities.standings, c.capabilities.bracket, c.capabilities.markets];
     return `${c.alias} · ${c.name} · ${c.teams} · ${caps.join('/')}`;
@@ -1290,6 +1392,9 @@ export function toolListCompetitions(args: { competition?: string; lang?: string
     'Competitions (alias · name · teams · scores/next/standings/bracket/markets):',
     ...rows,
     '',
+    ...(data.followed.length > 0
+      ? [`Following: ${data.followed.map((f) => `${f.team.name} · ${f.competition.alias ?? f.competition.slug}`).join(', ')}`]
+      : []),
     // With none chosen, the verdict's sentence says how to choose.
     `Current: ${selection.kind === 'selected' ? modeLine(selection, args.lang, 'request') : (verdictNotice(selectionVerdict(selection), args.lang) ?? '')}`,
   ].join('\n');

@@ -66,12 +66,12 @@ Every tool is read-only, and two of them never touch the network.
 | `get_today` | the fixtures for a date (default: today) in the caller's timezone, with live scores |
 | `get_live` | the matches in play right now |
 | `get_match` | one match by id, with the goals and cards the provider sent for a match in play or finished |
-| `get_next_fixture` | a team's next match, by name or code (`Arsenal`, `ARS`, `Mexico`, `MEX`); with no `team`, the server's `CLAUDINHO_TEAM`, else the team the user pinned (`claudinho follow <alias> --team <name>`, or an extra team's `claudinho follow --also <alias> --team <name>`) when the request is for its competition |
+| `get_next_fixture` | a team's next match, by name or code (`Arsenal`, `ARS`, `Mexico`, `MEX`); with no `team`, the server's `CLAUDINHO_TEAM`, else the team the user pinned (`claudinho follow <alias> --team <name>`, or an extra team's `claudinho follow --also <alias> --team <name>`) when the request is for its competition; with no `competition` either, every team the user follows |
 | `get_standings` | the standings: every table, or one by its key (a group letter, or `A1`, `A-B`, `LEAGUE`) |
 | `get_bracket` | the knockout bracket, World Cup only, from the Round of 32 to the final; an optional `stage` (`R32`, `R16`, `QF`, `SF`, `3P`, `F`) keeps one round |
 | `get_market_signal` | World Cup prediction-market odds for a match (`matchId`), a team's current or next match (`team`, a 3-letter code such as `MEX`), or a date; informational only |
 | `get_team` | a World Cup nation's name or code to its FIFA code, flag and group (offline) |
-| `list_competitions` | the supported competitions, the alias each takes (its name or a short form works too) and what each offers, and the one in effect (offline) |
+| `list_competitions` | the supported competitions, the alias each takes (its name or a short form works too) and what each offers, the one in effect, and the teams the user follows (offline) |
 
 Every tool but `get_team` takes an optional `competition` (an alias such as `champions-league`, its name or a short form such as `ucl`, or an ESPN slug such as `uefa.champions`), and
 most take `tz`, `lang` (`en`, `es`, `pt`, `fr`) and `flavor` (`off`, `subtle`, `full`).
@@ -80,7 +80,7 @@ A call with no `lang`, or an empty one, takes the server's `CLAUDINHO_LANG` when
 English.
 
 Resources: `standings://{group}`, and `fixtures://{date}` (the bundled World Cup schedule).
-Prompts: `my_team` (your team's next match and its standing, in the competition you follow) and
+Prompts: `my_team` (your team's next match and its standing, in the competition you follow; your other teams' too when none is named) and
 `tournament_today`.
 
 ## Prediction-market odds (World Cup)
@@ -110,9 +110,13 @@ none of the three, every competition-answering tool answers `noCompetition: true
 answers `current: null`.
 
 **Extra teams.** A user can follow up to two more teams, each in another competition (`claudinho follow
---also <alias> --team <name>`). A competition-answering tool still answers for one competition, chosen as above: with none named and no
-`CLAUDINHO_COMPETITION` on the server, the main one. Name an extra team's competition, and
-`get_next_fixture` with no `team` answers for that team, unless the server sets `CLAUDINHO_TEAM`.
+--also <alias> --team <name>`). `list_competitions` names every followed team in `followed`. `get_next_fixture`
+with neither a `team` nor a `competition` answers for all of them: the main team in the usual keys, the others in
+`also`, each with its own `competition`; an outage in one is that team's `degraded` alone. With no team pinned in the
+main competition, `team` is an empty string beside `also` (before, that request was a tool error). When the server sets
+`CLAUDINHO_TEAM` or `CLAUDINHO_COMPETITION`, `followed` is empty and there is no `also`. Every other request answers for
+one competition, chosen as above; name an extra team's competition, and `get_next_fixture` with no `team` answers for
+that team, unless the server sets `CLAUDINHO_TEAM`.
 
 **What every answer carries.** Human-readable text and structured content, validated against each
 tool's declared `outputSchema`. The text starts with the competition it is for, and the structured content carries it as `competition`. Two tools differ:

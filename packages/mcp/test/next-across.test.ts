@@ -194,8 +194,15 @@ describe('every followed team in one answer', () => {
     await expect(ask([mx(), epl()])).rejects.toThrow(/esp\.1/);
     expect(reads).toEqual([]);
     let clocks = 0;
-    const main = { ...mx(), now: () => (clocks++, NOW.getTime()) };
-    const other = { ...epl(), now: () => (clocks++, Date.parse('2030-01-01T00:00:00Z')) };
+    const clocked = (adapter: ProviderAdapter, ms: number) => ({
+      ...adapter,
+      now: () => {
+        clocks++;
+        return ms;
+      },
+    });
+    const main = clocked(mx(), NOW.getTime());
+    const other = clocked(epl(), Date.parse('2030-01-01T00:00:00Z'));
     put({ ...MAIN, also: [ALSO[0]] });
     const r = await ask([main, other], { now: undefined });
     expect(r.data.also?.[0]?.fixture?.id).toBe('800000002');
@@ -308,11 +315,12 @@ describe('what an agent is told', () => {
       );
       const text = async (args?: Record<string, string>) => {
         const p = await client.getPrompt({ name: 'my_team', ...(args ? { arguments: args } : {}) });
-        return (p.messages[0]?.content as { text: string }).text;
+        return (p.messages[0]?.content as { text: string } | undefined)?.text;
       };
-      expect(await text()).toMatch(/`?also`?/);
+      expect(await text()).toContain('for each of them in also, with its own competition');
+      expect(await text()).toContain('for a team in also pass its competition to every other tool you call');
       // A named team is one team: nothing about the others.
-      expect(await text({ team: 'Arsenal' })).not.toMatch(/\balso:|in also|followed team/);
+      expect(await text({ team: 'Arsenal' })).not.toMatch(/in also|beside also/);
     } finally {
       await client.close();
     }
