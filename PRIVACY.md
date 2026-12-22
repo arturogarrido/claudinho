@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Effective date:** 2026-12-09
+**Effective date:** 2026-12-22
 
 Claudinho is an independent, open-source project: a CLI, a Claude Code / Cursor
 statusline, a Codex CLI footer, a score-aware hook, an MCP server, and a Claude Code plugin that show live

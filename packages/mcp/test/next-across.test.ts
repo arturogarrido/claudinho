@@ -380,21 +380,33 @@ describe('what an agent is told', () => {
       expect(mine?.description).toBe(
         "Focus on your team's next match in the competition you follow: its date and state, the team's standing when the competition has a table, and, on the World Cup, the prediction-market read.",
       );
-      const text = async (args?: Record<string, string>) => {
+      const text = async (args?: Record<string, string>): Promise<string> => {
         const p = await client.getPrompt({ name: 'my_team', ...(args ? { arguments: args } : {}) });
-        return (p.messages[0]?.content as { text: string } | undefined)?.text;
+        return (p.messages[0]?.content as { text: string } | undefined)?.text ?? '';
       };
-      expect(await text()).toContain('for each of them in also, with its own competition');
-      expect(await text()).toContain('for a team in also pass its competition to every other tool you call');
-      expect(await text()).toContain('When team is empty beside also, I follow no team in the main competition');
-      // The error is for no team at all; the standing and the market read are each team's, by its own item.
-      expect(await text()).toContain('none is pinned for this competition and there is no other team of mine for also');
-      expect(await text()).toContain('for each team you tell me about');
-      expect(await text()).toContain("for a team in also, the competition and the fixture.id of that team's own item");
+      expect(await text()).toContain('each item of also is one more answer, for its own team in its own competition: do every step below for each answer on its own');
+      expect(await text()).toContain('When team is empty beside also, there is no main team: skip the main answer');
+      // The error is for no team at all; what follows the fixture is bound to ONE answer's own data, never to the
+      // main one's or to whatever the saved choice is by then: a named team's too.
+      expect(await text()).toContain('an error because it has no team to answer for');
+      for (const t of [await text(), await text({ team: 'Arsenal' })]) {
+        expect(t).toContain('If an answer holds no fixture');
+        expect(t).toContain('When an answer is degraded or partial, say so.');
+        // One team's failed read is that team's: nothing after the fixture stops the others.
+        expect(t).toContain('answers an error, say so for that answer and go on.');
+        expect(t.lastIndexOf('and stop')).toBeLessThan(t.indexOf('Always state'));
+        expect(t).toContain("call get_standings with competition set to the answer's own competition.slug");
+        expect(t).toContain("Only when the answer's competition is the World Cup and that answer holds a fixture");
+        expect(t).toContain("with competition set to that competition.slug and matchId set to that fixture's id (the answer's own fixture.id)");
+        expect(t).not.toMatch(/get_next_fixture returned|get_next_fixture answers no fixture|undefined|\$\{/);
+      }
       expect(next?.description).toContain('A tool error when there is no team to answer for');
+      // While the server's environment decides there is one team: said wherever every team is promised.
+      expect(next?.description).toContain('neither CLAUDINHO_TEAM nor CLAUDINHO_COMPETITION set on the server');
+      expect(INSTRUCTIONS).toContain('empty while the server sets CLAUDINHO_TEAM or CLAUDINHO_COMPETITION');
       expect(INSTRUCTIONS).toContain("the first block need not be the main team's");
       // A named team is one team: nothing about the others.
-      expect(await text({ team: 'Arsenal' })).not.toMatch(/\balso,|in also|beside also|for also/);
+      expect(await text({ team: 'Arsenal' })).not.toMatch(/of also|beside also|holds also|other team/);
     } finally {
       await client.close();
     }
