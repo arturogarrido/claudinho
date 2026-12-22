@@ -58,3 +58,10 @@ verifyDepsBeforeRun: false
 # cover pnpm's own version (`packageManager`): Corepack switched to a 6-day-old
 # pnpm with this set.
 minimumReleaseAge: 10080
+
+# A security fix younger than 7 days, adopted on Dec 22, 2026 (remove it once
+# the version is 7 days old, on Dec 29, 2026):
+# hono 4.13.28 (Dec 22): GHSA-mw99-gmf7-9h45, GHSA-c3fr-c59r-vjqg,
+# GHSA-fp85-3h2p-83r3.
+minimumReleaseAgeExclude:
+  - hono@4.13.28
