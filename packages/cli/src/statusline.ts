@@ -304,8 +304,8 @@ export interface HeldInPlay {
 /**
  * THE rule for a fixture HELD IN PLAY, which the countdown never names and the
  * syncing window takes before its kickoff: the fixture's kickoff is within
- * {@link KICKOFF_DUE_MS} of the clock, before or after, inclusive, and either
- * the snapshot's record of play holds its id (`playRecordIds`: seen in play, or
+ * {@link KICKOFF_DUE_MS} of the clock, before or after, inclusive, and its own
+ * record says it is in play, or the snapshot's record of play holds its id (`playRecordIds`: seen in play, or
  * finished in the record's last 10 minutes), or its live list has it in play
  * ({@link inPlayIds}) in a snapshot whose stamp is believed (`stampAgeMs`) and
  * no earlier than {@link KICKOFF_DUE_MS} before that kickoff. Past either bound
@@ -327,6 +327,7 @@ export function heldInPlay(state: CacheState | undefined, nowMs: number): HeldIn
     holds: (m) => {
       const k = Date.parse(m.kickoff);
       if (!(Math.abs(nowMs - k) <= KICKOFF_DUE_MS)) return false;
+      if (isLive(m.status)) return true;
       played ??= playRecordIds(state?.play, nowMs);
       return played.has(m.id) || (readMs >= k - KICKOFF_DUE_MS && liveIds().has(m.id));
     },

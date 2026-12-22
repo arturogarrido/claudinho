@@ -423,7 +423,7 @@ whatever the cache holds.
 | `live` | the live matches, each with `picked`, `pinned`, `pinnedSide` (`home`, `away` or `null`: your saved team's side, never `CLAUDINHO_TEAM`'s), `names` (the two names the hook's line uses), `lastGoal` (the last goal, only when the provider's goals add up to the score, none listed twice, the credited side having scored; else `null`) and `line` (the hook's own line for it) |
 | `finished` | the matches the refresher saw in play and then read at full time, each for 10 minutes from that read, while the snapshot's last live read was whole; each with `pinnedSide`, `names` and a `line` ending `(FT)` |
 | `current` | whether `live` is a current, whole read: an empty list means nothing is on only when this is `true` |
-| `next` | the fixture the countdown names (a kickoff that passed less than 30 minutes ago, still listed as scheduled, included) |
+| `next` | the fixture the countdown names (a kickoff that passed less than 30 minutes ago, still listed as scheduled, included), never a match in `live` |
 | `pick`, `competition` | the team preferred and the competition followed |
 | `lang`, `words` | the CLI's resolved language, and the words of the plugin's goal and full-time moments in it |
 | `degraded`, `source`, `updatedAt`, `staleAfter` | where the data came from, when, and when its live scores stop being shown |
