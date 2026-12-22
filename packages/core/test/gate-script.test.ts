@@ -31,6 +31,8 @@ import { COMMON_HOST_TOOLS, hostTool, makeSandbox, parses, runScript, type Sandb
 
 const ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../..');
 const GATE = join(ROOT, 'scripts/gate.sh');
+/** For a case that runs the gate more than once: two runs under the stubs have passed vitest's 5 s default on CI. */
+const SEVERAL_RUNS_MS = 30_000;
 const HOST = [...COMMON_HOST_TOOLS, 'kill'] as const;
 
 /** The stubs. Each reads `$STATE/<flag>` files the test seeds and records every call (the sandbox's prelude). */
@@ -281,7 +283,7 @@ describe.skipIf(process.platform === 'win32')('scripts/gate.sh, run offline unde
       expect(pnpmCalls(sb), state).toEqual([]);
       expect(committed(sb), state).toBe(false);
     }
-  });
+  }, SEVERAL_RUNS_MS);
 
   it('a rebase in progress (the rebase-merge or rebase-apply directory) refuses --commit before any step', () => {
     for (const dir of ['rebase-merge', 'rebase-apply']) {
@@ -294,7 +296,7 @@ describe.skipIf(process.platform === 'win32')('scripts/gate.sh, run offline unde
       expect(pnpmCalls(sb), dir).toEqual([]);
       expect(committed(sb), dir).toBe(false);
     }
-  });
+  }, SEVERAL_RUNS_MS);
 
   it('a pending cherry-pick or revert sequence (the sequencer directory, no CHERRY_PICK_HEAD) refuses --commit before any step', () => {
     const sb = sandbox();
@@ -364,7 +366,7 @@ describe.skipIf(process.platform === 'win32')('scripts/gate.sh, run offline unde
     expect(committed(sb2)).toBe(true);
     expect(r2.out).toMatch(/^commit ok \(--allow-offline-audit/m); // the allowance is printed on the commit line
     expect(r2.status, 'a SKIP is never exit 0, commit or not').toBe(1);
-  });
+  }, SEVERAL_RUNS_MS);
 
   it('audit with a finding (no offline signature): FAIL, --commit refused whatever the flags', () => {
     const sb = sandbox();

@@ -20,6 +20,8 @@ import {
   GAMMA_ID,
   humanLabel,
   incomplete,
+  MAX_LABEL_COLUMNS,
+  MAX_LABEL_INPUT_UNITS,
   member,
   opaqueId,
   probability,
@@ -183,12 +185,18 @@ describe('property: a flag is generated from the bundled map, never accepted', (
 // ---------------------------------------------------------------------------
 describe('property: every collection is bounded before it is processed', () => {
   it('bounds work, not just output', () => {
-    const huge = Array.from({ length: 100_000 }, (_, i) => i);
-    const t = process.hrtime.bigint();
-    const taken = takeBounded<number>(huge, 128).map((n) => n * 2);
-    const ms = Number(process.hrtime.bigint() - t) / 1e6;
-    expect(taken.length).toBe(128);
-    expect(ms).toBeLessThan(50);
+    // The first record past the cap says when it is read, so a walk of the whole
+    // list that is cut afterwards fails too.
+    const records = Array.from({ length: 1_000 }, (_, i) => i);
+    let readPastTheCap = false;
+    Object.defineProperty(records, 128, {
+      get() {
+        readPastTheCap = true;
+        return 128;
+      },
+    });
+    expect(takeBounded<number>(records, 128)).toEqual(Array.from({ length: 128 }, (_, i) => i));
+    expect(readPastTheCap).toBe(false);
   });
 
   it('takeBounded is total over non-arrays', () => {
@@ -214,16 +222,27 @@ describe('property: every collection is bounded before it is processed', () => {
 // Negative control: remove the MAX_LABEL_INPUT_UNITS slice in humanLabel.
 // ---------------------------------------------------------------------------
 describe('property: rejected input cannot buy unbounded work', () => {
+  // Asserted by what the bound makes observable, never by a stopwatch: a
+  // character past MAX_LABEL_INPUT_UNITS that would be kept if it were read.
   it('does not scan an all-rejected field to the end', () => {
-    const t = process.hrtime.bigint();
-    humanLabel('​'.repeat(500_000));
-    expect(Number(process.hrtime.bigint() - t) / 1e6).toBeLessThan(50);
+    const rejected = (units: number) => '\u200B'.repeat(units);
+    expect(humanLabel(`${rejected(MAX_LABEL_INPUT_UNITS)}X`)).toBe('');
+    // The last unit inside the bound IS read, so '' above is the bound's doing.
+    expect(humanLabel(`${rejected(MAX_LABEL_INPUT_UNITS - 1)}X`)).toBe('X');
   });
 
   it('bounds a field that is entirely accepted, too', () => {
-    const t = process.hrtime.bigint();
-    const out = humanLabel('x'.repeat(500_000));
-    expect(Number(process.hrtime.bigint() - t) / 1e6).toBeLessThan(50);
-    expect(out.length).toBeLessThanOrEqual(100);
+    // A column budget wider than the input, so the input bound is what ends the
+    // label; under the default budget the column bound ends it first.
+    const accepted = 'x'.repeat(MAX_LABEL_INPUT_UNITS);
+    expect(humanLabel(`${accepted}Y`, MAX_LABEL_INPUT_UNITS * 2)).toBe(accepted);
+    expect(humanLabel('x'.repeat(500_000))).toBe('x'.repeat(MAX_LABEL_COLUMNS));
+  });
+
+  it('cuts the input before it is normalized', () => {
+    // An `e` on the last unit inside the bound, its accent just past it: cut
+    // first, the accent is never seen; normalized first, the two become one é.
+    const upToTheBound = `${'x'.repeat(MAX_LABEL_INPUT_UNITS - 1)}e`;
+    expect(humanLabel(`${upToTheBound}\u0301`, MAX_LABEL_INPUT_UNITS * 2)).toBe(upToTheBound);
   });
 });

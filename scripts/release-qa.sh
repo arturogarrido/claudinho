@@ -74,13 +74,18 @@ club() { XDG_CONFIG_HOME="$QA_CLUB_CONFIG" XDG_CACHE_HOME="$QA_CLUB_CACHE" cli "
 # The competition decisions, offline-testable (see the header).
 qa() { node "$ROOT/scripts/release-qa-lib.mjs" "$@"; }
 
+# Every inline program below imports the built core by a path it is GIVEN (its
+# first argument, after `--`), never by one spliced into its source: a checkout
+# path that holds a quote would end the string there and break the program.
+
 # A scheduled tie close to a date boundary keeps the date/tz tripwires useful
 # after the live bracket is entirely FT (finished lines intentionally omit the
 # kickoff). This exercises the built core artifact, not a test-only formatter.
 synthetic_scheduled_bracket() {
   node --input-type=module -e "
-import { formatBracketList } from 'file://$CORE_DIST';
-const tz = process.argv[1];
+import { pathToFileURL } from 'node:url';
+const { formatBracketList } = await import(pathToFileURL(process.argv[1]).href);
+const tz = process.argv[2];
 const match = { id:'tz', stage:'R32', kickoff:'2026-06-29T23:30:00Z', venue:'X',
   home:{code:'MEX',name:'Mexico',flag:'🇲🇽'}, away:{code:'JPN',name:'Japan',flag:'🇯🇵'},
   status:'SCHEDULED', updatedAt:'2026-06-01T00:00:00Z' };
@@ -90,7 +95,7 @@ const view = { stages:[{ stage:'R32', label:'Round of 32', matches:[{
   away:{code:'JPN',label:'Japan',flag:'🇯🇵',status:'confirmed'}
 }]}], degraded:false, standingsDegraded:false };
 process.stdout.write(formatBracketList(view, { tz, locale:'en', footer:false }));
-" "$1" 2>/dev/null
+" -- "$CORE_DIST" "$1" 2>/dev/null
 }
 
 bold()    { printf '\033[1m%s\033[0m\n' "$1"; }
@@ -261,7 +266,8 @@ if [ -n "${CLI:-}" ]; then
   SKIP=$((SKIP+1))
 elif [ -f "$CORE_DIST" ]; then
   PENS="$(node --input-type=module -e "
-import { formatBracketList } from 'file://$CORE_DIST';
+import { pathToFileURL } from 'node:url';
+const { formatBracketList } = await import(pathToFileURL(process.argv[1]).href);
 // A finished R32 tie, 1-1, decided by a penalty shootout, 3-4.
 const match = { id:'pk', stage:'R32', kickoff:'2026-06-30T18:00:00Z', venue:'X',
   home:{code:'GER',name:'Germany',flag:'🇩🇪'}, away:{code:'PAR',name:'Paraguay',flag:'🇵🇾'},
@@ -272,7 +278,7 @@ const view = { stages:[{ stage:'R32', label:'Round of 32', matches:[{
   away:{code:'PAR',label:'Paraguay',flag:'🇵🇾',status:'confirmed'}
 }]}], degraded:false, standingsDegraded:false };
 process.stdout.write(formatBracketList(view, { locale:'en', footer:false }));
-" 2>/dev/null)"
+" -- "$CORE_DIST" 2>/dev/null)"
   grep -q "1(3)–1(4)" <<<"$PENS" \
     && check ok  "penalty shootout renders 1(3)–1(4) (deterministic, feed-independent)" \
     || check no  "penalty shootout renders 1(3)–1(4) (deterministic, feed-independent)"
@@ -293,7 +299,8 @@ if [ -n "${CLI:-}" ]; then
   SKIP=$((SKIP+1))
 elif [ -f "$CORE_DIST" ]; then
   GATE="$(node --input-type=module -e "
-import { marketSignalRendersFor, buildMarketSignal, normalizeOutcomes } from 'file://$CORE_DIST';
+import { pathToFileURL } from 'node:url';
+const { marketSignalRendersFor, buildMarketSignal, normalizeOutcomes } = await import(pathToFileURL(process.argv[1]).href);
 const resolved = { id:'760901', stage:'R32', kickoff:'2026-06-30T18:00Z', venue:'X',
   home:{code:'MEX',name:'Mexico',flag:'🇲🇽'}, away:{code:'ECU',name:'Ecuador',flag:'🇪🇨'},
   status:'SCHEDULED', updatedAt:'2026-06-30T00:00Z' };
@@ -305,7 +312,7 @@ const placeholder = { ...resolved, home:{code:'2A',name:'Group A 2nd Place',flag
   away:{code:'2B',name:'Group B 2nd Place',flag:'🏳️'} };
 const ok = marketSignalRendersFor(resolved, sig) === true && marketSignalRendersFor(placeholder, sig) === false;
 process.stdout.write(ok ? 'GATE-OK' : 'GATE-LEAK');
-" 2>/dev/null)"
+" -- "$CORE_DIST" 2>/dev/null)"
   [ "$GATE" = "GATE-OK" ] \
     && check ok  "market gate suppresses a cached signal on a degraded placeholder (deterministic)" \
     || check no  "market gate suppresses a cached signal on a degraded placeholder (deterministic)"
@@ -325,7 +332,8 @@ if [ -n "${CLI:-}" ]; then
   SKIP=$((SKIP+1))
 elif [ -f "$CORE_DIST" ]; then
   ALIAS="$(node --input-type=module -e "
-import { PolymarketProvider } from 'file://$CORE_DIST';
+import { pathToFileURL } from 'node:url';
+const { PolymarketProvider } = await import(pathToFileURL(process.argv[1]).href);
 const mkt = (slug, title, yes) => ({ id:slug, slug, groupItemTitle:title, sportsMarketType:'moneyline',
   outcomes:JSON.stringify(['Yes','No']), outcomePrices:JSON.stringify([String(yes),String(1-yes)]),
   active:true, closed:false, updatedAt:'2026-07-01T11:55Z' });
@@ -341,7 +349,7 @@ const sig = await p.findSignal({ id:'760495', stage:'R32', kickoff:'2026-07-01T1
   status:'SCHEDULED', updatedAt:'2026-07-01T00:00Z' });
 const away = sig && sig.outcomes.find((o) => o.kind==='away');
 process.stdout.write(sig && away && away.teamCode==='COD' ? 'ALIAS-OK' : 'ALIAS-MISS');
-" 2>/dev/null)"
+" -- "$CORE_DIST" 2>/dev/null)"
   [ "$ALIAS" = "ALIAS-OK" ] \
     && check ok  "market resolves a Polymarket team-code alias (COD→cdr, deterministic)" \
     || check no  "market resolves a Polymarket team-code alias (COD→cdr, deterministic)"
@@ -375,10 +383,11 @@ else
   case "$GATE" in
     run)
       DRIFT="$(node --input-type=module -e "
-import { allFixtures, makeAdapter } from 'file://$CORE_DIST';
+import { pathToFileURL } from 'node:url';
+const { allFixtures, makeAdapter } = await import(pathToFileURL(process.argv[1]).href);
 const bundled = new Map(allFixtures().map((f) => [f.id, f]));
 // The competition the CLI resolved, which the gate found to be the bundled one.
-const adapter = makeAdapter('espn', { competition: process.argv[1] });
+const adapter = makeAdapter('espn', { competition: process.argv[2] });
 const day = (d) => d.toISOString().slice(0, 10);
 const now = Date.now();
 try {
@@ -396,7 +405,7 @@ try {
     ? 'DRIFT-FAIL ' + [...missing, ...shifted].join(',')
     : 'DRIFT-OK ' + served.length);
 } catch { process.stdout.write('DRIFT-SKIP'); }
-" "$RESOLVED" 2>/dev/null)"
+" -- "$CORE_DIST" "$RESOLVED" 2>/dev/null)"
       VERDICT="$(printf '%s' "$DRIFT" | qa verdict)"
       case "$VERDICT" in
         ok:*)

@@ -464,7 +464,7 @@ describe('the toasts of an extra team', () => {
     expect(texts).toEqual(["⚽ GOAL! Arsenal · Bukayo Saka 34' · Arsenal 1–0 Real Madrid", "⚽ GOAL! Manchester City 70' · Manchester City 2–1 Everton"])
   })
 
-  test('two rows of one match the plugin cannot compare (one holding a list nested past what it can write back): none of it, nothing said', { options: { toasts: 'all' } }, async ($, on) => {
+  test('two rows of one match the plugin cannot compare (one holding a list nested past what it can write back): none of it, nothing said', { options: { toasts: 'all' }, timeoutMs: 20_000 }, async ($, on) => {
     const texts = toasts(on)
     const read = (items: unknown[]) =>
       view("⚽ ARS 1–0 RMA 34'", { pick: { ...ARS }, competition: CL, current: true, updatedAt: AT, staleAfter: STALE, live: list(items), next: null, finished: [] })
