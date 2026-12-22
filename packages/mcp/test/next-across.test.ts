@@ -11,8 +11,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { attachFetchMeta, EspnAdapter, type Match, type ProviderAdapter } from '@claudinho/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { attachFetchMeta, EspnAdapter, formatTime, type Match, type ProviderAdapter } from '@claudinho/core';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v3';
 import { DISCLAIMER } from '../src/format';
 import { buildServer, INSTRUCTIONS, OUTPUT_SCHEMAS } from '../src/server';
@@ -215,6 +215,42 @@ describe('every followed team in one answer', () => {
     expect(r.text).not.toContain("Couldn't reach");
     expect(r.text).not.toContain('Next up');
     expect(count(r.text, 'Tottenham Hotspur')).toBeGreaterThan(0);
+    expect(r.text).toContain('Datos en vivo: ESPN');
+  });
+
+  it('the provider is named when an extra team’s fixture alone was served', async () => {
+    put({ ...MAIN, also: ALSO });
+    const r = await ask([mx([]), epl(), esp([])]);
+    expect(r.data).toMatchObject({ fixture: null, source: null, also: [{ source: 'espn' }, { source: null }] });
+    expect(count(r.text, 'Live data: ESPN')).toBe(1);
+  });
+
+  it('in the request’s timezone, every block', async () => {
+    // A zone no CI machine runs in: a block that lost the argument would print the machine's own time.
+    const tz = 'Pacific/Chatham';
+    put({ ...MAIN, also: ALSO });
+    const r = await ask([mx(), epl(), esp()], { tz });
+    for (const m of [CHIVAS, SPURS, NAVARRA]) expect(r.text).toContain(formatTime(m.kickoff, { tz }));
+  });
+
+  it('the teams are read at the same time: no read ends before every team’s has begun', async () => {
+    put({ ...MAIN, also: ALSO });
+    const begun = new Set<string>();
+    let release = () => {};
+    const all = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const waiting = (adapter: ProviderAdapter): ProviderAdapter => ({
+      ...adapter,
+      fetchWindow: async (...args) => {
+        begun.add(adapter.competition);
+        if (begun.size === 3) release();
+        await all;
+        return (adapter.fetchWindow as NonNullable<ProviderAdapter['fetchWindow']>)(...args);
+      },
+    });
+    const r = await ask([waiting(mx()), waiting(epl()), waiting(esp())]);
+    expect([r.data.fixture?.id, ...(r.data.also ?? []).map((i) => i.fixture?.id)]).toEqual(['800000001', '800000002', '800000003']);
   });
 });
 
@@ -240,6 +276,9 @@ describe('in every other case the answer is one team’s, with no `also`', () =>
     put({ ...MAIN, also: ALSO });
     process.env.CLAUDINHO_TEAM = 'Guadalajara';
     await one({}, [mx()]);
+    // Set to a value that names no team, it still overrides every saved team.
+    process.env.CLAUDINHO_TEAM = '  ';
+    await expect(ask([mx(), epl(), esp()])).rejects.toThrow('CLAUDINHO_TEAM names no team');
     delete process.env.CLAUDINHO_TEAM;
     process.env.CLAUDINHO_COMPETITION = 'laliga';
     expect((await one({}, [esp()])).data.fixture?.id).toBe('800000003');
@@ -247,6 +286,32 @@ describe('in every other case the answer is one team’s, with no `also`', () =>
   it('no extra team saved', async () => {
     put(MAIN);
     await one({}, [mx()]);
+  });
+  it('a competition nobody can read is a rejection, with a team or without one', async () => {
+    put({ ...MAIN, also: ALSO });
+    for (const team of [undefined, 'Arsenal']) {
+      const answer = toolGetNextFixture({ competition: 'NO_SUCH', ...(team ? { team } : {}) });
+      await expect(answer).rejects.toThrow(/NO_SUCH/);
+    }
+  });
+});
+
+describe('through the server’s own adapters', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it('a throttle one team meets stops the next request for every team', async () => {
+    put({ ...MAIN, also: ALSO });
+    let requests = 0;
+    vi.stubGlobal('fetch', async (url: string | URL) => {
+      requests++;
+      return String(url).includes('/eng.1/') ? new Response('', { status: 429, headers: { 'Retry-After': '600' } }) : new Response('{}', { status: 200 });
+    });
+    const first = await toolGetNextFixture({ now: NOW, tz: 'UTC' });
+    expect((first.data as Data).also?.[0]).toMatchObject({ competition: { slug: 'eng.1' }, degraded: true });
+    expect(requests).toBeGreaterThan(0);
+    const armed = requests;
+    const second = (await toolGetNextFixture({ now: NOW, tz: 'UTC' })).data as Data;
+    expect(requests).toBe(armed);
+    expect([second.degraded, ...(second.also ?? []).map((i) => i.degraded)]).toEqual([true, true, true]);
   });
 });
 
@@ -289,6 +354,8 @@ describe('`list_competitions` says whose teams they are', () => {
     process.env.CLAUDINHO_TEAM = 'Arsenal';
     none();
     none({ competition: 'laliga' });
+    process.env.CLAUDINHO_TEAM = '  ';
+    none();
     delete process.env.CLAUDINHO_TEAM;
     process.env.CLAUDINHO_COMPETITION = 'laliga';
     none();
@@ -319,8 +386,15 @@ describe('what an agent is told', () => {
       };
       expect(await text()).toContain('for each of them in also, with its own competition');
       expect(await text()).toContain('for a team in also pass its competition to every other tool you call');
+      expect(await text()).toContain('When team is empty beside also, I follow no team in the main competition');
+      // The error is for no team at all; the standing and the market read are each team's, by its own item.
+      expect(await text()).toContain('none is pinned for this competition and there is no other team of mine for also');
+      expect(await text()).toContain('for each team you tell me about');
+      expect(await text()).toContain("for a team in also, the competition and the fixture.id of that team's own item");
+      expect(next?.description).toContain('A tool error when there is no team to answer for');
+      expect(INSTRUCTIONS).toContain("the first block need not be the main team's");
       // A named team is one team: nothing about the others.
-      expect(await text({ team: 'Arsenal' })).not.toMatch(/in also|beside also/);
+      expect(await text({ team: 'Arsenal' })).not.toMatch(/\balso,|in also|beside also|for also/);
     } finally {
       await client.close();
     }

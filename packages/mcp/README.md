@@ -42,7 +42,7 @@ statusline and prints this config for you to paste.
 
 ## Ask your first question
 
-The server answers for one competition at a time. Either name it in your question:
+The server answers for one competition at a time (your next matches excepted, when you follow [several teams](#details-for-agent-builders)). Either name it in your question:
 
 > "What Champions League matches are on today?" · "Show me the Premier League table" ·
 > "When does Arsenal play next in the Champions League?"
@@ -119,7 +119,9 @@ one competition, chosen as above; name an extra team's competition, and `get_nex
 that team, unless the server sets `CLAUDINHO_TEAM`.
 
 **What every answer carries.** Human-readable text and structured content, validated against each
-tool's declared `outputSchema`. The text starts with the competition it is for, and the structured content carries it as `competition`. Two tools differ:
+tool's declared `outputSchema`. The text starts with the competition it is for, and the structured content carries it as `competition`. When
+`get_next_fixture` answers for several teams, its text is a block per team, the soonest match first, each starting with
+its own competition, while the top-level `competition` is the main team's. Two tools differ:
 `get_team` reads the World Cup's nations whatever the competition and carries no `competition`, and
 `list_competitions` names the one in effect last in its text and as `current` in its data.
 

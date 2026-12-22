@@ -1171,7 +1171,7 @@ function nextAsked(
   return choice.pin ? { pin: choice.pin } : undefined;
 }
 
-export function toolGetNextFixture(args: { team?: string } & CommonOpts): Promise<ToolResult> {
+export async function toolGetNextFixture(args: { team?: string } & CommonOpts): Promise<ToolResult> {
   if (args.team === undefined) {
     const { also } = choiceOf(args);
     if (also.length > 0) return nextAcross(args, also);
