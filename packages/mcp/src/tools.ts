@@ -1051,8 +1051,8 @@ async function bracketAnswer(
  * constraint). Pure given an adapter and the selection, so it's unit-testable.
  *
  * Like a tool's text it begins with the mode line (core `modeLine`, English: a
- * resource takes no language), on every branch: a table, no such table, an
- * outage, and a key that is not one. The caller resolves the selection before
+ * resource takes no language), on every branch: a table, a competition that has
+ * none, no such table, an outage, and a key that is not one. The caller resolves the selection before
  * it builds the adapter.
  */
 export async function standingsResourceText(

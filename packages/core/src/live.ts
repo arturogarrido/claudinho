@@ -344,7 +344,8 @@ export interface StandingsResult {
  * a group not playing today) — the bug this replaced. A degraded roster is
  * explicitly zeroed; a confidently-wrong table is the failure mode we refuse.
  *
- * An empty `tables` with `degraded: false` means either the fetch succeeded but
+ * Read `inapplicable` first (below): without it, an empty `tables` with
+ * `degraded: false` means either the fetch succeeded but
  * the asked-for group wasn't in it, or the group is definitively outside the
  * adapter's declared scope (caller renders "no such group"). A group declared
  * in that expected scope but omitted from a partial

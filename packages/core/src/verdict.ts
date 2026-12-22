@@ -81,7 +81,8 @@ export interface VerdictSource {
   readonly unsupported?: boolean;
   /**
    * The competition has no such thing at all (a league season with no knockout
-   * tie of its own has no bracket). Not "not yet": a capability that does not
+   * tie of its own has no bracket; a cup of knockout ties only has no table).
+   * Not "not yet": a capability that does not
    * apply.
    */
   readonly inapplicable?: boolean;

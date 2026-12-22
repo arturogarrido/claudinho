@@ -103,7 +103,10 @@ describe('get_standings shows the table the competition has', () => {
     requests = 0;
     const r = await toolGetStandings(common('concacaf.champions'));
     expect(r.text).toBe(`Concacaf Champions Cup · from the request\nThis competition has no table.\n\n${DISCLAIMER}`);
-    expect((await toolGetStandings({ group: 'A', ...common('concacaf.champions') })).data).toMatchObject({ tables: null, inapplicable: true });
+    const keyed = await toolGetStandings({ group: 'A', ...common('concacaf.champions') });
+    expect(keyed.data).toMatchObject({ tables: null, inapplicable: true });
+    // Never "no group A": there is no table for A to be missing from.
+    expect(keyed.text).toBe(r.text);
     for (const [lang, sentence] of [
       ['es', 'Esta competición no tiene clasificación.'],
       ['pt', 'Esta competição não tem classificação.'],
