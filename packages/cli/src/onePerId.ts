@@ -4,9 +4,10 @@
  * hook, `vibe` and `ambient --json` read) and the fixtures behind the countdown
  * and the syncing line (`sealFixtures`, and an extra team's `teamSchedule`); in
  * `ambient.ts`, the record of play's finished list (`finishedFromCache`). The
- * refresher never writes two records of one id (the provider's parser omits a
+ * refresher never makes two records of one id (the provider's parser omits a
  * second, the live slice is replaced whole, the record of play keeps one entry
- * an id); a cache file written by hand, or damaged, can, and a reader that kept
+ * an id), though a cycle that carries a list unread carries what it holds; a
+ * cache file written by hand, or damaged, can hold two, and a reader that kept
  * every copy (or the first, or the last) let one file say two things of one
  * match: two records of one match, reordered between two readings, played its
  * goal moment again and again.
@@ -18,8 +19,8 @@
  * whether either seals) and read no further: never sealed, no place among the
  * sealed. After the scan, an id whose records are not all the same record is
  * SPLIT: none of its records is listed ({@link IdCopies.isSplit}), and a list
- * that says whether it is whole is not ({@link IdCopies.splitRead}) unless every record of it was
- * one the scan skipped unread (an extra team's reader, another club's match).
+ * that says whether it is whole is not ({@link IdCopies.splitRead}) unless
+ * every record of it was one the scan skipped unread (an extra team's reader, another club's match).
  * The record kept stands where its first copy stood, so the answer does not
  * depend on the records' order.
  *
@@ -32,10 +33,11 @@
  * (`ambient --json` makes three) asks the answer the first scan found. On a
  * snapshot with a repeated id the comparison reads every key of its copies (to
  * the first difference), `events` included, which the hot path's seal does
- * not read, while a snapshot with no repeat reads no more than before. An
- * extra team's reader still compares the copies of another club's match, even
- * though it reads none of them: bounded, like every comparison, by the records
- * examined.
+ * not read. With no repeat, a fixture scan reads the ids of all it examines (512
+ * at most) and seals no more than its 64; the live and the finished scans read
+ * no more than before. An extra team's reader still compares the copies of
+ * another club's match, even though it reads none of them: bounded, like every
+ * comparison, by the records examined.
  */
 
 /** The id a cached record names: its `id` when that is a string (the seal reads no other id), else none. */

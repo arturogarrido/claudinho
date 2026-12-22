@@ -103,6 +103,32 @@ describe('`next` is never a match the same view lists in `live`', () => {
     }
   });
 
+  it('whatever the list says of itself: half-time, a degraded snapshot, a read that was not whole', () => {
+    const m = today(5);
+    const live = playing(m);
+    const halfTime = { ...live, status: 'HT' } as Match;
+    for (const state of [
+      snapshot([m, NEXT_WEEK], [halfTime]),
+      { ...snapshot([m, NEXT_WEEK], [live]), degraded: true },
+      { ...snapshot([m, NEXT_WEEK], [live]), liveComplete: false },
+      snapshot([m, NEXT_WEEK], [live, { id: '9', status: 'LIVE' } as Match]),
+    ]) {
+      expect(views(state).map((v) => [v.live, v.next])).toEqual([[['1'], '2'], [['1'], '2']]);
+    }
+  });
+
+  it('with a team picked, another club\'s live match is not the main view\'s next one either', () => {
+    const m = fixture('1', MCI, EVE, T + 5 * MIN);
+    const view = ambientView(snapshot([m], [playing(m)]), { ...OFF, pick: { team: SPURS }, pin: SPURS });
+    expect([view.live.items.map((x) => x.id), view.next]).toEqual([['1'], null]);
+  });
+
+  it('every listed match, the last of 63 included', () => {
+    // The fixture reader keeps 64: these and next week's.
+    const many = Array.from({ length: 63 }, (_, i) => fixture(String(100 + i), LIV, TOT, T + (5 + i) * MIN));
+    expect(views(snapshot([...many, NEXT_WEEK], many.map(playing))).map((v) => [v.live?.length, v.next])).toEqual([[63, '2'], [63, '2']]);
+  });
+
   it('with nothing after it, there is no next match', () => {
     const m = today(5);
     expect(views(snapshot([m], [playing(m)])).map((v) => v.next)).toEqual([undefined, undefined]);

@@ -495,7 +495,8 @@ const MAX_LIVE_EXAMINED = 512;
 
 /**
  * The first pass of every scan of a cached list ({@link scanLive},
- * {@link sealFixtures}, {@link teamSchedule}), which seals nothing: the records
+ * {@link sealFixtures}, {@link teamSchedule}, and the refresher's carry of the
+ * knockout slice past a partial answer), which seals nothing: the records
  * the second pass reads, in the file's order. Each of the first
  * {@link MAX_LIVE_EXAMINED} names its id before any test, a later record of an
  * id is compared with the first and read no further (`onePerId.ts`), and no
@@ -504,7 +505,7 @@ const MAX_LIVE_EXAMINED = 512;
  * extra team's); it still names its id. `splitRead`: a split id some record of
  * which was not skipped, so the list read is not whole.
  */
-function firstRecords(list: readonly unknown[], skips?: (record: unknown) => boolean): { records: readonly unknown[]; splitRead: boolean } {
+export function firstRecords(list: readonly unknown[], skips?: (record: unknown) => boolean): { records: readonly unknown[]; splitRead: boolean } {
   const copies = new IdCopies();
   const first: unknown[] = [];
   const examined = Math.min(list.length, MAX_LIVE_EXAMINED);

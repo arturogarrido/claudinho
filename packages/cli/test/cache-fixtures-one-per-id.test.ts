@@ -2,7 +2,7 @@
  * A cached FIXTURE list that holds one match more than once: `cache-one-per-id.test.ts`'s rule, for the readers behind
  * the statusline's countdown, its syncing line and `ambient --json`'s `next` (the bundled competition's knockout
  * overlay, the schedule slice's display records, an extra team's reader of either, and the slice's index, which opens
- * the gate). The refresher writes no fixture twice; a cache file written by hand, or damaged, can. Before this the last
+ * the gate). The refresher makes no fixture twice; a cache file written by hand, or damaged, can. Before this the last
  * copy in the file named the kickoff, and the index kept the first.
  *
  * - copies that are the same record (keys in any order) are one; copies that differ give none, in any order;

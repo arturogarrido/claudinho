@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { allFixtures, EspnAdapter, type Match, type ProviderAdapter } from '@claudinho/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CACHE_VERSION, cachePath, readState, writeState } from '../src/cache';
+import { CACHE_VERSION, type CacheState, cachePath, readState, writeState } from '../src/cache';
 import { cmdHook, cmdNext, cmdPrompt, cmdRefresh, cmdToday, InputError } from '../src/commands';
 import { type CliConfig, resolveConfig } from '../src/config';
 import { described } from './config-of';
@@ -768,6 +768,22 @@ describe('season in the cache', () => {
       expect(state?.fixtures?.[0]?.home.name).toBe('France'); // the one that was held
       expect(state?.fixtures?.[1]?.home.id).toBe('espn:164'); // the one just read
       expect(state?.fixturesUpdatedAt).toBe(SEMI_LIVE.toISOString());
+    });
+
+    it('a tie the slice lists twice, the records different, is not carried by either: one kickoff passed, or both ahead', async () => {
+      // Found in review. The filter for ties still to be played ran on each copy: the one whose kickoff had passed
+      // went, and the other came back alone, as if the cache had never contradicted itself.
+      const passed: Match = { ...heldThird, kickoff: '2026-07-14T18:00:00.000Z' };
+      const ahead: Match = { ...heldThird, kickoff: '2026-07-18T22:00:00.000Z' };
+      for (const copies of [[passed, heldThird], [heldThird, passed], [heldThird, ahead], [heldThird, { ...heldThird }]]) {
+        seedSlice();
+        const seeded = readState('espn', 'fifa.world') as CacheState;
+        writeState({ ...seeded, fixtures: [...copies, carried] });
+        july([final, unreadable]);
+        await runRefresh({ source: 'espn', competition: 'fifa.world', now: SEMI_LIVE, jitterMs: 0 });
+        const same = copies[0]?.kickoff === copies[1]?.kickoff;
+        expect(readState('espn', 'fifa.world')?.fixtures?.map((m) => m.id)).toEqual(same ? [third.id, '760517'] : ['760517']);
+      }
     });
 
     it('a WHOLE answer replaces the slice: what it does not mention is gone', async () => {
