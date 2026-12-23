@@ -17,6 +17,8 @@
  *     its cap (then its absence decides nothing);
  *   - a read that is not whole (failed, degraded, partial): nothing is decided,
  *     the record is kept as it was;
+ *   - a finished match nobody can list (the file's entries of it differ, or its
+ *     record cannot be read) is held as its id alone: the same rules, no score;
  *   - on any read, expiry: a seen entry 6 hours after its own `at`, a finished
  *     one 10 minutes after its own; an `at` in the future is not believed.
  *
@@ -39,8 +41,13 @@ export const MAX_PLAY = 64;
 export interface PlayState {
   /** The matches seen in play, each with the time it was last seen so (ISO 8601). */
   seen: Array<{ id: string; at: string }>;
-  /** The matches seen in play, then read finished: the record of that read, and its time (ISO 8601). */
-  finished: Array<{ match: Match; at: string }>;
+  /**
+   * The matches seen in play, then read finished: the record of that read, and
+   * its time (ISO 8601). A match nobody can list, because the file's entries of
+   * it differ or its record cannot be read, is its id alone: it was played, and
+   * nothing says its score.
+   */
+  finished: Array<{ match: Pick<Match, 'id'> & Partial<Match>; at: string }>;
 }
 
 /** What `advancePlay` reads of a live read. */
@@ -112,15 +119,46 @@ export function playSeenIds(play: unknown, now: number): ReadonlySet<string> {
 }
 
 /**
+ * The record of play as a writer carries it (`carriedState`): of a match whose
+ * finished entries differ (every entry of the list is compared, whole), each
+ * keeps its id and its stamp alone, in its place. No reader lists a match by its
+ * id (`finishedFromCache` seals each record), so nothing can make one of them
+ * the match's score, and {@link playRecordIds}, which reads the id and the stamp
+ * of an entry and nothing else, answers what it did, at any later time too.
+ * What told the entries apart (`events`, a value JSON cannot write) goes with
+ * the rest. Every other entry, and a value that is no record, is left as it is.
+ */
+export function playOnePerId(play: unknown): unknown {
+  if (!play || typeof play !== 'object' || Array.isArray(play)) return play;
+  const { finished } = play as { finished?: unknown };
+  if (!Array.isArray(finished)) return play;
+  const copies = new IdCopies();
+  const idOf = (e: unknown) => namedId((e as { match?: unknown } | null | undefined)?.match);
+  for (const e of finished) {
+    const id = idOf(e);
+    if (id !== undefined) copies.repeats(id, e, false);
+  }
+  if (!copies.anySplit) return play;
+  return {
+    ...play,
+    finished: finished.map((e) => {
+      const id = idOf(e);
+      if (id === undefined || !copies.isSplit(id)) return e;
+      const { at } = e as { at?: unknown };
+      return typeof at === 'string' ? { match: { id }, at } : { match: { id } };
+    }),
+  };
+}
+
+/**
  * The previous state as it is believed at `now`: bounded before any per-entry
  * work, each entry checked (an id of the grammar, a believed stamp; a finished
  * record sealed by core's cache constructor, status `FT` with a score), the
- * first of two entries with one id kept, the expired ones gone. A value that is
- * not a state is no state. Finished entries of one match that DIFFER are not
- * judged here: all of them stay as they are while one is believed, an expired or
- * unreadable one included, because the readers list neither
- * (`finishedFromCache`), still know the match was played
- * ({@link playRecordIds}), and would list the one a cycle left alone.
+ * first of two entries with one id kept, the expired ones gone. An entry whose
+ * record does not seal so, or that is its id alone ({@link playOnePerId}),
+ * still says its match was played: it is kept as its id, one a match, at the
+ * latest of their stamps and in the place of the last. A value that is not a
+ * state is no state.
  */
 function believedPlay(prev: unknown, now: number, kind: TeamKind): PlayState {
   const out: PlayState = { seen: [], finished: [] };
@@ -134,29 +172,23 @@ function believedPlay(prev: unknown, now: number, kind: TeamKind): PlayState {
     ids.add(id);
     out.seen.push({ id, at });
   }
-  const entries = takeBounded<unknown>(p.finished, MAX_PLAY).filter((raw) => !!raw && typeof raw === 'object') as { match?: unknown; at?: unknown }[];
-  const copies = new IdCopies();
-  const believed = new Set<string>();
-  for (const raw of entries) {
-    const id = namedId(raw.match);
-    if (id === undefined) continue;
-    copies.repeats(id, raw, false);
-    if (believedAt(raw.at, now, FINISHED_TTL_MS)) believed.add(id);
-  }
-  const done = new Set<string>();
-  for (const raw of entries) {
-    const { match, at } = raw;
-    const id = namedId(match);
-    if (id !== undefined && copies.isSplit(id)) {
-      if (believed.has(id)) out.finished.push(raw as PlayState['finished'][number]);
-      continue;
-    }
+  const done = new Map<string, PlayState['finished'][number]>();
+  for (const raw of takeBounded<unknown>(p.finished, MAX_PLAY)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const { match, at } = raw as { match?: unknown; at?: unknown };
     if (!believedAt(at, now, FINISHED_TTL_MS)) continue;
     const sealed = parsedValue(parseCachedMatch(match, { events: false, teamKind: kind }));
-    if (sealed?.status !== 'FT' || !sealed.score || done.has(sealed.id)) continue;
-    done.add(sealed.id);
-    out.finished.push({ match: sealed, at });
+    if (sealed?.status === 'FT' && sealed.score) {
+      if (!done.has(sealed.id)) done.set(sealed.id, { match: sealed, at });
+      continue;
+    }
+    const id = namedId(match);
+    if (id === undefined || !ID.test(id)) continue;
+    const other = done.get(id)?.at;
+    done.delete(id);
+    done.set(id, { match: { id }, at: other !== undefined && Date.parse(other) > Date.parse(at) ? other : at });
   }
+  out.finished.push(...done.values());
   return out;
 }
 
@@ -188,18 +220,22 @@ export function advancePlay(prev: unknown, read: PlayRead, now: Date, kind: Team
   // Finished entries already held: in play again, they leave (the read's
   // in-play list puts them back in `seen`); read finished again, they keep
   // their time and take the newer record; held by the read neither way, they
-  // go unless the cut finished list may hold them. Entries of one match that
-  // differ become the read's one record, at the first time believed.
+  // go unless the cut finished list may hold them. One that is its id alone
+  // (a damaged file's) says no more than `seen` does: where `seen` holds the
+  // match too, that entry decides, below.
+  const seenIds = new Set(believed.seen.map((e) => e.id));
   const finished: PlayState['finished'] = [];
   const held = new Set<string>();
   for (const e of believed.finished) {
     const id = e.match.id;
     if (inPlay.has(id)) continue;
     const again = finishedRead.get(id);
-    if (again) {
-      if (held.has(id) || !believedAt(e.at, nowMs, FINISHED_TTL_MS)) continue;
-      finished.push({ match: again, at: e.at });
-    } else if (read.finishedTruncated) finished.push(e);
+    if (e.match.status === undefined && seenIds.has(id)) {
+      if (!again && read.finishedTruncated) finished.push(e);
+      continue;
+    }
+    if (again) finished.push({ match: again, at: e.at });
+    else if (read.finishedTruncated) finished.push(e);
     else continue;
     held.add(id);
   }
@@ -218,12 +254,10 @@ export function advancePlay(prev: unknown, read: PlayRead, now: Date, kind: Team
     }
   }
 
-  // At most `MAX_PLAY` each, the newest kept: the oldest entries are first. Of
-  // two entries that differ the cut never leaves one.
+  // At most `MAX_PLAY` each, the newest kept: the oldest entries are first.
   const seen = [...keptSeen, ...seenNow];
-  const cut = new Set(finished.slice(0, -MAX_PLAY).map((e) => e.match.id));
   return {
     seen: seen.length > MAX_PLAY ? seen.slice(seen.length - MAX_PLAY) : seen,
-    finished: cut.size > 0 ? finished.slice(-MAX_PLAY).filter((e) => !cut.has(e.match.id)) : finished,
+    finished: finished.length > MAX_PLAY ? finished.slice(finished.length - MAX_PLAY) : finished,
   };
 }

@@ -8,16 +8,16 @@
  *
  * The rule (`carriedState`): the lists are read as they are in the file, whole; equal records of an id are one, an id
  * whose records differ is carried by none, and a live list that lost one is not whole. The record of play is carried
- * as it is instead, two finished entries that differ included: its readers refuse both, and the entries say the match
- * was played. Every writer that carries is driven here: the two refresh lanes and the throttle a command writes.
+ * entry by entry instead: of a match whose finished entries differ each keeps the id and its stamp alone, so nobody
+ * can list it and the entries still say it was played. Every writer that carries is driven here: the two refresh lanes and the throttle a command writes.
  */
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { allFixtures, type Match, type ProviderAdapter } from '@claudinho/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ambientView } from '../src/ambient';
-import { CACHE_VERSION, type CacheState, cachePath, readState } from '../src/cache';
+import { CACHE_VERSION, type CacheState, cachePath, MAX_STATE_BYTES, readState } from '../src/cache';
 import { carriedState } from '../src/carry';
 import { playRecordIds } from '../src/play';
 import { withPersistedBackoff } from '../src/providerBackoff';
@@ -49,13 +49,13 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** The file as someone left it: written as text, so nothing is stripped on the way in. `"@1e400"` is the number. */
+/** The file as someone left it: written as text, so nothing is stripped on the way in. `"@1e400"` is the number, `"@nested"` 12,000 arrays one in the other. */
 function seed(over: Record<string, unknown>, competition = WC): void {
   const path = cachePath('espn', competition);
   rmSync(dirname(path), { recursive: true, force: true }); // no lock, note or record of an earlier case
   mkdirSync(dirname(path), { recursive: true });
   const state = { version: CACHE_VERSION, updatedAt: iso(NOW), live: [], liveComplete: true, degraded: false, source: 'espn', competition, ...over };
-  writeFileSync(path, JSON.stringify(state).replaceAll('"@1e400"', '1e400'));
+  writeFileSync(path, JSON.stringify(state).replaceAll('"@1e400"', '1e400').replaceAll('"@nested"', () => `${'['.repeat(12_000)}0${']'.repeat(12_000)}`));
 }
 /** A knockout slice that is due. */
 const slice = (fixtures: unknown[]) => ({ fixtures, fixturesUpdatedAt: iso(NOW - 20 * MIN), fixturesAttemptedAt: iso(NOW - 20 * MIN), season: YEAR, fixturesSeason: YEAR });
@@ -262,7 +262,7 @@ describe('the finished matches a writer carries', () => {
     ['a throttle', () => throttle(EPL)],
   ];
   for (const [how, carry] of CYCLES) {
-    it(`${how}: entries of one match that differ are carried as they are, in any order, and the readers list neither`, async () => {
+    it(`${how}: entries of one match that differ keep their id and their stamp alone, in any order, and the readers list neither`, async () => {
       for (const [what, a, b] of PLAYED) {
         for (const finished of [[a, b, done('2', 2)], [b, done('2', 2), a]]) {
           seed({ play: { seen: [], finished }, schedule }, EPL);
@@ -270,7 +270,9 @@ describe('the finished matches a writer carries', () => {
           for (let write = 0; write < 2; write++) {
             await carry();
             expect(says(), what).toEqual([['2'], '3']);
-            expect(kept()?.filter((e) => e.match.id === '1'), what).toEqual(finished.filter((e) => e === a || e === b));
+            const bare = finished.filter((e) => e === a || e === b).map((e) => ({ match: { id: '1' }, at: (e as { at: string }).at }));
+            const latest = bare.reduce((x, y) => (x.at > y.at ? x : y));
+            expect(kept()?.filter((e) => e.match.id === '1'), what).toEqual(how === 'a throttle' ? bare : [latest]);
           }
         }
       }
@@ -284,7 +286,7 @@ describe('the finished matches a writer carries', () => {
         ['a full list, its own entry the oldest', [{ id: '1', at: iso(NOW - 90 * MIN) }, ...full.slice(1)]],
       ];
       for (const [what, seenBefore] of SEEN) {
-        seed({ play: { seen: seenBefore, finished: [done('1', 0), done('1', 1), done('9', 0), done('9', 1)] }, schedule }, EPL);
+        seed({ play: { seen: seenBefore, finished: [{ match: { id: '1' }, at: iso(NOW - 9 * MIN) }, done('1', 0), done('1', 1, {}, NOW - 5 * MIN), done('9', 0), done('9', 1)] }, schedule }, EPL);
         const times = [0, 1, 3, 8].map((m) => NOW + m * MIN);
         const before = times.map((t) => [...playRecordIds(state().play, t)].sort());
         expect(before[3]).toContain('1');
@@ -303,6 +305,32 @@ describe('the finished matches a writer carries', () => {
       }
     });
   }
+
+  for (const [how, carry] of CYCLES) {
+    it(`${how}: what told the entries apart costs the snapshot nothing, near the file's size bound or nested past what JSON can write`, async () => {
+      const goal = (n: number) => ({ ...done('1', 1), match: { ...done('1', 1).match, events: [{ note: 'x'.repeat(n) }] } });
+      const play = (n: number) => ({ play: { seen: [], finished: [done('1', 1), goal(n), done('2', 2)] }, schedule });
+      seed(play(0), EPL);
+      const size = readFileSync(cachePath('espn', EPL)).length;
+      seed(play(MAX_STATE_BYTES - 8 - size), EPL);
+      expect(readFileSync(cachePath('espn', EPL))).toHaveLength(MAX_STATE_BYTES - 8);
+      expect(says()).toEqual([['2'], '3']);
+      await carry();
+      expect(says()).toEqual([['2'], '3']);
+
+      seed({ play: { seen: [], finished: [done('1', 1), { ...done('1', 0), match: { ...done('1', 0).match, events: '@nested' } }, done('2', 2)] }, schedule }, EPL);
+      expect(says()).toEqual([['2'], '3']);
+      await carry();
+      expect(says()).toEqual([['2'], '3']);
+      expect(kept()?.map((e) => e.match.id)).toEqual(how === 'a throttle' ? ['1', '1', '2'] : ['1', '2']);
+    });
+  }
+
+  it('the snapshot never grows by it: a stamp that is no text is left out', async () => {
+    seed({ play: { seen: [], finished: [{ match: { id: '1' } }, { match: { id: '1' }, at: 5 }, { match: { id: '1' }, at: { x: '@nested' } }] } }, EPL);
+    await throttle(EPL);
+    expect(kept()).toEqual([{ match: { id: '1' } }, { match: { id: '1' } }, { match: { id: '1' } }]);
+  });
 
   it('a throttle writes the record as the file holds it: 65 matches stay 65', async () => {
     const finished = Array.from({ length: 65 }, (_, i) => done(String(i + 1), 1));

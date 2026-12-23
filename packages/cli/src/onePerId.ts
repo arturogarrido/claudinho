@@ -7,7 +7,7 @@
  * refresher never makes two records of one id (the provider's parser omits a
  * second, the live slice is replaced whole, the record of play keeps one entry
  * an id); a cache file written by hand, or damaged, can hold two (a writer that
- * carries its lists asks this rule of them, {@link onePerId}), and a reader that kept
+ * carries its lists asks this rule of them, {@link onePerId}, `playOnePerId`), and a reader that kept
  * every copy (or the first, or the last) let one file say two things of one
  * match: two records of one match, reordered between two readings, played its
  * goal moment again and again.

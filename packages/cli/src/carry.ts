@@ -14,14 +14,15 @@
  * one differs. A snapshot with one record per id, which is what a refresher
  * writes, is carried as it is.
  *
- * Two parts are no list of matches and are left alone here: the schedule
- * slice's index, whose one reader (`scheduleView`) keeps the rule, and the
- * record of play, whose finished entries also say a match was played: two that
- * differ are both carried, and its readers refuse them (`advancePlay`).
+ * The record of play's finished entries also say a match was played, so two
+ * that differ are not dropped: each keeps its id and its stamp alone
+ * (`playOnePerId`). The schedule slice's index is no list of matches and is left
+ * alone here: its one reader (`scheduleView`) keeps the rule.
  */
 import type { Match } from '@claudinho/core';
 import type { CachedLiveMatch, CacheState } from './cache';
 import { onePerId } from './onePerId';
+import { playOnePerId } from './play';
 
 export function carriedState(state: CacheState): CacheState {
   const out: CacheState = { ...state };
@@ -30,5 +31,6 @@ export function carriedState(state: CacheState): CacheState {
   if (live.split) out.liveComplete = false;
   if (state.fixtures !== undefined) out.fixtures = onePerId(state.fixtures).records as Match[];
   if (Array.isArray(state.schedule?.fixtures)) out.schedule = { ...state.schedule, fixtures: onePerId(state.schedule.fixtures).records as Match[] };
+  if (state.play !== undefined) out.play = playOnePerId(state.play) as CacheState['play'];
   return out;
 }
