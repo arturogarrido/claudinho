@@ -248,7 +248,7 @@ function isResolvedFixture(m: Match): boolean {
  * partially-poisoned cache degrades to "that fixture is missing" instead of
  * throwing the whole statusline blank.
  */
-function isMatchShaped(m: unknown): m is Match {
+export function isMatchShaped(m: unknown): m is Match {
   const x = m as Match | null | undefined;
   return (
     !!x &&
@@ -494,6 +494,36 @@ export const MAX_LIVE_CONSIDERED = 64;
 const MAX_LIVE_EXAMINED = 512;
 
 /**
+ * The first pass of every scan of a cached list ({@link scanLive},
+ * {@link sealFixtures}, {@link teamSchedule}), which seals nothing: the records
+ * the second pass reads, in the file's order. Each of the first
+ * {@link MAX_LIVE_EXAMINED} names its id before any test, a later record of an
+ * id is compared with the first and read no further (`onePerId.ts`), and no
+ * record of an id whose records differ is given, so it takes no sealed place.
+ * `skips`: a record this reader leaves unread (another club's match, for an
+ * extra team's); it still names its id. `splitRead`: a split id some record of
+ * which was not skipped, so the list read is not whole.
+ */
+function firstRecords(list: readonly unknown[], skips?: (record: unknown) => boolean): { records: readonly unknown[]; splitRead: boolean } {
+  const copies = new IdCopies();
+  const first: unknown[] = [];
+  const examined = Math.min(list.length, MAX_LIVE_EXAMINED);
+  for (let i = 0; i < examined; i++) {
+    const rec = list[i];
+    const skipped = skips?.(rec) === true;
+    const id = namedId(rec);
+    if (id !== undefined && copies.repeats(id, rec, skipped)) continue;
+    if (!skipped) first.push(rec);
+  }
+  if (!copies.anySplit) return { records: first, splitRead: false };
+  const split = (rec: unknown): boolean => {
+    const id = namedId(rec);
+    return id !== undefined && copies.isSplit(id);
+  };
+  return { records: first.filter((rec) => !split(rec)), splitRead: copies.splitRead };
+}
+
+/**
  * Cached knockout fixtures, sealed until we have enough — NOT sliced first.
  *
  * The sibling of the live-list bug, and it survived the round that fixed that
@@ -501,6 +531,11 @@ const MAX_LIVE_EXAMINED = 512;
  * those, so 64 malformed shapes could hide the first real resolved pairing and
  * the statusline fell back to "⚽ —" with a confirmed tie sitting in the cache.
  * Bound the CANDIDATES examined, not the RESULTS kept.
+ *
+ * One record per match id ({@link firstRecords}): an id whose records differ
+ * gives none, and the list is then not `complete`. `truncated` only when
+ * records past the examined bound, or past the sealed cap, were left unread; a
+ * later copy is compared, so it is not one.
  *
  * `events: false` — this surface renders a scoreline, not a timeline, and
  * sealing per-event labels is the dominant cost on a 150ms budget.
@@ -516,12 +551,15 @@ export function sealFixtures(raw: unknown, kind: TeamKind): BoundedList<Match> {
   if (!Array.isArray(raw)) {
     return { items: [], total: 0, shown: 0, truncated: false, complete: false };
   }
+  const { records, splitRead } = firstRecords(raw);
   const out: Match[] = [];
-  let inspected = 0;
-  let readable = true;
-  for (const rec of raw) {
-    if (out.length >= MAX_LIVE_CONSIDERED || inspected >= MAX_LIVE_EXAMINED) break;
-    inspected++;
+  let truncated = raw.length > MAX_LIVE_EXAMINED;
+  let readable = !splitRead;
+  for (const rec of records) {
+    if (out.length >= MAX_LIVE_CONSIDERED) {
+      truncated = true;
+      break;
+    }
     if (!isMatchShaped(rec)) {
       readable = false;
       continue;
@@ -530,15 +568,14 @@ export function sealFixtures(raw: unknown, kind: TeamKind): BoundedList<Match> {
     if (sealed) out.push(sealed);
     else readable = false;
   }
-  const exhausted = inspected === raw.length;
-  const complete = exhausted && readable;
+  const complete = !truncated && readable;
   return {
     items: out,
     // Exact only when complete; otherwise this is the number actually sealed.
     // Callers use a nonnumeric marker for an incomplete scan.
     total: out.length,
     shown: out.length,
-    truncated: !exhausted,
+    truncated,
     complete,
   };
 }
@@ -692,33 +729,16 @@ function scanLive(
   // RESULTS keeps a real match from being crowded out by junk.
   const out: Match[] = [];
   const sources: object[] = [];
-  const copies = new IdCopies();
-  const inspected = Math.min(liveArr.length, MAX_LIVE_EXAMINED);
-  // Pass 1, nothing sealed: each examined record names its id and a later copy is compared with the first. The second
-  // pass reads only the records listed here, in the file's order: a first record of its id, or one that names none,
-  // that is not another club's. With none listed (an extra team's reader that skipped every record), it reads nothing.
-  const toRead: number[] = [];
-  for (let i = 0; i < inspected; i++) {
-    const raw = liveArr[i];
-    const others = team !== undefined && isOthersMatch(raw, team);
-    // The id is named before the skip: a later record of it is compared with the first, and read no further.
-    const id = namedId(raw);
-    if (id !== undefined && copies.repeats(id, raw, others)) continue;
-    if (!others) toRead.push(i);
-  }
+  // Pass 1, nothing sealed. With every record another club's (an extra team's reader), pass 2 reads nothing.
+  const { records, splitRead } = firstRecords(liveArr, team && ((raw) => isOthersMatch(raw, team)));
   // Every record that sealed, kept or not: an extra team's reader pays for the ones that turn out another club's.
   let sealedCount = 0;
-  let readable = true;
+  // An id whose records differ gave none of them, and the list is then not whole.
+  let readable = !splitRead;
   // A record past the sealed cap that the scan would have sealed: the list is cut there.
   let unsealed = false;
-  // Pass 2, over the records pass 1 listed: every split id is known, so none of its records is sealed or takes a sealed
-  // place.
-  for (const i of toRead) {
-    const raw = liveArr[i];
-    if (copies.anySplit) {
-      const id = namedId(raw);
-      if (id !== undefined && copies.isSplit(id)) continue;
-    }
+  // Pass 2, over the records pass 1 gave.
+  for (const raw of records) {
     // Past the sealed cap a record is not sealed (pass 1 named its id and compared its copies).
     if (sealedCount >= MAX_LIVE_CONSIDERED) {
       unsealed = true;
@@ -739,10 +759,7 @@ function scanLive(
       sources.push(raw);
     } else if (!sealed || (team?.id !== undefined && !isOthersMatch(sealed, team))) readable = false;
   }
-  // An id whose records differ gave none of them (pass 2 sealed none), and the list is then not whole.
-  const splitRead = copies.splitRead;
-  if (splitRead) readable = false;
-  const truncated = inspected < liveArr.length || unsealed;
+  const truncated = liveArr.length > MAX_LIVE_EXAMINED || unsealed;
   const complete = !truncated && readable;
 
   return {
@@ -998,18 +1015,18 @@ function fitLiveLine(segments: readonly Segment[], overflow: number, complete: b
  * the same schedule, holding that team's fixtures alone. Another team's record
  * is sealed only when its id is one of this team's fixtures: the feed replaced
  * that pairing, and the fixture is this team's no longer. Every other one is
- * examined and left out, so none costs a seal or takes a place in the list.
+ * examined and left out, so none costs a seal or takes a place in the list. One
+ * record per match id ({@link firstRecords}): an id whose records differ, another
+ * team's among them, changes nothing, so on the bundle its own fixture stands.
  */
 function teamSchedule(raw: unknown, kind: TeamKind, team: Pin, defaultCompetition: boolean): ScheduleRead {
   const yours = (m: Match) => isPicked(m, { team });
   // Every bundled id keeps its place, another team's as undefined: two ties at one kickoff are told apart by this order, the main reader's.
   const byId = new Map((defaultCompetition ? allFixtures() : []).map((m): [string, Match | undefined] => [m.id, yours(m) ? m : undefined]));
   const cachedFixtures: Match[] = [];
-  let inspected = 0;
   let sealed = 0;
-  for (const rec of Array.isArray(raw) ? raw : []) {
-    if (sealed >= MAX_LIVE_CONSIDERED || inspected >= MAX_LIVE_EXAMINED) break;
-    inspected++;
+  for (const rec of firstRecords(Array.isArray(raw) ? raw : []).records) {
+    if (sealed >= MAX_LIVE_CONSIDERED) break;
     if (!isMatchShaped(rec) || (isOthersMatch(rec, team) && !byId.get(rec.id))) continue;
     const m = parsedValue(parseCachedMatch(rec, { events: false, teamKind: kind }));
     if (m) sealed++;

@@ -771,6 +771,22 @@ describe('property: a timestamp names a real calendar day', () => {
     expect(canonicalTimestamp('2026-02-30T00:00:00Z')).toBe('');
     expect(canonicalTimestamp('2026-13-01T00:00:00Z')).toBe('');
     expect(canonicalTimestamp('2026-02-29T00:00:00Z')).toBe(''); // 2026 is not a leap year
+    expect(canonicalTimestamp('0000-03-01T00:30+01:00')).toBe(''); // it would emit a date refused when read again
+  });
+
+  it('an instant it emits is one it accepts, unchanged: every century\'s ends of February, in every offset', () => {
+    let emitted = 0;
+    for (const year of [0, 1, 4, 96, 99, 100, 400, 1900, 1904, 2000, 2026, 2028, 2100, 9999]) {
+      for (const day of ['01-01', '02-28', '02-29', '03-01', '12-31']) {
+        for (const offset of ['Z', '+01:00', '-01:00', '+14:00', '-12:00']) {
+          const out = canonicalTimestamp(`${String(year).padStart(4, '0')}-${day}T00:30${offset}`);
+          if (out === '') continue;
+          emitted += 1;
+          expect(canonicalTimestamp(out), out).toBe(out);
+        }
+      }
+    }
+    expect(emitted).toBeGreaterThan(300);
   });
 
   it('keeps a real leap day and an offset that legitimately shifts the UTC date', () => {

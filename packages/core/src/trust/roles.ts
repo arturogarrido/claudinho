@@ -300,7 +300,9 @@ export function canonicalTimestamp(value: unknown): string | undefined {
   const t = Date.parse(value);
   if (!Number.isFinite(t)) return undefined;
   const out = new Date(t).toISOString();
-  return ISO_CANONICAL.test(out) ? out : undefined;
+  // The calendar again, on what is emitted: `Date.UTC` reads a year below 100 as 19xx, so an offset could turn a date
+  // it accepts into one it refuses (February 29 of year 0), and a sealed record would not seal again.
+  return ISO_CANONICAL.test(out) && calendarValid(out) ? out : undefined;
 }
 
 /**

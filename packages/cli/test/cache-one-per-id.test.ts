@@ -19,7 +19,8 @@
  *   out;
  * - an examined finished entry names its id whatever its stamp, so a copy that differs splits the id even when it has
  *   expired or its stamp cannot be read (the refresher writes one entry per id: `advancePlay`);
- * - the answer does not depend on the records' order (the record kept stands where its first copy stood).
+ * - the matches kept and `complete` do not depend on the records' order. Their own order does (a record kept stands
+ *   where its first copy stood), and so do `truncated` and which match the statusline and the hook name first.
  * - the work: a pair of copies is compared once a command, however many readers scan the snapshot; the in-play set is
  *   built only for a finished entry the reader lists but for that check (an extra team's, that team's own).
  *
@@ -271,6 +272,11 @@ describe("an extra team's reader: that team's matches alone, by the same rule", 
   it("two records of another club's match that differ: your match stands, the list whole", () => {
     const live = [ANFIELD, CITY, { ...CITY, score: { home: 3, away: 1 } }];
     expect([ids(live, SPURS), whole(live, SPURS)]).toEqual([['1003'], true]);
+  });
+
+  it("another club's record that names no id is skipped as theirs: your match stands, the list whole", () => {
+    const nameless = { ...CITY, id: 1002 };
+    for (const live of [[ANFIELD, nameless], [nameless, ANFIELD]]) expect([ids(live, SPURS), whole(live, SPURS)]).toEqual([['1003'], true]);
   });
 
   it("another club's match carrying your match's id: neither, in either order", () => {

@@ -17,6 +17,8 @@ import {
   isKnownSource,
   type LiveReadResult,
   makeAdapter,
+  parseCachedMatch,
+  parsedValue,
   provenLastGoal,
   sealSeason,
   teamKind,
@@ -40,6 +42,7 @@ import {
   holdsLock,
   isLockFresh,
   type LockToken,
+  MAX_STATE_RECORDS,
   readAttemptRecord,
   readCurrentState,
   readState,
@@ -63,8 +66,9 @@ import {
   settleFinished,
   teamGateOpen,
 } from './scheduleSlice';
+import { carriedState } from './carry';
 import { advancePlay, NO_READ, type PlayState } from './play';
-import { inLiveWindow, isOthersMatch, LIVE_TTL_MS, sealFixtures } from './statusline';
+import { inLiveWindow, isMatchShaped, isOthersMatch, LIVE_TTL_MS, sealFixtures } from './statusline';
 
 /** Don't re-fetch if the cache is younger than this (anti-stampede). */
 const MIN_REFRESH_MS = 12_000;
@@ -327,12 +331,13 @@ export async function runRefresh(opts: RefreshOpts): Promise<void> {
    * The scope's snapshot, read NOW. A snapshot from a different
    * source/competition can't be reused — start fresh (and refetch both parts)
    * so e.g. a friendlies cache never bleeds into the WC. (The per-scope cache
-   * file already isolates this; defense in depth.)
+   * file already isolates this; defense in depth.) What a cycle carries of it
+   * holds one record per match id (`carriedState`).
    */
   const readBase = (): CacheState | undefined => {
     const cached = readState(source, competition);
     return cached && cached.source === source && cached.competition === competition
-      ? cached
+      ? carriedState(cached)
       : undefined;
   };
   /**
@@ -546,7 +551,9 @@ export async function runRefresh(opts: RefreshOpts): Promise<void> {
         //     attempt stamp paces the next ask, as after a failed fetch.
         // A slice with no tie still to be played has nothing an answer could
         // erase: any answer is taken.
-        const atStake = (fixtures ?? []).some((old) => isUpcoming(old, now));
+        // A record the fixture readers refuse (by their two checks) is no such tie.
+        const held = (fixtures ?? []).filter((m) => isMatchShaped(m) && parsedValue(parseCachedMatch(m, { events: false, teamKind: kind })) !== undefined);
+        const atStake = held.some((old) => isUpcoming(old, now));
         const incomplete = !r.degraded && r.complete === false && atStake;
         const seasonsKnown = !!r.season && !!fixturesSeason;
         if (r.degraded || (incomplete && !seasonsKnown)) {
@@ -555,11 +562,16 @@ export async function runRefresh(opts: RefreshOpts): Promise<void> {
           const read = new Set(r.mentioned ?? r.fixtures.map((m) => m.id));
           const kept =
             incomplete && r.season?.year === fixturesSeason?.year
-              ? (fixtures ?? []).filter((old) => !read.has(old.id) && isUpcoming(old, now))
+              ? held.filter((old) => !read.has(old.id) && isUpcoming(old, now))
               : [];
-          fixtures = [...r.fixtures, ...kept].sort(byKickoff);
-          fixturesUpdatedAt = now.toISOString();
-          fixturesSeason = r.season;
+          const union = [...r.fixtures, ...kept].sort(byKickoff);
+          // A slice past the file's bound would make its readers reject the
+          // whole snapshot: no answer, as `applyDiscovery` says of an index.
+          if (union.length <= MAX_STATE_RECORDS) {
+            fixtures = union;
+            fixturesUpdatedAt = now.toISOString();
+            fixturesSeason = r.season;
+          }
         }
       } catch {
         /* keep prior fixtures + timestamp; retry next cycle */

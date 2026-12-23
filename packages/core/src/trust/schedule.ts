@@ -66,27 +66,30 @@ export interface CachedScheduleIndex {
  * A stored index, read back, with whether it lost anything: not a list, or
  * longer than the bound, is no schedule at all (decided before a record is
  * looked at; never read as a prefix). A record that cannot be sealed does not
- * count; an id held twice counts once, the first; either makes it not whole.
- * In kickoff order.
+ * count and names no entry. Entries of one id that are the same sealed entry
+ * count once; entries that differ give none, in any order. Any of these makes
+ * it not whole. In kickoff order.
  */
 export function readCachedScheduleIndex(raw: unknown): CachedScheduleIndex | undefined {
   if (!Array.isArray(raw) || raw.length > MAX_SCHEDULE_INDEX) return undefined;
-  const seen = new Set<string>();
-  const out: ScheduleEntry[] = [];
+  // Each id's one entry, or undefined once two of its entries differ.
+  const byId = new Map<string, ScheduleEntry | undefined>();
   for (const rec of raw) {
     const entry = sealScheduleEntry(rec);
-    if (!entry || seen.has(entry.id)) continue;
-    seen.add(entry.id);
-    out.push(entry);
+    if (!entry) continue;
+    const first = byId.get(entry.id);
+    if (!byId.has(entry.id)) byId.set(entry.id, entry);
+    else if (first && (first.kickoff !== entry.kickoff || first.on !== entry.on)) byId.set(entry.id, undefined);
   }
+  const out = [...byId.values()].filter((entry) => entry !== undefined);
   return { entries: out.sort((a, b) => a.kickoff.localeCompare(b.kickoff)), whole: out.length === raw.length };
 }
 
 /**
  * A stored index, read back: the entries of {@link readCachedScheduleIndex}.
  * Not a list, or longer than the bound: no schedule at all. A record that
- * cannot be sealed does not count; an id held twice counts once, the first.
- * In kickoff order.
+ * cannot be sealed does not count; an id held twice counts once when its
+ * entries are the same, and not at all when they differ. In kickoff order.
  */
 export function parseCachedScheduleIndex(raw: unknown): ScheduleEntry[] | undefined {
   return readCachedScheduleIndex(raw)?.entries;

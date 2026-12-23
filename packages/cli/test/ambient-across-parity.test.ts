@@ -5,13 +5,14 @@
  * shortcut can disagree. The first half compares the two, the main reader
  * the oracle, over random snapshots built as a refresh builds them: sealed
  * records, one per id in a list, the schedule in kickoff order, every side
- * with its id and a name core knows. The differences known outside that (a
- * side with no id, a nation core does not know, more than 64 live records) are
+ * with its id and a name core knows, one pairing per id across the lists. The differences known outside that (a
+ * side with no id, a nation core does not know, more than 64 live records, an
+ * id whose live record and fixture are different pairings) are
  * in the guide. The second half reads damaged files, where the extra reader
  * owes safety: it never throws, prints one clean line, shows no other team's
  * match, and reads a bounded number of records.
  */
-import { allFixtures, hasLiveWindow, type Match, type Pin } from '@claudinho/core';
+import { allFixtures, hasLiveWindow, type Match, type Pin, worldCupTeamId } from '@claudinho/core';
 import { describe, expect, it } from 'vitest';
 import { ambientView } from '../src/ambient';
 import type { CacheState } from '../src/cache';
@@ -104,6 +105,9 @@ describe('the extra reader against the main one', () => {
       const teams = bundle ? [...world.teams, ['660', 'U.S.', 'United States'] as const] : world.teams;
       let { now } = world;
       const sideOf = ([id, code, name]: readonly [string, string, string]) => ({ id: `espn:${id}`, code, name });
+      // One pairing per id in a snapshot: a group match's is the bundle's, any other's is the first drawn for it.
+      const groupPairs = new Map(allFixtures().filter((m) => m.stage === 'GROUP').map((m) => [m.id, [m.home, m.away].map(({ code, name }) => ({ id: worldCupTeamId(code), code, name }))]));
+      const pairs = new Map<string, ReturnType<typeof sideOf>[]>();
       // One record per id in a list, the schedule in kickoff order. The World Cup's refresher caches knockout ties alone, from the end of its group stage.
       const records = (statuses: readonly string[], kickoffs: readonly number[], stage: string, taken = new Set<string>()) => () => {
         const id = bundle && r() < 0.6 ? pick(stage === 'GROUP' ? bundled.yours : bundled.knockout) : String(2000 + Math.floor(r() * 12));
@@ -113,13 +117,15 @@ describe('the extra reader against the main one', () => {
         const away = pick(teams.filter((t) => t !== home));
         if (taken.has(id)) return undefined;
         taken.add(id);
+        const pair = (bundle && groupPairs.get(id)) || pairs.get(id) || [sideOf(home), sideOf(away)];
+        pairs.set(id, pair as ReturnType<typeof sideOf>[]);
         return {
           id,
           stage,
           kickoff,
           venue: 'G',
-          home: sideOf(home),
-          away: sideOf(away),
+          home: pair[0],
+          away: pair[1],
           status,
           ...(status === 'SCHEDULED' || status === 'POSTPONED' ? {} : { score: { home: 1, away: 0 }, minute: 20 }),
           updatedAt: iso(now.getTime()),
@@ -129,6 +135,7 @@ describe('the extra reader against the main one', () => {
       const seen = { live: 0, finished: 0, next: 0, syncing: 0 };
       const distinct = new Set<string>();
       for (let i = 0; i < RUNS; i++) {
+        pairs.clear();
         const knockout = bundle && r() < 0.6;
         if (bundle) now = new Date(knockout ? '2026-06-28T18:30:00.000Z' : pick(['2026-06-11T18:30:00.000Z', '2026-06-11T19:40:00.000Z']));
         const stage = knockout ? 'R32' : bundle ? 'GROUP' : 'LEAGUE';

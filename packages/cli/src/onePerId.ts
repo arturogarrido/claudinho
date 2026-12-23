@@ -1,14 +1,16 @@
 /**
- * ONE record per match id, for the hot path's two scans of cached match
- * records: the live list (`liveRecordsFromCache`, `statusline.ts`, which the
- * statusline, the hook, `vibe` and `ambient --json` read) and the record of
- * play's finished list (`finishedFromCache`, `ambient.ts`). The refresher never
- * writes two records of one id (the provider's parser omits a second, the live
- * slice is replaced whole, the record of play keeps one entry an id); a cache
- * file written by hand, or damaged, can, and a reader that kept every copy (or
- * the first) let one file say two things of one match: two records of one
- * match, reordered between two readings, played its goal moment again and
- * again.
+ * ONE record per match id, for the hot path's scans of cached match records:
+ * in `statusline.ts`, the live list (`scanLive`, which the statusline, the
+ * hook, `vibe` and `ambient --json` read) and the fixtures behind the countdown
+ * and the syncing line (`sealFixtures`, and an extra team's `teamSchedule`); in
+ * `ambient.ts`, the record of play's finished list (`finishedFromCache`). The
+ * refresher never makes two records of one id (the provider's parser omits a
+ * second, the live slice is replaced whole, the record of play keeps one entry
+ * an id); a cache file written by hand, or damaged, can hold two (a writer that
+ * carries its lists asks this rule of them, {@link onePerId}, `playOnePerId`), and a reader that kept
+ * every copy (or the first, or the last) let one file say two things of one
+ * match: two records of one match, reordered between two readings, played its
+ * goal moment again and again.
  *
  * The rule. A scan offers every record it EXAMINES that names an id
  * ({@link namedId}) to {@link IdCopies.repeats}, before it skips, tests or
@@ -16,9 +18,10 @@
  * one is compared with the first ({@link sameRecord}: as values, never by
  * whether either seals) and read no further: never sealed, no place among the
  * sealed. After the scan, an id whose records are not all the same record is
- * SPLIT: none of its records is listed ({@link IdCopies.isSplit}), and the
- * list is not whole ({@link IdCopies.splitRead}) unless every record of it was
- * one the scan skipped unread (an extra team's reader, another club's match).
+ * SPLIT: none of its records is listed ({@link IdCopies.isSplit}), and a list
+ * that says whether it is whole is not ({@link IdCopies.splitRead}) unless
+ * every record of it was one the scan skipped unread (an extra team's reader,
+ * another club's match).
  * The record kept stands where its first copy stood, so the answer does not
  * depend on the records' order.
  *
@@ -31,10 +34,11 @@
  * (`ambient --json` makes three) asks the answer the first scan found. On a
  * snapshot with a repeated id the comparison reads every key of its copies (to
  * the first difference), `events` included, which the hot path's seal does
- * not read, while a snapshot with no repeat reads no more than before. An
- * extra team's reader still compares the copies of another club's match, even
- * though it reads none of them: bounded, like every comparison, by the records
- * examined.
+ * not read. With no repeat, a fixture scan reads the ids of all it examines (512
+ * at most) and seals no more than its 64; the live and the finished scans read
+ * no more than before. An extra team's reader still compares the copies of
+ * another club's match, even though it reads none of them: bounded, like every
+ * comparison, by the records examined.
  */
 
 /** The id a cached record names: its `id` when that is a string (the seal reads no other id), else none. */
@@ -123,6 +127,27 @@ function sameRecordOnce(first: unknown, later: unknown): boolean {
   const same = sameRecord(first, later);
   answers.set(later, same);
   return same;
+}
+
+/**
+ * A whole list by the rule, for a writer that carries it (`carry.ts`): the records in the file's order, equal records of an id one,
+ * where the first stood, and none of an id whose records differ (`split`: there
+ * was one). A record that names no id is kept as it is. Every record is read,
+ * unlike a hot-path scan's: a list cut or filtered later must hold no record
+ * whose other copy was never compared.
+ */
+export function onePerId(list: readonly unknown[]): { records: unknown[]; split: boolean } {
+  const copies = new IdCopies();
+  const first = list.filter((rec) => {
+    const id = namedId(rec);
+    return id === undefined || !copies.repeats(id, rec, false);
+  });
+  if (!copies.anySplit) return { records: first, split: false };
+  const kept = first.filter((rec) => {
+    const id = namedId(rec);
+    return id === undefined || !copies.isSplit(id);
+  });
+  return { records: kept, split: true };
 }
 
 /** What one scan has read of one id: its first record, and whether it is split. */

@@ -414,7 +414,7 @@ function withoutEvents(state: CacheState): CacheState {
 }
 
 /** A match without its `events` key, the other keys in their order. */
-function dropEvents<M extends Match>(m: M): M {
+function dropEvents<M extends Partial<Match>>(m: M): M {
   if (!m || typeof m !== 'object' || !('events' in m)) return m;
   const copy = { ...m };
   delete copy.events;

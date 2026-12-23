@@ -243,7 +243,7 @@ export interface AmbientView {
    * preference's first), whether or not a match is in play now; `null` when
    * there is none to count down to. A fixture ahead, or a DUE one (still
    * scheduled, its kickoff passed by at most 30 minutes, not held by the
-   * snapshot's record of play: the line reads "now"); never one in play. With
+   * snapshot's record of play: the line reads "now"); never one `live` lists. With
    * extra teams asked for, the main competition's own; the line may count down
    * to another team's sooner match (`lead`).
    */

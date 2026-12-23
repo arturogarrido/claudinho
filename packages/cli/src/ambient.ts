@@ -6,7 +6,7 @@
  * path's rules: pure, no network, no market, no file read.
  */
 import type { AmbientAlso, AmbientFinishedMatch, AmbientMatch, AmbientView, CompetitionKey, Match, MatchEvent, Pin, TeamKind } from '@claudinho/core';
-import { isPinnedSide, parseCachedMatch, parsedValue, sealEvent, selectedCompetition, selectionExtras, takeBounded } from '@claudinho/core';
+import { allFixtures, isPinnedSide, parseCachedMatch, parsedValue, sealEvent, selectedCompetition, selectionExtras, takeBounded } from '@claudinho/core';
 import { type CacheState, stampAgeMs, validStamp } from './cache';
 import { hookLine, hookNames, renderHook } from './hook';
 import { IdCopies, namedId } from './onePerId';
@@ -167,7 +167,8 @@ interface SnapshotOpts {
  * its list is `current` (a believed snapshot's inside its display window, not
  * degraded, its read whole as the snapshot states, not syncing); the fixture
  * the countdown would name from it (`countdownFixture`, the line's own rule: an
- * upcoming fixture or a DUE one, a kickoff the feed has not marked live yet);
+ * upcoming fixture or a DUE one, a kickoff the feed has not marked live yet),
+ * never a match this same list has (one that kicked off before its time);
  * the snapshot's own facts and the deadline of its live scores, its stamp
  * judged by the reader's own rule (`stampAgeMs`).
  */
@@ -195,6 +196,9 @@ function snapshotRead(state: CacheState | undefined, opts: SnapshotOpts): Snapsh
     lastGoal: lastGoals.get(m) ?? null,
   }));
   const { cachedFixtures, schedule } = countdownSchedule(state, defaultCompetition, kind, team);
+  // `next` is never a match `live` lists. An absent schedule is the whole bundle.
+  const listed = new Set(items.map((m) => m.id));
+  const ahead = listed.size > 0 ? (schedule ?? allFixtures()).filter((m) => !listed.has(m.id)) : schedule;
   // The snapshot's stamp by the reader's own rule (`stampAgeMs`, as
   // `liveMatchesFromCache` judges it): one further in the future than the
   // skew allowance is not believed, and gives neither a stamp nor a deadline.
@@ -237,7 +241,7 @@ function snapshotRead(state: CacheState | undefined, opts: SnapshotOpts): Snapsh
       (list.complete || items.length > 0) &&
       !syncing,
     syncing,
-    next: countdownFixture(nowMs, schedule, pick, opts.played) ?? null,
+    next: countdownFixture(nowMs, ahead, pick, opts.played) ?? null,
     degraded: state?.degraded === true,
     source: typeof state?.source === 'string' ? state.source : null,
     updatedAt: stamp === undefined ? null : new Date(stamp).toISOString(),
