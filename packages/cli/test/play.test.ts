@@ -138,9 +138,16 @@ describe('two finished entries of one match that differ (a damaged file)', () =>
   });
 
   it('a match none of whose entries can be read, or none of those believed, is dropped, as one entry nobody can read is', () => {
-    for (const f of [[unread('1', 0)], [bare('1', 0)], [unread('1', 0), unread('1', -5)], [pair[0], unread('1', 0)], [entry('1', [1, 0], 60_000), unread('1', 0)], [{ match: rec('1', 'LIVE'), at: T(0) }], [mark('not an id!', 0)], [null, 7, { match: null, at: T(0) }]]) {
+    for (const f of [[unread('1', 0)], [bare('1', 0)], [unread('1', 0), unread('1', -5)], [pair[0], unread('1', 0)], [entry('1', [1, 0], 60_000), unread('1', 0)], [{ match: rec('1', 'LIVE'), at: T(0) }], [mark('not an id!', 0)], [{ match: { id: '1', status: 'LIVE' }, at: T(0) }], [{ match: { id: '1', note: 'FT' }, at: T(0) }], [null, 7, { match: null, at: T(0) }]]) {
       expect(next([...f, other], notWhole()).finished).toEqual([other]);
     }
+  });
+
+  it('an entry with its record is read as its competition\'s: a nation keeps its flag, a club has none', () => {
+    const mexico = { match: { ...rec('4', 'FT'), home: { code: 'MEX', name: 'Mexico', flag: 'x' } }, at: T(0) };
+    const flag = (kind: 'nation' | 'club') => advancePlay(playOnePerId({ seen: [], finished: [mexico, ...pair] }), notWhole(), T0, kind).finished[0]?.match.home?.flag;
+    expect(flag('nation')).toBe('🇲🇽');
+    expect(flag('club')).toBeUndefined();
   });
 
   it('a whole read that returns it finished gives one entry, this read\'s record, at that stamp', () => {
