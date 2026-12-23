@@ -374,6 +374,12 @@ describe('what an agent is told', () => {
       const next = tools.find((x) => x.name === 'get_next_fixture');
       expect(next?.description).toContain('also');
       expect(Object.keys((next?.outputSchema?.properties ?? {}) as object)).toContain('also');
+      // When `followed` is empty is said in the schema's own words: an empty list is not a user who follows no team.
+      const list = tools.find((x) => x.name === 'list_competitions');
+      const field = (list?.outputSchema?.properties as Record<string, { description?: string }> | undefined)?.followed?.description ?? '';
+      const empty = /Empty (when none is saved, or .+)$/.exec(field)?.[1] ?? 'the schema no longer says when it is empty';
+      expect(empty).toContain('CLAUDINHO_TEAM or CLAUDINHO_COMPETITION');
+      expect(list?.description).toContain(`followed: the teams the user follows, each with its competition (empty ${empty})`);
       expect(INSTRUCTIONS).toContain('also');
       expect(INSTRUCTIONS).toContain('followed');
       const mine = (await client.listPrompts()).prompts.find((p) => p.name === 'my_team');
