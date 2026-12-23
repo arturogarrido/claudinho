@@ -34,6 +34,7 @@ import {
   believedDeadline,
   type CachedLiveMatch,
   type CacheState,
+  carriedState,
   ensureBackoffVisible,
   fixturesAgeMs,
   fixturesAttemptAgeMs,
@@ -64,7 +65,7 @@ import {
   teamGateOpen,
 } from './scheduleSlice';
 import { advancePlay, NO_READ, type PlayState } from './play';
-import { inLiveWindow, isOthersMatch, LIVE_TTL_MS, sealFixtures } from './statusline';
+import { inLiveWindow, isMatchShaped, isOthersMatch, LIVE_TTL_MS, sealFixtures } from './statusline';
 
 /** Don't re-fetch if the cache is younger than this (anti-stampede). */
 const MIN_REFRESH_MS = 12_000;
@@ -327,12 +328,13 @@ export async function runRefresh(opts: RefreshOpts): Promise<void> {
    * The scope's snapshot, read NOW. A snapshot from a different
    * source/competition can't be reused — start fresh (and refetch both parts)
    * so e.g. a friendlies cache never bleeds into the WC. (The per-scope cache
-   * file already isolates this; defense in depth.)
+   * file already isolates this; defense in depth.) What a cycle carries of it
+   * holds one record per match id (`carriedState`).
    */
   const readBase = (): CacheState | undefined => {
     const cached = readState(source, competition);
     return cached && cached.source === source && cached.competition === competition
-      ? cached
+      ? carriedState(cached)
       : undefined;
   };
   /**
@@ -546,7 +548,9 @@ export async function runRefresh(opts: RefreshOpts): Promise<void> {
         //     attempt stamp paces the next ask, as after a failed fetch.
         // A slice with no tie still to be played has nothing an answer could
         // erase: any answer is taken.
-        const atStake = (fixtures ?? []).some((old) => isUpcoming(old, now));
+        // A record no reader can read (its kickoff no text) is no such tie.
+        const held = (fixtures ?? []).filter(isMatchShaped);
+        const atStake = held.some((old) => isUpcoming(old, now));
         const incomplete = !r.degraded && r.complete === false && atStake;
         const seasonsKnown = !!r.season && !!fixturesSeason;
         if (r.degraded || (incomplete && !seasonsKnown)) {
@@ -555,7 +559,7 @@ export async function runRefresh(opts: RefreshOpts): Promise<void> {
           const read = new Set(r.mentioned ?? r.fixtures.map((m) => m.id));
           const kept =
             incomplete && r.season?.year === fixturesSeason?.year
-              ? (fixtures ?? []).filter((old) => !read.has(old.id) && isUpcoming(old, now))
+              ? held.filter((old) => !read.has(old.id) && isUpcoming(old, now))
               : [];
           fixtures = [...r.fixtures, ...kept].sort(byKickoff);
           fixturesUpdatedAt = now.toISOString();

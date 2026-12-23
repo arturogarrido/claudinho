@@ -114,7 +114,8 @@ export function playSeenIds(play: unknown, now: number): ReadonlySet<string> {
  * The previous state as it is believed at `now`: bounded before any per-entry
  * work, each entry checked (an id of the grammar, a believed stamp; a finished
  * record sealed by core's cache constructor, status `FT` with a score), the
- * first of two entries with one id kept, the expired ones gone. A value that is
+ * first of two entries with one id kept (of two finished entries that differ a
+ * cycle hands it neither: `carriedState`), the expired ones gone. A value that is
  * not a state is no state.
  */
 function believedPlay(prev: unknown, now: number, kind: TeamKind): PlayState {

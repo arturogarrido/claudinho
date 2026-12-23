@@ -6,8 +6,8 @@
  * `ambient.ts`, the record of play's finished list (`finishedFromCache`). The
  * refresher never makes two records of one id (the provider's parser omits a
  * second, the live slice is replaced whole, the record of play keeps one entry
- * an id); a cache file written by hand, or damaged, can hold two (and a cycle
- * that carries the knockout slice does not ask this rule), and a reader that kept
+ * an id); a cache file written by hand, or damaged, can hold two (a writer that
+ * carries its lists asks this rule of them, {@link onePerId}), and a reader that kept
  * every copy (or the first, or the last) let one file say two things of one
  * match: two records of one match, reordered between two readings, played its
  * goal moment again and again.
@@ -127,6 +127,24 @@ function sameRecordOnce(first: unknown, later: unknown): boolean {
   const same = sameRecord(first, later);
   answers.set(later, same);
   return same;
+}
+
+/**
+ * A whole list by the rule, for a writer that carries it (`carriedState`,
+ * `cache.ts`): the records in the file's order, equal records of an id one,
+ * where the first stood, and none of an id whose records differ (`split`: there
+ * was one). A record that names no id is kept as it is. Every record is read,
+ * unlike a hot-path scan's: a list cut or filtered later must hold no record
+ * whose other copy was never compared.
+ */
+export function onePerId(list: readonly unknown[], idOf: (record: unknown) => string | undefined = namedId): { records: unknown[]; split: boolean } {
+  const copies = new IdCopies();
+  const first = list.filter((rec) => {
+    const id = idOf(rec);
+    return id === undefined || !copies.repeats(id, rec, false);
+  });
+  if (!copies.anySplit) return { records: first, split: false };
+  return { records: first.filter((rec) => !copies.isSplit(idOf(rec) ?? '')), split: true };
 }
 
 /** What one scan has read of one id: its first record, and whether it is split. */

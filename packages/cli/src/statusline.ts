@@ -248,7 +248,7 @@ function isResolvedFixture(m: Match): boolean {
  * partially-poisoned cache degrades to "that fixture is missing" instead of
  * throwing the whole statusline blank.
  */
-function isMatchShaped(m: unknown): m is Match {
+export function isMatchShaped(m: unknown): m is Match {
   const x = m as Match | null | undefined;
   return (
     !!x &&

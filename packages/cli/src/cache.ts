@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { BUNDLE_COMPETITION, lookAtEntry, type Match, type MatchEvent, type ScheduleEntry, type SeasonInfo } from '@claudinho/core';
 import { randomBytes } from 'node:crypto';
 import { cacheDir, lookAtSmallFile, readSmallFile, writeFileAtomic } from './paths';
+import { namedId, onePerId } from './onePerId';
 import type { PlayState } from './play';
 
 export { cacheDir } from './paths';
@@ -409,6 +410,36 @@ function withoutEvents(state: CacheState): CacheState {
         e && typeof e === 'object' && !Array.isArray(e) ? { ...e, match: dropEvents(e.match) } : e,
       ),
     };
+  }
+  return out;
+}
+
+/**
+ * A snapshot a writer read back and CARRIES: what it keeps of it is written
+ * again. One record per match id in each list of matches (`onePerId`), asked of
+ * the records as they are in the FILE, before anything filters them (a partial
+ * knockout answer keeps the ties still to be played), strips them (`events`) or
+ * serializes them (a number JSON has no form for becomes `null`): any of the
+ * three can leave ONE of two records that differ, or make the two equal, and
+ * the readers, which named neither, would then name it. So no match is named
+ * after a carry that no reader named before it. A live list that lost an id
+ * this way is not whole (`liveComplete: false`, what its reader said of it).
+ * Every record of a list is compared, past the 512 a hot-path reader examines:
+ * an id that reader named from its first records alone goes too when a later
+ * one differs. A list with one record per id, which is what a refresher writes,
+ * is carried as it is.
+ */
+export function carriedState(state: CacheState): CacheState {
+  const out: CacheState = { ...state };
+  const live = onePerId(state.live);
+  out.live = live.records as CachedLiveMatch[];
+  if (live.split) out.liveComplete = false;
+  if (state.fixtures !== undefined) out.fixtures = onePerId(state.fixtures).records as Match[];
+  if (Array.isArray(state.schedule?.fixtures)) out.schedule = { ...state.schedule, fixtures: onePerId(state.schedule.fixtures).records as Match[] };
+  const play = state.play as unknown;
+  if (play && typeof play === 'object' && !Array.isArray(play) && Array.isArray((play as PlayState).finished)) {
+    const p = play as PlayState;
+    out.play = { ...p, finished: onePerId(p.finished, (e) => namedId((e as { match?: unknown } | null)?.match)).records as PlayState['finished'] };
   }
   return out;
 }
