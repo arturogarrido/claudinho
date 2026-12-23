@@ -348,94 +348,33 @@ export function writeState(state: CacheState, now: number = stampOrNow(state.upd
  * goal moments. When the whole would be over the bound, `play.finished` is
  * emptied first (a full-time toast missed), then every live record's
  * `lastGoal` is dropped (a scorer not named), then `play` itself (the seen
- * ids: a full time not detected). When the slices a snapshot always held are
- * over it alone, they give way too, since a file the reader refuses loses all
- * of them: the schedule's display fixtures, then the cached fixtures, each
- * from its far end, no further than it takes, and asked for again as after a
- * failed ask; and last, everything but the snapshot's stamps (`stampsAlone`).
- * So no write leaves a file over the bound.
- * The serialization is done anyway; it is repeated only for a snapshot over
- * the bound.
+ * ids: a full time not detected), so the file is never larger than the
+ * snapshot without those fields; then it is written as it is (over the bound
+ * only when the slices it always held are, which are never touched). The
+ * serialization is done anyway; it is repeated only for a snapshot over the
+ * bound.
  */
 function boundedSnapshot(state: CacheState): string {
   const serialize = (s: CacheState) => JSON.stringify({ ...s, version: CACHE_VERSION });
   let text = serialize(state);
-  const over = () => Buffer.byteLength(text, 'utf8') - MAX_STATE_BYTES;
-  if (over() <= 0) return text;
+  if (Buffer.byteLength(text, 'utf8') <= MAX_STATE_BYTES) return text;
   let next = state;
   const play = state.play as unknown;
   if (play && typeof play === 'object' && !Array.isArray(play) && Array.isArray((play as PlayState).finished)) {
     next = { ...next, play: { ...(play as PlayState), finished: [] } };
     text = serialize(next);
-    if (over() <= 0) return text;
+    if (Buffer.byteLength(text, 'utf8') <= MAX_STATE_BYTES) return text;
   }
   if (Array.isArray(next.live)) {
     next = { ...next, live: next.live.map(dropLastGoal) };
     text = serialize(next);
-    if (over() <= 0) return text;
+    if (Buffer.byteLength(text, 'utf8') <= MAX_STATE_BYTES) return text;
   }
   if ('play' in next) {
     const { play: _play, ...withoutPlay } = next;
-    next = withoutPlay;
-    text = serialize(next);
-    if (over() <= 0) return text;
+    text = serialize(withoutPlay);
   }
-  if (Array.isArray(next.schedule?.fixtures)) {
-    next = {
-      ...next,
-      schedule: { ...next.schedule, failures: unanswered(next.schedule), fixtures: withoutFarEnd(next.schedule.fixtures, over()) },
-    };
-    text = serialize(next);
-    if (over() <= 0) return text;
-  }
-  if (Array.isArray(next.fixtures)) {
-    const { fixturesUpdatedAt: _answered, ...rest } = next;
-    next = { ...rest, fixtures: withoutFarEnd(next.fixtures, over()) };
-    text = serialize(next);
-    if (over() <= 0) return text;
-  }
-  return serialize(stampsAlone(state));
-}
-
-/** A list without its last records, as few as free `bytes` of its JSON (all of them when that is not enough). */
-function withoutFarEnd<T>(list: readonly T[], bytes: number): T[] {
-  let kept = list.length;
-  for (let freed = 0; kept > 0 && freed < bytes; ) {
-    kept -= 1;
-    freed += Buffer.byteLength(JSON.stringify(list[kept]) ?? 'null', 'utf8') + (kept > 0 ? 1 : 0); // its comma
-  }
-  return list.slice(0, kept);
-}
-
-/** A schedule slice's count of failed discoveries once the writer dropped some of the last one's answer: at least one. */
-function unanswered(schedule: ScheduleSlice): number {
-  return typeof schedule.failures === 'number' && schedule.failures > 0 ? schedule.failures : 1;
-}
-
-/**
- * A snapshot with nothing read in it, for one whose fixtures cannot bring it
- * under the bound (its live list, a field nobody reads, or a value no product
- * write holds, is what is over it): its scope, its live stamp, the provider's throttle, and the
- * attempts that pace the next asks (each checked: this is what must be small).
- * It claims nothing: no live list read, `degraded`, and a discovery whose
- * answer it lost is a failed one, asked again on that cadence.
- */
-function stampsAlone(state: CacheState): CacheState {
-  const { updatedAt, source, competition, backoffUntil, fixturesAttemptedAt, schedule } = state;
-  const attemptedAt = schedule?.attemptedAt;
-  return {
-    updatedAt,
-    live: [],
-    liveComplete: false,
-    degraded: true,
-    source,
-    competition,
-    ...(validStamp(backoffUntil) ? { backoffUntil } : {}),
-    ...(validStamp(fixturesAttemptedAt) ? { fixturesAttemptedAt } : {}),
-    ...(schedule
-      ? { schedule: { failures: unanswered(schedule), ...(validStamp(attemptedAt) ? { attemptedAt } : {}) } }
-      : {}),
-  };
+  return text;
 }
 
 /** A live record without its `lastGoal` key, the other keys in their order. */

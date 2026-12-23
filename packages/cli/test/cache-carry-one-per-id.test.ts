@@ -400,32 +400,6 @@ it('a schedule slice whose fixtures are no list is carried as it is, and nothing
   }
 });
 
-it('a write that grows the snapshot past its bound still leaves one its readers accept, with the attempt that paces the next ask', async () => {
-  const wide = 'A'.repeat(100);
-  const ahead = (id: string) => ({ id, stage: 'REGULAR', kickoff: '2026-07-14T20:30Z', venue: 'V', home: { code: 'LIV', name: 'Liverpool' }, away: { code: 'TOT', name: 'Tottenham' }, status: 'SCHEDULED' });
-  const last = { ...ahead('64'), venue: wide, city: wide, country: wide, home: { code: 'AAA', name: wide }, away: { code: 'BBB', name: 'B'.repeat(100) } };
-  // The duplicate gives its place among the 64 to a longer record, and each kickoff is written longer than it was read.
-  const fixtures = [...Array.from({ length: 63 }, (_, i) => ahead(String(i + 1))), ahead('1'), last];
-  const file = () => readFileSync(cachePath('espn', EPL)).length;
-  const put = (n: number) => seed({ live: [{ ...club('900'), note: 'x'.repeat(n) }], schedule: { failures: 0, fixtures } }, EPL);
-  put(0);
-  const empty = file();
-  let over = 0;
-  for (const spare of [0, 40, 300, 1000, 2000]) {
-    put(MAX_STATE_BYTES - empty - spare);
-    failing();
-    await cycle(EPL);
-    expect(file()).toBeLessThanOrEqual(MAX_STATE_BYTES);
-    const state = readState('espn', EPL);
-    expect(state?.schedule?.attemptedAt, String(spare)).toBe(iso(NOW));
-    expect(state?.live.map((m) => m.id)).toEqual(['900']);
-    const left = state?.schedule?.fixtures?.length ?? 0;
-    expect(left).toBeGreaterThan(50);
-    if (left < 64) over += 1;
-  }
-  expect(over).toBeGreaterThan(0);
-});
-
 it('a finished entry whose record a second read of the file would refuse does not give the match its stamp: the score read after it stays', async () => {
   const at = Date.parse('2026-06-28T19:07:00.000Z');
   const tie = allFixtures().find((m) => m.id === '760486') as Match;

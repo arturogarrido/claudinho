@@ -3,8 +3,7 @@
  * `lastGoal` per live record. The WHOLE snapshot stays readable: the reader refuses a file over `MAX_STATE_BYTES`
  * (the statusline's hot-path bound), so the writer bounds it. Measured on the packet's worst case (64 finished
  * records with 400-code-point labels, 64 live records with `lastGoal`, 64 seen); and a snapshot that would be over the
- * bound drops `play.finished`'s records first, then each live record's `lastGoal`, then `play`, then the far end of its
- * fixtures, and at the last everything but its stamps: no write leaves a file the reader refuses. The writer strips
+ * bound drops `play.finished`'s records first, then each live record's `lastGoal`, then writes. The writer strips
  * `events` from `play.finished` as it does from every other slice.
  *
  * The labels are written in a three-byte character (U+6F22), so the code-point bound is also the byte worst case.
@@ -131,77 +130,6 @@ describe('the snapshot with play and lastGoal stays under the reader\'s bound', 
     // The slices it always held, as given (the pre-PR shape).
     expect(read.live).toEqual(unpadded.live);
     expect(read.fixtures).toEqual((padded as { fixtures: unknown[] }).fixtures);
-  });
-
-  describe('over the bound without the new fields too: the fixtures give way from their far end, and the file always reads', () => {
-    type Read = { live: Match[]; liveComplete?: boolean; degraded: boolean; fixtures?: Match[]; backoffUntil?: string; fixturesAttemptedAt?: string; schedule?: Record<string, unknown> & { fixtures?: Match[] }; play?: unknown };
-    const ids = (l: readonly Match[] | undefined) => l?.map((m) => m.id);
-    const write = (s: object): Read => {
-      expect(bytesOf(s), 'over the bound as given').toBeGreaterThan(MAX_STATE_BYTES);
-      expect(writeState(s as never, NOW)).toBe(true);
-      expect(fileBytes()).toBeLessThanOrEqual(MAX_STATE_BYTES);
-      const read = readState('espn', 'eng.1');
-      expect(read, 'the file still reads').toBeDefined();
-      return read as unknown as Read;
-    };
-    // Labels of three-byte characters: what a cut frees is counted in bytes.
-    const ahead = Array.from({ length: 6 }, (_, i) => record(200 + i, 'FT', true));
-    const rows = lives(3, false, undefined);
-    const one = bytesOf(base([ahead[0]])) - bytesOf(base([])) + 1; // a record and its comma
-    /** A snapshot `over` bytes past the bound, padded in the first live record. */
-    const past = (over: number, extra: object) => {
-      const s = (n: number) => base([{ ...rows[0], note: 'x'.repeat(n) }, rows[1], rows[2]], extra);
-      return s(MAX_STATE_BYTES + over - bytesOf(s(0)));
-    };
-
-    it('the schedule\'s display fixtures go from the last, as many as it takes and no more', () => {
-      const schedule = { failures: 2, attemptedAt: iso(NOW), fixtures: ahead };
-      for (const [over, left] of [[1, 5], [one, 5], [one + 1, 4], [5 * one, 1], [5 * one + 1, 0]] as const) {
-        const read = write(past(over, { schedule }));
-        expect(ids(read.schedule?.fixtures), `${over}`).toEqual(ids(ahead.slice(0, left)));
-        expect(read.schedule).toEqual({ ...schedule, fixtures: ahead.slice(0, left) });
-        expect(ids(read.live)).toEqual(ids(rows));
-        expect(read.liveComplete).toBe(true);
-      }
-    });
-
-    it('the cached fixtures next; a list that lost a record is asked for again as after a failed ask, and one that did not is not', () => {
-      const both = { fixtures: ahead.slice(0, 2), fixturesUpdatedAt: iso(NOW), fixturesAttemptedAt: iso(NOW), schedule: { failures: 0, fixtures: ahead.slice(2) } };
-      const first = write(past(1, both)) as Read & { fixturesUpdatedAt?: string };
-      expect([ids(first.fixtures), first.fixturesUpdatedAt, first.schedule?.failures]).toEqual([ids(ahead.slice(0, 2)), iso(NOW), 1]);
-      const read = write(past(4 * one + 1, both));
-      expect([ids(read.schedule?.fixtures), ids(read.fixtures), ids(read.live), read.liveComplete]).toEqual([[], ids(ahead.slice(0, 1)), ids(rows), true]);
-      expect([(read as { fixturesUpdatedAt?: string }).fixturesUpdatedAt, read.fixturesAttemptedAt]).toEqual([undefined, iso(NOW)]);
-    });
-
-    it('play goes before any list does, and only when emptying it was not enough', () => {
-      const play = { seen: seen(64), finished: finished(2, false) };
-      const full = past(0, { schedule: { failures: 0, fixtures: ahead } });
-      expect(ids(write({ ...full, play }).schedule?.fixtures)).toEqual(ids(ahead));
-    });
-
-    it('a snapshot its fixtures cannot bring under keeps what paces the next ask, and claims nothing', () => {
-      const stamps = { backoffUntil: iso(NOW + 60_000), fixturesAttemptedAt: iso(NOW), fixturesUpdatedAt: iso(NOW) };
-      const read = write(base(rows, { ...stamps, note: 'x'.repeat(MAX_STATE_BYTES), fixtures: ahead, schedule: { failures: 3, attemptedAt: iso(NOW), complete: true, fixtures: ahead } }));
-      expect(read).toEqual({ version: CACHE_VERSION, updatedAt: iso(NOW), live: [], liveComplete: false, degraded: true, source: 'espn', competition: 'eng.1', backoffUntil: stamps.backoffUntil, fixturesAttemptedAt: iso(NOW), schedule: { failures: 3, attemptedAt: iso(NOW) } });
-      for (const schedule of [{ failures: 'x'.repeat(MAX_STATE_BYTES) }, { attemptedAt: 'x'.repeat(MAX_STATE_BYTES), failures: 1 }, { fixtures: 'x'.repeat(MAX_STATE_BYTES) }]) {
-        const lost = write(base(rows, { schedule }));
-        expect(ids(lost.live)).toEqual([]);
-        // What discovery answered is lost with the rest: it is asked again as after a failure, not in an hour.
-        expect(lost.schedule?.failures).toBe(1);
-      }
-      // A stamp that is none is what is over it: it goes, and the other stays.
-      for (const [bad, good] of [['backoffUntil', 'fixturesAttemptedAt'], ['fixturesAttemptedAt', 'backoffUntil']] as const) {
-        const left = write(base(rows, { [bad]: 'x'.repeat(MAX_STATE_BYTES), [good]: stamps[good] }));
-        expect([left[bad], left[good]]).toEqual([undefined, stamps[good]]);
-      }
-    });
-
-    it('a snapshot at the bound is written as it is', () => {
-      const s = past(0, { schedule: { failures: 0, fixtures: ahead } });
-      expect(writeState(s as never, NOW)).toBe(true);
-      expect(readFileSync(file(), 'utf8')).toBe(JSON.stringify({ ...s, version: CACHE_VERSION }));
-    });
   });
 
   it('the writer strips `events` from play.finished, as from every other slice', () => {
