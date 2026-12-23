@@ -144,7 +144,8 @@ describe('the snapshot with play and lastGoal stays under the reader\'s bound', 
       expect(read, 'the file still reads').toBeDefined();
       return read as unknown as Read;
     };
-    const ahead = Array.from({ length: 6 }, (_, i) => record(200 + i, 'FT', false));
+    // Labels of three-byte characters: what a cut frees is counted in bytes.
+    const ahead = Array.from({ length: 6 }, (_, i) => record(200 + i, 'FT', true));
     const rows = lives(3, false, undefined);
     const one = bytesOf(base([ahead[0]])) - bytesOf(base([])) + 1; // a record and its comma
     /** A snapshot `over` bytes past the bound, padded in the first live record. */
@@ -188,6 +189,11 @@ describe('the snapshot with play and lastGoal stays under the reader\'s bound', 
         expect(ids(lost.live)).toEqual([]);
         // What discovery answered is lost with the rest: it is asked again as after a failure, not in an hour.
         expect(lost.schedule?.failures).toBe(1);
+      }
+      // A stamp that is none is what is over it: it goes, and the other stays.
+      for (const [bad, good] of [['backoffUntil', 'fixturesAttemptedAt'], ['fixturesAttemptedAt', 'backoffUntil']] as const) {
+        const left = write(base(rows, { [bad]: 'x'.repeat(MAX_STATE_BYTES), [good]: stamps[good] }));
+        expect([left[bad], left[good]]).toEqual([undefined, stamps[good]]);
       }
     });
 
