@@ -108,73 +108,70 @@ describe('advancePlay on a read that is not whole (failed, degraded, partial)', 
 describe('two finished entries of one match that differ (a damaged file)', () => {
   const T = (ms: number) => at(ms).toISOString();
   const entry = (id: string, score: [number, number], ms: number) => ({ match: rec(id, 'FT', score), at: T(ms) });
+  const unread = (id: string, ms: number) => ({ match: { ...rec(id, 'FT'), kickoff: 'no time' }, at: T(ms) });
+  /** An entry as a writer leaves it: one that could be read keeps its status, one that could not its id alone. */
+  const mark = (id: string, ms: number) => ({ match: { id, status: 'FT' }, at: T(ms) });
+  const bare = (id: string, ms: number) => ({ match: { id }, at: T(ms) });
   /** The record as a writer carries it, then advanced. */
   const next = (finished: unknown[], read: PlayRead, seen: PlayState['seen'] = []) => advancePlay(playOnePerId({ seen, finished }), read, T0);
-  const pair = [entry('1', [1, 0], -20 * 60_000), entry('1', [2, 0], -60_000)];
+  const pair = [entry('1', [1, 0], -20 * 60_000), entry('1', [2, 0], -60_000)] as const;
   const other = entry('2', [1, 1], 0);
 
-  it('each keeps its id, its stamp and its place; every other entry is as it was', () => {
+  it('each keeps its stamp, its place and whether it could be read; every other entry is as it was, and doing it twice changes nothing', () => {
     const odd = [null, 7, { match: null }, { match: { id: 7 }, at: 1 }];
-    expect(playOnePerId({ seen: [], x: 1, finished: [pair[0], other, ...odd, pair[1], other] })).toEqual({
-      seen: [], x: 1, finished: [{ match: { id: '1' }, at: pair[0]?.at }, other, ...odd, { match: { id: '1' }, at: pair[1]?.at }, other],
+    const live = { match: rec('1', 'LIVE'), at: T(0) };
+    const once = playOnePerId({ seen: [], x: 1, finished: [pair[0], other, ...odd, unread('1', -5), live, { match: { id: '1' }, at: 5 }, pair[1], other] });
+    expect(once).toEqual({
+      seen: [], x: 1, finished: [mark('1', -20 * 60_000), other, ...odd, bare('1', -5), bare('1', 0), { match: { id: '1' } }, mark('1', -60_000), other],
     });
+    expect(playOnePerId(once)).toEqual(once);
     for (const none of [null, 7, 'x', [], {}, { finished: 7 }]) expect(playOnePerId(none)).toEqual(none);
   });
 
-  it('a read that decides nothing makes them one, at the latest stamp believed, in the place of the last', () => {
-    for (const p of [[...pair, entry('1', [3, 0], 60_000)], [pair[1], pair[0]], [entry('1', [1, 0], -5 * 60_000), pair[1]], [pair[1], entry('1', [1, 0], -5 * 60_000)]]) {
-      expect(next(p, notWhole()).finished).toEqual([{ match: { id: '1' }, at: pair[1]?.at }]);
+  it('a read that decides nothing makes them one: the first believed entry that could be read, its place and its stamp', () => {
+    for (const p of [[...pair, entry('1', [3, 0], 60_000)], [pair[1], pair[0]], [unread('1', -9 * 60_000), pair[1]], [pair[1], entry('1', [1, 0], -5 * 60_000)], [pair[1], unread('1', 0)]]) {
+      expect(next(p, notWhole()).finished).toEqual([mark('1', -60_000)]);
     }
-    const place = next([pair[1], other, entry('1', [1, 0], -5 * 60_000), pair[0]], notWhole());
-    expect(ids(place).finished).toEqual(['2', '1']);
+    expect(ids(next([unread('1', 0), pair[1], other, pair[0]], notWhole())).finished).toEqual(['1', '2']);
+    expect(ids(next([unread('1', 0), other, pair[1]], notWhole())).finished).toEqual(['2', '1']);
+    expect(ids(next([pair[0], other, pair[1]], notWhole())).finished).toEqual(['2', '1']);
   });
 
-  it('an entry nobody can list still says its match was played, until it expires; one that names no id says nothing', () => {
-    const unread = { match: { ...rec('1', 'FT'), kickoff: 'no time' }, at: T(-60_000) };
-    const live = { match: rec('3', 'LIVE'), at: T(-60_000) };
-    const s = next([unread, live, { match: { id: 'not an id!' }, at: T(0) }, { match: { id: '5' } }, { match: { id: '6' }, at: T(-11 * 60_000) }], notWhole());
-    expect(s.finished).toEqual([{ match: { id: '1' }, at: T(-60_000) }, { match: { id: '3' }, at: T(-60_000) }]);
-    expect(playRecordIds(s, T0.getTime())).toEqual(new Set(['1', '3']));
+  it('a match none of whose entries can be read, or none of those believed, is dropped, as one entry nobody can read is', () => {
+    for (const f of [[unread('1', 0)], [bare('1', 0)], [unread('1', 0), unread('1', -5)], [pair[0], unread('1', 0)], [entry('1', [1, 0], 60_000), unread('1', 0)], [{ match: rec('1', 'LIVE'), at: T(0) }], [mark('not an id!', 0)], [null, 7, { match: null, at: T(0) }]]) {
+      expect(next([...f, other], notWhole()).finished).toEqual([other]);
+    }
   });
 
-  it('a whole read that returns it finished gives one entry, this read\'s record, for as long as the entries said it was played', () => {
+  it('a whole read that returns it finished gives one entry, this read\'s record, at that stamp', () => {
     const three = rec('1', 'FT', [3, 0]);
-    for (const p of [pair, [{ match: { id: '1' }, at: T(-9 * 60_000) }, pair[1]], [pair[1], { match: { id: '1' }, at: T(-9 * 60_000) }]]) {
-      expect(next(p, whole([], [three])).finished).toEqual([{ match: three, at: pair[1]?.at }]);
+    for (const p of [pair, [unread('1', -9 * 60_000), pair[1]], [pair[1], unread('1', -9 * 60_000)]]) {
+      expect(next([...p], whole([], [three])).finished).toEqual([{ match: three, at: T(-60_000) }]);
     }
   });
 
-  it('a whole read that has it in play, or holds it neither way, drops it', () => {
-    expect(ids(next(pair, whole([rec('1', 'LIVE')])))).toEqual({ seen: ['1'], finished: [] });
-    expect(ids(next(pair, whole([])))).toEqual({ seen: [], finished: [] });
+  it('a whole read that has it in play, or holds it neither way, drops it; a cut one keeps it', () => {
+    expect(ids(next([...pair], whole([rec('1', 'LIVE')])))).toEqual({ seen: ['1'], finished: [] });
+    expect(ids(next([...pair], whole([])))).toEqual({ seen: [], finished: [] });
+    expect(next([...pair], whole([], [], true)).finished).toEqual([mark('1', -60_000)]);
   });
 
-  it('a match also in `seen` keeps that entry: a whole read confirms it as it does any seen match, a cut one keeps both', () => {
-    const seen = [{ id: '1', at: T(-30_000) }];
-    const three = rec('1', 'FT', [3, 0]);
-    for (const p of [pair, [{ match: { id: '1' }, at: T(-9 * 60_000) }]]) {
-      expect(next(p, whole([], [three]), seen)).toEqual({ seen: [], finished: [{ match: three, at: T(0) }] });
-      expect(next(p, whole([], [three], true), seen)).toEqual({ seen: [], finished: [{ match: three, at: T(0) }] });
-      expect(ids(next(p, whole([], [], true), seen))).toEqual({ seen: ['1'], finished: ['1'] });
-      expect(ids(next(p, whole([]), seen))).toEqual({ seen: [], finished: [] });
-      expect(ids(next(p, whole([rec('1', 'LIVE')]), seen))).toEqual({ seen: ['1'], finished: [] });
-    }
-  });
-
-  it('a finished match with its record keeps its first time, in `seen` too or not', () => {
-    const three = rec('2', 'FT', [3, 0]);
-    expect(next([entry('2', [1, 1], -60_000)], whole([], [three]), [{ id: '2', at: T(0) }]).finished).toEqual([{ match: three, at: T(-60_000) }]);
+  it('a full list that gains matches loses its oldest places, and a match whose entries differ has the place of the first that could be read', () => {
+    const rest = (n: number) => Array.from({ length: n }, (_, i) => entry(String(100 + i), [1, 0], -60_000));
+    const [first, last] = [entry('1', [2, 0], -9 * 60_000), entry('1', [1, 0], -9 * 60_000)];
+    const seen = [{ id: '8', at: T(-60_000) }, { id: '9', at: T(-60_000) }];
+    const read = whole([], [rec('8', 'FT'), rec('9', 'FT'), rec('2', 'FT', [3, 0])], true);
+    const twice = [first, other, ...rest(MAX_PLAY - 3), last];
+    expect(twice).toHaveLength(MAX_PLAY);
+    const s = next(twice, read, seen);
+    expect(ids(s).finished).toEqual(['2', ...rest(MAX_PLAY - 3).map((e) => e.match.id), '8', '9']);
+    expect(s.finished[0]).toEqual({ match: rec('2', 'FT', [3, 0]), at: T(0) });
+    expect(ids(next([...rest(MAX_PLAY - 1), other], read, seen)).finished).toEqual([...rest(MAX_PLAY - 1).slice(2).map((e) => e.match.id), '2', '8', '9']);
   });
 
   it('every entry of the list is compared, past the 64 its readers examine', () => {
     const many = [...Array.from({ length: MAX_PLAY }, () => other), entry('2', [2, 2], 0)];
-    expect(playOnePerId({ finished: many })).toEqual({ finished: many.map(() => ({ match: { id: '2' }, at: T(0) })) });
-  });
-
-  it('it takes one of the 64 places, the last of its entries\': a full list that gains a match loses its oldest', () => {
-    const rest = Array.from({ length: MAX_PLAY - 2 }, (_, i) => entry(String(100 + i), [1, 0], -8 * 60_000));
-    const s = next([pair[0], ...rest, pair[1]], whole([], [rec('9', 'FT')], true), [{ id: '9', at: T(-60_000) }]);
-    expect(ids(s).finished).toEqual([...rest.map((e) => e.match.id), '1', '9']);
+    expect(playOnePerId({ finished: many })).toEqual({ finished: many.map(() => mark('2', 0)) });
   });
 });
 

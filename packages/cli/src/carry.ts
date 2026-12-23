@@ -15,8 +15,8 @@
  * writes, is carried as it is.
  *
  * The record of play's finished entries also say a match was played, so two
- * that differ are not dropped: each keeps its id and its stamp alone
- * (`playOnePerId`). The schedule slice's index is no list of matches and is left
+ * that differ are not dropped: each keeps its place and its stamp, and no
+ * record (`playOnePerId`). The schedule slice's index is no list of matches and is left
  * alone here: its one reader (`scheduleView`) keeps the rule.
  */
 import type { Match } from '@claudinho/core';

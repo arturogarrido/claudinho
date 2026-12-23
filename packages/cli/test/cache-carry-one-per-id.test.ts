@@ -262,7 +262,7 @@ describe('the finished matches a writer carries', () => {
     ['a throttle', () => throttle(EPL)],
   ];
   for (const [how, carry] of CYCLES) {
-    it(`${how}: entries of one match that differ keep their id and their stamp alone, in any order, and the readers list neither`, async () => {
+    it(`${how}: entries of one match that differ keep no score, in any order, and the readers list neither`, async () => {
       for (const [what, a, b] of PLAYED) {
         for (const finished of [[a, b, done('2', 2)], [b, done('2', 2), a]]) {
           seed({ play: { seen: [], finished }, schedule }, EPL);
@@ -270,9 +270,8 @@ describe('the finished matches a writer carries', () => {
           for (let write = 0; write < 2; write++) {
             await carry();
             expect(says(), what).toEqual([['2'], '3']);
-            const bare = finished.filter((e) => e === a || e === b).map((e) => ({ match: { id: '1' }, at: (e as { at: string }).at }));
-            const latest = bare.reduce((x, y) => (x.at > y.at ? x : y));
-            expect(kept()?.filter((e) => e.match.id === '1'), what).toEqual(how === 'a throttle' ? bare : [latest]);
+            const bare = finished.filter((e) => e === a || e === b).map((e) => ({ match: (e as { match: Match }).match.kickoff === 'not a time' ? { id: '1' } : { id: '1', status: 'FT' }, at: (e as { at: string }).at }));
+            expect(kept()?.filter((e) => e.match.id === '1'), what).toEqual(how === 'a throttle' ? bare : [bare.find((e) => e.match.status && e.at >= iso(NOW - 9 * MIN))]);
           }
         }
       }
@@ -286,7 +285,7 @@ describe('the finished matches a writer carries', () => {
         ['a full list, its own entry the oldest', [{ id: '1', at: iso(NOW - 90 * MIN) }, ...full.slice(1)]],
       ];
       for (const [what, seenBefore] of SEEN) {
-        seed({ play: { seen: seenBefore, finished: [{ match: { id: '1' }, at: iso(NOW - 9 * MIN) }, done('1', 0), done('1', 1, {}, NOW - 5 * MIN), done('9', 0), done('9', 1)] }, schedule }, EPL);
+        seed({ play: { seen: seenBefore, finished: [{ match: { id: '1' }, at: iso(NOW) }, done('1', 0, {}, NOW), done('1', 1, {}, NOW - 5 * MIN), done('9', 0), done('9', 1)] }, schedule }, EPL);
         const times = [0, 1, 3, 8].map((m) => NOW + m * MIN);
         const before = times.map((t) => [...playRecordIds(state().play, t)].sort());
         expect(before[3]).toContain('1');
@@ -332,6 +331,22 @@ describe('the finished matches a writer carries', () => {
     expect(kept()).toEqual([{ match: { id: '1' } }, { match: { id: '1' } }, { match: { id: '1' } }]);
   });
 
+  it('a refresh keeps nothing of a finished entry nobody can read, so it costs a readable one neither its place nor the file\'s bound', async () => {
+    const good = done('2', 2);
+    for (const lost of [{ match: { id: '1' }, at: iso(NOW) }, done('1', 0, { kickoff: 'not a time' }), null]) {
+      const play = (n: number) => ({ play: { seen: [], finished: [lost, good] }, schedule: { ...schedule, fixtures: [{ ...due, id: '2', note: 'x'.repeat(n) }, nextWeek] } });
+      seed(play(0), EPL);
+      const size = readFileSync(cachePath('espn', EPL)).length;
+      seed(play(MAX_STATE_BYTES - size), EPL);
+      expect(readFileSync(cachePath('espn', EPL))).toHaveLength(MAX_STATE_BYTES);
+      expect(says()).toEqual([['2'], '3']);
+      failing();
+      await cycle(EPL);
+      expect(kept()).toEqual([good]);
+      expect(says()).toEqual([['2'], '3']);
+    }
+  });
+
   it('a throttle writes the record as the file holds it: 65 matches stay 65', async () => {
     const finished = Array.from({ length: 65 }, (_, i) => done(String(i + 1), 1));
     seed({ play: { seen: [], finished } }, EPL);
@@ -375,5 +390,12 @@ it('a snapshot with one record per id, the kind a refresher writes, is carried b
     seed({ live: [club('1'), club('2')], ...over });
     const state = readState('espn', WC) as CacheState;
     expect(JSON.stringify(carriedState(state))).toBe(JSON.stringify(state));
+  }
+});
+
+it('a schedule slice whose fixtures are no list is carried as it is, and nothing throws', () => {
+  const state = { version: CACHE_VERSION, updatedAt: iso(NOW), live: [], degraded: false, source: 'espn', competition: EPL };
+  for (const schedule of [{ failures: 0, fixtures: 7 }, { failures: 0 }, null, 7]) {
+    expect(carriedState({ ...state, schedule } as unknown as CacheState)).toEqual({ ...state, schedule });
   }
 });
