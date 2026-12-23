@@ -17,6 +17,8 @@ import {
   isKnownSource,
   type LiveReadResult,
   makeAdapter,
+  parseCachedMatch,
+  parsedValue,
   provenLastGoal,
   sealSeason,
   teamKind,
@@ -34,13 +36,13 @@ import {
   believedDeadline,
   type CachedLiveMatch,
   type CacheState,
-  carriedState,
   ensureBackoffVisible,
   fixturesAgeMs,
   fixturesAttemptAgeMs,
   holdsLock,
   isLockFresh,
   type LockToken,
+  MAX_STATE_RECORDS,
   readAttemptRecord,
   readCurrentState,
   readState,
@@ -64,8 +66,9 @@ import {
   settleFinished,
   teamGateOpen,
 } from './scheduleSlice';
+import { carriedState } from './carry';
 import { advancePlay, NO_READ, type PlayState } from './play';
-import { inLiveWindow, isMatchShaped, isOthersMatch, LIVE_TTL_MS, sealFixtures } from './statusline';
+import { inLiveWindow, isOthersMatch, LIVE_TTL_MS, sealFixtures } from './statusline';
 
 /** Don't re-fetch if the cache is younger than this (anti-stampede). */
 const MIN_REFRESH_MS = 12_000;
@@ -334,7 +337,7 @@ export async function runRefresh(opts: RefreshOpts): Promise<void> {
   const readBase = (): CacheState | undefined => {
     const cached = readState(source, competition);
     return cached && cached.source === source && cached.competition === competition
-      ? carriedState(cached)
+      ? carriedState(cached, nowMs)
       : undefined;
   };
   /**
@@ -548,8 +551,8 @@ export async function runRefresh(opts: RefreshOpts): Promise<void> {
         //     attempt stamp paces the next ask, as after a failed fetch.
         // A slice with no tie still to be played has nothing an answer could
         // erase: any answer is taken.
-        // A record no reader can read (its kickoff no text) is no such tie.
-        const held = (fixtures ?? []).filter(isMatchShaped);
+        // A record no reader can read (one that does not seal) is no such tie.
+        const held = (fixtures ?? []).filter((m) => parsedValue(parseCachedMatch(m, { events: false, teamKind: kind })) !== undefined);
         const atStake = held.some((old) => isUpcoming(old, now));
         const incomplete = !r.degraded && r.complete === false && atStake;
         const seasonsKnown = !!r.season && !!fixturesSeason;
@@ -561,9 +564,14 @@ export async function runRefresh(opts: RefreshOpts): Promise<void> {
             incomplete && r.season?.year === fixturesSeason?.year
               ? held.filter((old) => !read.has(old.id) && isUpcoming(old, now))
               : [];
-          fixtures = [...r.fixtures, ...kept].sort(byKickoff);
-          fixturesUpdatedAt = now.toISOString();
-          fixturesSeason = r.season;
+          const union = [...r.fixtures, ...kept].sort(byKickoff);
+          // A slice past the file's bound would make its readers reject the
+          // whole snapshot: no answer, as `applyDiscovery` says of an index.
+          if (union.length <= MAX_STATE_RECORDS) {
+            fixtures = union;
+            fixturesUpdatedAt = now.toISOString();
+            fixturesSeason = r.season;
+          }
         }
       } catch {
         /* keep prior fixtures + timestamp; retry next cycle */

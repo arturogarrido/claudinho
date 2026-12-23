@@ -26,6 +26,7 @@
  */
 import { type Match, parseCachedMatch, parsedValue, takeBounded, type TeamKind } from '@claudinho/core';
 import { validStamp } from './cache';
+import { namedId, onePerId } from './onePerId';
 
 /** A finished entry lasts this long from the read that first saw it finished. */
 export const FINISHED_TTL_MS = 10 * 60_000;
@@ -111,11 +112,52 @@ export function playSeenIds(play: unknown, now: number): ReadonlySet<string> {
 }
 
 /**
+ * The record of play as a writer carries it (`carriedState`): one finished
+ * entry per match, equal ones the first, and none of a match whose entries
+ * differ. That match was seen in play all the same, so it goes back to `seen`,
+ * at the latest time its entries are believed at: {@link playRecordIds} still
+ * holds it (it is not the next match), nothing says its score, and the next
+ * whole live read says whether it is over. `seen` then holds what its readers
+ * read of it (the first {@link MAX_PLAY}, believed, one an id) and those, the
+ * newest kept as in {@link advancePlay}. An entry nobody believes says nothing,
+ * and a value that is not a record is carried as it is.
+ */
+export function playOnePerId(play: unknown, now: number): unknown {
+  if (!play || typeof play !== 'object' || Array.isArray(play)) return play;
+  const p = play as { seen?: unknown; finished?: unknown };
+  if (!Array.isArray(p.finished)) return play;
+  const idOf = (e: unknown) => namedId((e as { match?: unknown } | null | undefined)?.match);
+  // Every reader of the list stops at its first MAX_PLAY entries: so does a carry.
+  const finished = p.finished.slice(0, MAX_PLAY);
+  const { records, split } = onePerId(finished, idOf);
+  if (!split) return { ...p, finished: records };
+  const kept = new Set(records.map(idOf));
+  const held = new Set<string>();
+  const seen: PlayState['seen'] = [];
+  for (const raw of takeBounded<unknown>(p.seen, MAX_PLAY)) {
+    const { id, at } = (raw ?? {}) as { id?: unknown; at?: unknown };
+    if (typeof id !== 'string' || !ID.test(id) || held.has(id) || !believedAt(at, now, SEEN_TTL_MS)) continue;
+    held.add(id);
+    seen.push({ id, at });
+  }
+  const latest = new Map<string, string>();
+  for (const e of finished) {
+    const id = idOf(e);
+    const at = (e as { at?: unknown } | null)?.at;
+    if (id === undefined || kept.has(id) || held.has(id) || !ID.test(id) || !believedAt(at, now, FINISHED_TTL_MS)) continue;
+    const other = latest.get(id);
+    if (other === undefined || Date.parse(at) > Date.parse(other)) latest.set(id, at);
+  }
+  for (const [id, at] of latest) seen.push({ id, at });
+  return { ...p, seen: seen.slice(-MAX_PLAY), finished: records };
+}
+
+/**
  * The previous state as it is believed at `now`: bounded before any per-entry
  * work, each entry checked (an id of the grammar, a believed stamp; a finished
  * record sealed by core's cache constructor, status `FT` with a score), the
  * first of two entries with one id kept (of two finished entries that differ a
- * cycle hands it neither: `carriedState`), the expired ones gone. A value that is
+ * cycle hands it neither: {@link playOnePerId}), the expired ones gone. A value that is
  * not a state is no state.
  */
 function believedPlay(prev: unknown, now: number, kind: TeamKind): PlayState {

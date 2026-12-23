@@ -130,8 +130,7 @@ function sameRecordOnce(first: unknown, later: unknown): boolean {
 }
 
 /**
- * A whole list by the rule, for a writer that carries it (`carriedState`,
- * `cache.ts`): the records in the file's order, equal records of an id one,
+ * A whole list by the rule, for a writer that carries it (`carry.ts`): the records in the file's order, equal records of an id one,
  * where the first stood, and none of an id whose records differ (`split`: there
  * was one). A record that names no id is kept as it is. Every record is read,
  * unlike a hot-path scan's: a list cut or filtered later must hold no record
@@ -144,7 +143,11 @@ export function onePerId(list: readonly unknown[], idOf: (record: unknown) => st
     return id === undefined || !copies.repeats(id, rec, false);
   });
   if (!copies.anySplit) return { records: first, split: false };
-  return { records: first.filter((rec) => !copies.isSplit(idOf(rec) ?? '')), split: true };
+  const kept = first.filter((rec) => {
+    const id = idOf(rec);
+    return id === undefined || !copies.isSplit(id);
+  });
+  return { records: kept, split: true };
 }
 
 /** What one scan has read of one id: its first record, and whether it is split. */
