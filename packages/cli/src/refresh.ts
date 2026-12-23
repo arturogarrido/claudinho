@@ -64,7 +64,7 @@ import {
   teamGateOpen,
 } from './scheduleSlice';
 import { advancePlay, NO_READ, type PlayState } from './play';
-import { firstRecords, inLiveWindow, isOthersMatch, LIVE_TTL_MS, sealFixtures } from './statusline';
+import { inLiveWindow, isOthersMatch, LIVE_TTL_MS, sealFixtures } from './statusline';
 
 /** Don't re-fetch if the cache is younger than this (anti-stampede). */
 const MIN_REFRESH_MS = 12_000;
@@ -555,8 +555,7 @@ export async function runRefresh(opts: RefreshOpts): Promise<void> {
           const read = new Set(r.mentioned ?? r.fixtures.map((m) => m.id));
           const kept =
             incomplete && r.season?.year === fixturesSeason?.year
-              ? // One record per id BEFORE the filter: it could drop one of two that differ, and carry the other.
-                (firstRecords(fixtures ?? []).records as Match[]).filter((old) => !read.has(old.id) && isUpcoming(old, now))
+              ? (fixtures ?? []).filter((old) => !read.has(old.id) && isUpcoming(old, now))
               : [];
           fixtures = [...r.fixtures, ...kept].sort(byKickoff);
           fixturesUpdatedAt = now.toISOString();

@@ -6,8 +6,8 @@
  * `ambient.ts`, the record of play's finished list (`finishedFromCache`). The
  * refresher never makes two records of one id (the provider's parser omits a
  * second, the live slice is replaced whole, the record of play keeps one entry
- * an id), though a cycle that carries a list unread carries what it holds; a
- * cache file written by hand, or damaged, can hold two, and a reader that kept
+ * an id); a cache file written by hand, or damaged, can hold two (and a cycle
+ * that carries the knockout slice does not ask this rule), and a reader that kept
  * every copy (or the first, or the last) let one file say two things of one
  * match: two records of one match, reordered between two readings, played its
  * goal moment again and again.
@@ -20,7 +20,8 @@
  * sealed. After the scan, an id whose records are not all the same record is
  * SPLIT: none of its records is listed ({@link IdCopies.isSplit}), and a list
  * that says whether it is whole is not ({@link IdCopies.splitRead}) unless
- * every record of it was one the scan skipped unread (an extra team's reader, another club's match).
+ * every record of it was one the scan skipped unread (an extra team's reader,
+ * another club's match).
  * The record kept stands where its first copy stood, so the answer does not
  * depend on the records' order.
  *
