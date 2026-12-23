@@ -68,7 +68,7 @@ import {
 } from './scheduleSlice';
 import { carriedState } from './carry';
 import { advancePlay, NO_READ, type PlayState } from './play';
-import { inLiveWindow, isOthersMatch, LIVE_TTL_MS, sealFixtures } from './statusline';
+import { inLiveWindow, isMatchShaped, isOthersMatch, LIVE_TTL_MS, sealFixtures } from './statusline';
 
 /** Don't re-fetch if the cache is younger than this (anti-stampede). */
 const MIN_REFRESH_MS = 12_000;
@@ -337,7 +337,7 @@ export async function runRefresh(opts: RefreshOpts): Promise<void> {
   const readBase = (): CacheState | undefined => {
     const cached = readState(source, competition);
     return cached && cached.source === source && cached.competition === competition
-      ? carriedState(cached, nowMs)
+      ? carriedState(cached)
       : undefined;
   };
   /**
@@ -551,8 +551,8 @@ export async function runRefresh(opts: RefreshOpts): Promise<void> {
         //     attempt stamp paces the next ask, as after a failed fetch.
         // A slice with no tie still to be played has nothing an answer could
         // erase: any answer is taken.
-        // A record no reader can read (one that does not seal) is no such tie.
-        const held = (fixtures ?? []).filter((m) => parsedValue(parseCachedMatch(m, { events: false, teamKind: kind })) !== undefined);
+        // A record the fixture readers refuse (by their two checks) is no such tie.
+        const held = (fixtures ?? []).filter((m) => isMatchShaped(m) && parsedValue(parseCachedMatch(m, { events: false, teamKind: kind })) !== undefined);
         const atStake = held.some((old) => isUpcoming(old, now));
         const incomplete = !r.degraded && r.complete === false && atStake;
         const seasonsKnown = !!r.season && !!fixturesSeason;

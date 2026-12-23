@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { BUNDLE_COMPETITION, lookAtEntry, type Match, type MatchEvent, type ScheduleEntry, type SeasonInfo } from '@claudinho/core';
 import { randomBytes } from 'node:crypto';
 import { cacheDir, lookAtSmallFile, readSmallFile, writeFileAtomic } from './paths';
+import { IdCopies, namedId } from './onePerId';
 import type { PlayState } from './play';
 
 export { cacheDir } from './paths';
@@ -392,7 +393,9 @@ function dropLastGoal(m: CachedLiveMatch): CachedLiveMatch {
  * cache renders a timeline (the statusline, the hook and `ambient --json` seal
  * with `events: false`), and a full timeline on every cached match could push
  * the file past the reader's bound. Every other key, and the key order, is
- * kept.
+ * kept. Finished entries of one match that differ (`onePerId.ts`) keep theirs:
+ * `events` can be all that tells them apart, and the readers would list a match
+ * whose entries came back equal.
  */
 function withoutEvents(state: CacheState): CacheState {
   const strip = <M extends Match>(list: M[] | undefined): M[] | undefined =>
@@ -403,10 +406,15 @@ function withoutEvents(state: CacheState): CacheState {
   const play = state.play as unknown;
   if (play && typeof play === 'object' && !Array.isArray(play) && Array.isArray((play as PlayState).finished)) {
     const p = play as PlayState;
+    const copies = new IdCopies();
+    for (const e of p.finished) {
+      const id = namedId(e?.match);
+      if (id !== undefined) copies.repeats(id, e, false);
+    }
     out.play = {
       ...p,
       finished: p.finished.map((e) =>
-        e && typeof e === 'object' && !Array.isArray(e) ? { ...e, match: dropEvents(e.match) } : e,
+        e && typeof e === 'object' && !Array.isArray(e) && !copies.isSplit(namedId(e.match) ?? '') ? { ...e, match: dropEvents(e.match) } : e,
       ),
     };
   }

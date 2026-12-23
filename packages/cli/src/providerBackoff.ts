@@ -47,7 +47,7 @@ function persistBackoff(source: string, competition: string, until: number, nowM
     try {
       // Carried by the refresher's rule for a match the file lists twice.
       const cached = readCurrentState(source, competition);
-      const base: CacheState = cached ? carriedState(cached, nowMs) : {
+      const base: CacheState = cached ? carriedState(cached) : {
         updatedAt: new Date(nowMs).toISOString(),
         live: [],
         degraded: true, // the provider refused us — never claim otherwise

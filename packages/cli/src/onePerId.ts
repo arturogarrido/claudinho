@@ -136,15 +136,15 @@ function sameRecordOnce(first: unknown, later: unknown): boolean {
  * unlike a hot-path scan's: a list cut or filtered later must hold no record
  * whose other copy was never compared.
  */
-export function onePerId(list: readonly unknown[], idOf: (record: unknown) => string | undefined = namedId): { records: unknown[]; split: boolean } {
+export function onePerId(list: readonly unknown[]): { records: unknown[]; split: boolean } {
   const copies = new IdCopies();
   const first = list.filter((rec) => {
-    const id = idOf(rec);
+    const id = namedId(rec);
     return id === undefined || !copies.repeats(id, rec, false);
   });
   if (!copies.anySplit) return { records: first, split: false };
   const kept = first.filter((rec) => {
-    const id = idOf(rec);
+    const id = namedId(rec);
     return id === undefined || !copies.isSplit(id);
   });
   return { records: kept, split: true };

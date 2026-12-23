@@ -105,6 +105,35 @@ describe('advancePlay on a read that is not whole (failed, degraded, partial)', 
   });
 });
 
+describe('two finished entries of one match that differ (a damaged file)', () => {
+  const entry = (id: string, score: [number, number], ms: number) => ({ match: rec(id, 'FT', score), at: at(ms).toISOString() });
+  const pair = [entry('1', [1, 0], -20 * 60_000), entry('1', [2, 0], -60_000)];
+  const twice: PlayState = { seen: [], finished: [...pair, entry('2', [1, 1], 0)] };
+
+  it('a read that decides nothing carries both as they are, one of them expired included', () => {
+    expect(advancePlay(twice, notWhole(), T0).finished).toEqual(twice.finished);
+  });
+
+  it('a whole read that returns it finished makes it one entry: this read\'s record, at a time it was believed at', () => {
+    const s = advancePlay(twice, whole([], [rec('1', 'FT', [3, 0])]), T0);
+    expect(s.finished).toEqual([{ match: rec('1', 'FT', [3, 0]), at: pair[1]?.at }]);
+    const both: PlayState = { seen: [], finished: [entry('1', [1, 0], -2000), entry('1', [2, 0], -1000)] };
+    expect(advancePlay(both, whole([], [rec('1', 'FT', [3, 0])]), T0).finished).toEqual([{ match: rec('1', 'FT', [3, 0]), at: at(-2000).toISOString() }]);
+  });
+
+  it('a whole read that has it in play, or holds it neither way, drops both', () => {
+    expect(ids(advancePlay(twice, whole([rec('1', 'LIVE')]), T0))).toEqual({ seen: ['1'], finished: [] });
+    expect(ids(advancePlay(twice, whole([]), T0))).toEqual({ seen: [], finished: [] });
+  });
+
+  it('a read whose finished list was cut keeps both, and the cap never leaves one of the two', () => {
+    expect(advancePlay(twice, whole([], [], true), T0).finished).toEqual(twice.finished);
+    const seen = Array.from({ length: MAX_PLAY - 1 }, (_, i) => ({ id: String(100 + i), at: at(-1000).toISOString() }));
+    const full = advancePlay({ seen, finished: pair }, whole([], seen.map((e) => rec(e.id, 'FT')), true), T0);
+    expect(ids(full).finished).toEqual(seen.map((e) => e.id));
+  });
+});
+
 describe('advancePlay expiry and bounds', () => {
   it('a finished entry lasts 10 minutes from its first time, on any read', () => {
     let s = advancePlay(EMPTY, whole([rec('1', 'LIVE')]), T0);

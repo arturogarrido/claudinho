@@ -26,7 +26,7 @@
  */
 import { type Match, parseCachedMatch, parsedValue, takeBounded, type TeamKind } from '@claudinho/core';
 import { validStamp } from './cache';
-import { namedId, onePerId } from './onePerId';
+import { IdCopies, namedId } from './onePerId';
 
 /** A finished entry lasts this long from the read that first saw it finished. */
 export const FINISHED_TTL_MS = 10 * 60_000;
@@ -112,53 +112,15 @@ export function playSeenIds(play: unknown, now: number): ReadonlySet<string> {
 }
 
 /**
- * The record of play as a writer carries it (`carriedState`): one finished
- * entry per match, equal ones the first, and none of a match whose entries
- * differ. That match was seen in play all the same, so it goes back to `seen`,
- * at the latest time its entries are believed at: {@link playRecordIds} still
- * holds it (it is not the next match), nothing says its score, and the next
- * whole live read says whether it is over. `seen` then holds what its readers
- * read of it (the first {@link MAX_PLAY}, believed, one an id) and those, the
- * newest kept as in {@link advancePlay}. An entry nobody believes says nothing,
- * and a value that is not a record is carried as it is.
- */
-export function playOnePerId(play: unknown, now: number): unknown {
-  if (!play || typeof play !== 'object' || Array.isArray(play)) return play;
-  const p = play as { seen?: unknown; finished?: unknown };
-  if (!Array.isArray(p.finished)) return play;
-  const idOf = (e: unknown) => namedId((e as { match?: unknown } | null | undefined)?.match);
-  // Every reader of the list stops at its first MAX_PLAY entries: so does a carry.
-  const finished = p.finished.slice(0, MAX_PLAY);
-  const { records, split } = onePerId(finished, idOf);
-  if (!split) return { ...p, finished: records };
-  const kept = new Set(records.map(idOf));
-  const held = new Set<string>();
-  const seen: PlayState['seen'] = [];
-  for (const raw of takeBounded<unknown>(p.seen, MAX_PLAY)) {
-    const { id, at } = (raw ?? {}) as { id?: unknown; at?: unknown };
-    if (typeof id !== 'string' || !ID.test(id) || held.has(id) || !believedAt(at, now, SEEN_TTL_MS)) continue;
-    held.add(id);
-    seen.push({ id, at });
-  }
-  const latest = new Map<string, string>();
-  for (const e of finished) {
-    const id = idOf(e);
-    const at = (e as { at?: unknown } | null)?.at;
-    if (id === undefined || kept.has(id) || held.has(id) || !ID.test(id) || !believedAt(at, now, FINISHED_TTL_MS)) continue;
-    const other = latest.get(id);
-    if (other === undefined || Date.parse(at) > Date.parse(other)) latest.set(id, at);
-  }
-  for (const [id, at] of latest) seen.push({ id, at });
-  return { ...p, seen: seen.slice(-MAX_PLAY), finished: records };
-}
-
-/**
  * The previous state as it is believed at `now`: bounded before any per-entry
  * work, each entry checked (an id of the grammar, a believed stamp; a finished
  * record sealed by core's cache constructor, status `FT` with a score), the
- * first of two entries with one id kept (of two finished entries that differ a
- * cycle hands it neither: {@link playOnePerId}), the expired ones gone. A value that is
- * not a state is no state.
+ * first of two entries with one id kept, the expired ones gone. A value that is
+ * not a state is no state. Finished entries of one match that DIFFER are not
+ * judged here: all of them stay as they are while one is believed, an expired or
+ * unreadable one included, because the readers list neither
+ * (`finishedFromCache`), still know the match was played
+ * ({@link playRecordIds}), and would list the one a cycle left alone.
  */
 function believedPlay(prev: unknown, now: number, kind: TeamKind): PlayState {
   const out: PlayState = { seen: [], finished: [] };
@@ -172,10 +134,23 @@ function believedPlay(prev: unknown, now: number, kind: TeamKind): PlayState {
     ids.add(id);
     out.seen.push({ id, at });
   }
+  const entries = takeBounded<unknown>(p.finished, MAX_PLAY).filter((raw) => !!raw && typeof raw === 'object') as { match?: unknown; at?: unknown }[];
+  const copies = new IdCopies();
+  const believed = new Set<string>();
+  for (const raw of entries) {
+    const id = namedId(raw.match);
+    if (id === undefined) continue;
+    copies.repeats(id, raw, false);
+    if (believedAt(raw.at, now, FINISHED_TTL_MS)) believed.add(id);
+  }
   const done = new Set<string>();
-  for (const raw of takeBounded<unknown>(p.finished, MAX_PLAY)) {
-    if (!raw || typeof raw !== 'object') continue;
-    const { match, at } = raw as { match?: unknown; at?: unknown };
+  for (const raw of entries) {
+    const { match, at } = raw;
+    const id = namedId(match);
+    if (id !== undefined && copies.isSplit(id)) {
+      if (believed.has(id)) out.finished.push(raw as PlayState['finished'][number]);
+      continue;
+    }
     if (!believedAt(at, now, FINISHED_TTL_MS)) continue;
     const sealed = parsedValue(parseCachedMatch(match, { events: false, teamKind: kind }));
     if (sealed?.status !== 'FT' || !sealed.score || done.has(sealed.id)) continue;
@@ -213,15 +188,18 @@ export function advancePlay(prev: unknown, read: PlayRead, now: Date, kind: Team
   // Finished entries already held: in play again, they leave (the read's
   // in-play list puts them back in `seen`); read finished again, they keep
   // their time and take the newer record; held by the read neither way, they
-  // go unless the cut finished list may hold them.
+  // go unless the cut finished list may hold them. Entries of one match that
+  // differ become the read's one record, at the first time believed.
   const finished: PlayState['finished'] = [];
   const held = new Set<string>();
   for (const e of believed.finished) {
     const id = e.match.id;
     if (inPlay.has(id)) continue;
     const again = finishedRead.get(id);
-    if (again) finished.push({ match: again, at: e.at });
-    else if (read.finishedTruncated) finished.push(e);
+    if (again) {
+      if (held.has(id) || !believedAt(e.at, nowMs, FINISHED_TTL_MS)) continue;
+      finished.push({ match: again, at: e.at });
+    } else if (read.finishedTruncated) finished.push(e);
     else continue;
     held.add(id);
   }
@@ -240,10 +218,12 @@ export function advancePlay(prev: unknown, read: PlayRead, now: Date, kind: Team
     }
   }
 
-  // At most `MAX_PLAY` each, the newest kept: the oldest entries are first.
+  // At most `MAX_PLAY` each, the newest kept: the oldest entries are first. Of
+  // two entries that differ the cut never leaves one.
   const seen = [...keptSeen, ...seenNow];
+  const cut = new Set(finished.slice(0, -MAX_PLAY).map((e) => e.match.id));
   return {
     seen: seen.length > MAX_PLAY ? seen.slice(seen.length - MAX_PLAY) : seen,
-    finished: finished.length > MAX_PLAY ? finished.slice(finished.length - MAX_PLAY) : finished,
+    finished: cut.size > 0 ? finished.slice(-MAX_PLAY).filter((e) => !cut.has(e.match.id)) : finished,
   };
 }
