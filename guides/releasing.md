@@ -4,15 +4,17 @@ The narration behind AGENTS.md "Releasing": what each job of the publish workflo
 release-day checklist for npm and the `release` environment, the release steps with what each one checks, the tag
 step's failure cases, the MCP Registry record and the lessons. AGENTS.md keeps the steps in short form and stays the
 canonical guide; where the two disagree, AGENTS.md wins. Read this file before a release and before changing
-`.github/workflows/publish.yml`. Most of it was moved here from AGENTS.md; sentences about the publisher's two days, a publish that fails part
-way, the re-run limits and the manual Registry path were corrected against the workflow afterwards.
+`.github/workflows/publish.yml`.
 
 The `.mcpb` bundle is retired (0.13.0): nothing builds or publishes one, and `scripts/check-pack.mjs` refuses a
 `.mcpb` inside a package. Adding or changing an MCP tool is in AGENTS.md "Releasing".
 
 Releases ship via `.github/workflows/publish.yml` on a `v*` tag, using npm **trusted
 publishing** (OIDC) — **no `NPM_TOKEN`**. A trusted publisher is configured on npm for all
-three packages (`@claudinho/core` · `cli` · `mcp`), all published **with provenance**.
+three packages (`@claudinho/core` · `cli` · `mcp`), all sent **with provenance**. The workflow does
+not publish: it **stages** each version, and npm publishes it when the maintainer approves it there
+with 2FA (npm's documentation: approving needs interactive authentication; an OIDC token can stage and
+cannot approve).
 
 The workflow has four jobs, so the npm credential never shares a job with the repository's code or
 its dependencies. `build` (`contents: read`) checks the commit and the tag, installs, builds,
@@ -21,78 +23,78 @@ and uploads them with `packages/mcp/server.json` as one artifact, their sha256 i
 output. `publish` (`id-token: write`, in the GitHub environment `release`) checks out nothing and
 installs nothing: it downloads the artifact, refuses any file `build`'s sums do not list or do not
 match, passes each tarball through a shape filter (the layout `pnpm pack` writes and nothing else),
-reads its manifest with the same call `npm publish` makes, from the pacote inside the npm that
-publishes (so what it checks is what npm reads), refuses a manifest that is not the tag's package
-and version with `publishConfig` exactly `{"access":"public"}`, and runs `npm publish <tarball>
+reads its manifest with the same call `npm stage publish` makes, from the pacote inside the npm that
+stages it (so what it checks is what npm reads), refuses a manifest that is not the tag's package
+and version with `publishConfig` exactly `{"access":"public"}`, and runs `npm stage publish <tarball>
 --provenance --ignore-scripts` with the registry, global and scoped, on the command line, from an
 empty directory of its own, for core, then cli, then mcp
-(Node 24: trusted publishing needs npm 11.5.1 or later, newer than Node 22's). `release`
-(`contents: write`) creates the GitHub Release. `mcp-registry` (`id-token: write`, outside the
+(Node 24: `npm stage` needs npm 11.15.0 or later, newer than Node 22's). Its summary lists each
+version it staged with the SHASUM npm shows. `release` (`contents: write`) asks the public registry for
+the three versions until it serves them all, for up to an hour, then creates the GitHub Release. `mcp-registry` (`id-token: write`, outside the
 environment) publishes `server.json` from the artifact. The invariant of the two jobs that hold the
 credential: nothing `build` produced can change where they authenticate or publish, or run code in
 them; it can only be the bytes that are published.
 
 **Release-day checklist for npm and the `release` environment** (the maintainer's steps; numbered
-"checklist step N" to keep them apart from the release steps below):
+"checklist step N" to keep them apart from the release steps below). Checklist steps 1 to 3 are done once, in
+this order; the release works at every point between them, with GitHub's approval as well as npm's until
+checklist step 3.
 
-1. Once, and BEFORE checklist step 2: GitHub, repository Settings → Environments → `release` (New environment the first time;
-   the existing one if a run already created it). Under "Deployment branches and tags", choose
-   "Selected branches and tags" and add the tag rule `v*` (no branch). Under "Required reviewers",
-   add yourself; leave "Prevent self-review" off (you push the tag, so with it on nobody could
-   approve). Save the rules.
-2. For each of `@claudinho/core`, `@claudinho/cli` and `@claudinho/mcp`, no more than 2 days before
-   that package's first successful publish through the new publisher: npmjs.com, the package's Settings → Trusted publishing. Delete the publisher that names
-   no environment, then add a GitHub Actions publisher: owner `arturogarrido`, repository
-   `claudinho`, workflow `publish.yml`, environment `release`, and under "Allowed actions" tick
-   direct `npm publish` (a publisher created after Sep 3, 2026 allows `npm stage publish` alone
-   unless you do). npm's documentation: "A newly created trusted publisher configuration must
-   complete its first successful publish within 2 days." A publisher not used within 2 days
-   expires ("it expires and can no longer be used or edited"): delete it and add it again. A publisher
-   is a package's own, and only a successful `npm publish` of THAT package through it validates it:
-   - before the tag: add it again, then tag;
-   - the tag pushed and `publish` still waiting for your approval: add it again BEFORE you approve;
-   - a run that failed on authentication: add it again only for a package whose version is NOT yet on
-     npm, then re-run. Ask the public registry itself, the one the workflow publishes to, and not
-     this machine's npm, whose configuration or cache can answer in its place:
-     `r=$(curl -sSf https://registry.npmjs.org/@claudinho%2Fcore) && printf '%s' "$r" | jq -r '.versions | keys[]'`
-     (`cli` or `mcp` in place of `core`) prints the versions the public registry serves for that package,
-     from one request made now. The version is in the list, or it is not; a command that prints no list
-     is no answer either way. The re-run skips a package npm already serves, so THIS re-run does not
-     validate a publisher recreated for such a package, and it expires unless another publish of that
-     package goes through it inside its 2 days: leave that one as it is.
-   Once a release has validated all three, this step is done; it is not repeated per release.
-3. Tag the release (release step 3 below), approve the `publish` job when GitHub asks, and watch the
-   four jobs.
+1. For each of `@claudinho/core`, `@claudinho/cli` and `@claudinho/mcp`: npmjs.com, the package's
+   Settings → Trusted publishing. There is one GitHub Actions publisher: owner `arturogarrido`, repository
+   `claudinho`, workflow `publish.yml`, environment `release`. Edit it: under "Allowed actions" untick
+   `npm publish` (staging is always allowed) and leave `npm dist-tag` unticked. Save.
+2. On the same page of each package, under "Publishing access", choose "Require two-factor
+   authentication and disallow bypass 2fa tokens". Trusted publishers keep working under it (npm says
+   so on the page). Delete any npm access token that is no longer used.
+3. Only after checklist steps 1 and 2 on all three packages: GitHub, repository Settings → Environments →
+   `release`. Keep the tag rule `v*` (under "Selected branches and tags", no branch) and remove the required reviewer. While any
+   publisher still allows direct `npm publish`, the reviewer stays: a changed workflow under a `v*` tag
+   could publish that package with no approval on npm.
+4. Each release: tag it (release step 3 below). When the `publish` job is green, open npmjs.com →
+   Staged Packages, compare each version's SHASUM with the run's summary, and approve the three with
+   2FA (they can be selected together). Then watch `release` and `mcp-registry`.
 
-With the environment-less publisher gone there is no fallback for trusted publishing: of this
-repository's jobs, only one in the `release` environment can publish that way. (npm's other ways to
-publish, a maintainer's own login or a token where the package's settings allow one, are npm's
-settings, not this workflow's.) The job publishes the three packages one at a time (core, then cli, then
-mcp) with no rollback: a failure on one stops the loop, so this run did not attempt the
-packages after it. The failure does not say what is on npm: what this run published before it stays
-there, the failing package itself may have been accepted (a response lost after npm took it), and an
-earlier attempt of the same tag may have published any of them. The versions list of the public registry (the command in checklist step 2) says what is on npm. A re-run skips a package only when
-its own `npm view <name>@<version> version`, asked of that registry, prints that version. For a version that IS on npm but that the
-lookup did not print (an error; npm not yet serving a version published moments ago), the job tries
-to publish it, npm refuses the duplicate and the job stops there: re-run it once npm serves the
-version. This is what "skips a version npm already has" means wherever this guide
-says it. A `publish` job refused on authentication
-is fixed on npm (the publisher's owner, repository, workflow file, environment, or its allowed
-action), then "Re-run failed jobs"; recreating a publisher takes a few minutes.
+The SHASUM says that what waits on npm is what THIS run staged. It does not say the code is right, and a
+run that was itself tampered with prints its own sums.
 
-Checklist step 1 comes first. If a tag is pushed before its rules are saved, GitHub's documentation
-says "Running a workflow that references an environment that does not exist will create an
-environment with the referenced name", so the `publish` job runs in an unprotected `release` and
-nothing asks for approval:
+What npm does with a staged version (measured on Dec 23, 2026, npm 11.21.3, on a throwaway version that
+was rejected): the public registry answers 404 for the version and its tarball; staging the same version again is
+refused with E409 and the words `Cannot stage previously published version`, though it was only staged;
+once rejected, the same version can be staged again, so a rejection costs no version number. Not
+documented by npm: how long a staged version waits.
 
-- With checklist step 2 done, packages can publish without approval. Save the environment's rules
-  now (checklist step 1), before any retry or new tag. After a failure, check each package on npm
-  as checklist step 2 says.
-- With the environment-less publisher still on npm, whether npm accepts a token naming an
-  environment against a publisher naming none is not documented. If it publishes, the same holds.
-  If it fails on authentication, FIRST save the rules on the `release` environment GitHub created
-  (checklist step 1, on the existing environment), THEN do checklist step 2, and only then "Re-run
-  failed jobs": a re-run before the rules are saved runs without approval.
+The job stages the three packages one at a time (core, then cli, then mcp) with no rollback, and the
+first failure stops it. When it fails:
+
+- **On E409:** the version is already staged, by an earlier attempt of the same release, or already
+  published. No job can list or reject what is staged. Reject every version of this release under Staged
+  Packages, then "Re-run failed jobs". A version that IS on npm is skipped by the job's own lookup
+  (`npm view <name>@<version> version`); when npm serves it but that lookup did not print it (an error, or a
+  version approved moments ago), the same E409 appears and there is nothing to reject: re-run.
+- **On any other error after some versions were staged:** the summary lists those. Do not approve them.
+  Reject them, fix the cause, then "Re-run failed jobs".
+- **On authentication:** the publisher's owner, repository, workflow file or environment on npm is wrong,
+  or the publisher is gone. A publisher that was deleted and added again must "complete its first
+  successful publish within 2 days" (npm's documentation; whether a staged version counts before it is
+  approved is not documented): add it just before the release, and approve the same day.
+
+When the `release` job fails after its hour, approve what its error names, then "Re-run failed jobs": it waits
+again, and `publish` is not run again. Approve all three or none: cli and mcp are built from the same commit as
+core. To abandon a release that is staged, reject the three versions and cancel the run. A staged version
+left behind keeps the dist-tag it was staged with (`latest`): approved after a newer release, it
+could move `latest` back, so reject it, never leave it.
+
+What the public registry serves is asked of it directly, never of this machine's npm, whose configuration
+or cache can answer in its place:
+`r=$(curl -sSf https://registry.npmjs.org/@claudinho%2Fcore) && printf '%s' "$r" | jq -r '.versions | keys[]'`
+(`cli` or `mcp` in place of `core`) prints the versions it serves for that package. A command that prints no list is
+no answer either way.
+
+If the `release` environment does not exist when a tag is pushed, GitHub creates it with no rules
+("Running a workflow that references an environment that does not exist will create an environment with
+the referenced name"): the job then stages from any ref the workflow runs on, still a `v*` tag alone, and
+nothing goes public without npm's approval. Save the tag rule on it.
 
 To cut a release:
 
@@ -128,22 +130,22 @@ To cut a release:
    says. The workflow runs on a `v*` tag push alone (it has no manual trigger). Its `build` job first
    fails on a commit `main` does not contain (a tag on the branch's commit publishes nothing), then on
    a ref that is not a `refs/tags/v*` tag whose version every package carries, then gates (build,
-   typecheck, test, lint) and packs. The `publish` job then waits for the maintainer's approval (the
-   `release` environment), and ships all three via OIDC with `npm publish` of each tarball (versions
-   already on npm are skipped; the first failure stops it, so cli and mcp never go out without core);
-   the `release` job creates the GitHub Release (`gh release create --generate-notes`); the
+   typecheck, test, lint) and packs. The `publish` job then stages all three via OIDC with
+   `npm stage publish` of each tarball (versions already on npm are skipped; the first failure stops it,
+   so cli and mcp are never staged without core); the maintainer approves them on npm (checklist step 4);
+   the `release` job, once npm serves the three, creates the GitHub Release (`gh release create --generate-notes`); the
    `mcp-registry` job then publishes the tag's record to the official MCP Registry.
    A failed run is retried on the same tag with "Re-run failed jobs" (`gh run rerun <id> --failed`):
    a re-run job reads the artifact `build` uploaded and checks it against `build`'s sums (a check
-   that fails stops the job; "Re-run all jobs" then rebuilds), the `publish` job asks for approval
-   again and skips a version npm already has, the Release step skips a Release that exists, and
+   that fails stops the job; "Re-run all jobs" then rebuilds), the `publish` job skips a version npm
+   already has and is refused one that is still staged (the E409 case above), the wait starts again, the Release step skips a Release that exists, and
    `mcp-registry` skips a version its plain lookup of the Registry finds (HTTP 200). The artifact is kept 7 days, and two jobs download it,
-   `publish` and `mcp-registry` (`release` does not). After the 7 days a `publish` approved late, or a
-   re-run that does not include `build`, fails at the download ("Re-run failed jobs" re-runs the failed
+   `publish` and `mcp-registry` (`release` does not). After the 7 days a
+   re-run of either that does not include `build` fails at the download ("Re-run failed jobs" re-runs the failed
    jobs and the jobs that depend on them: when `release` is among them it can create the GitHub Release
    before `mcp-registry` fails there). A re-run that includes `build` rebuilds the artifact: "Re-run all
-   jobs", or a re-run of the `build` job, which re-runs every job that depends on it; `publish` asks for
-   approval again. GitHub's limits (its documentation, "Re-running workflows and jobs"): a run can be
+   jobs", or a re-run of the `build` job, which re-runs every job that depends on it, `publish` included:
+   reject what is still staged first. GitHub's limits (its documentation, "Re-running workflows and jobs"): a run can be
    re-run "up to 30 days after its initial run" and "a maximum of 50 times". The workflow starts on a
    tag push alone and a tag on `origin` is never moved, so a release that failed past either limit is the
    maintainer's to decide, not a step to retry.
@@ -216,7 +218,7 @@ first case. Each of those actions is taken once: when the reads land in the same
 it, stop and hand them to the maintainer.
 
 **The MCP Registry record publishes automatically on every tag.** The `mcp-registry` job in
-`publish.yml` runs after the npm publish and the Release succeeded, reads `server.json` from the
+`publish.yml` runs after npm serves the versions and the Release exists, reads `server.json` from the
 `build` job's artifact (it checks out nothing), waits until npm serves the version (`npm view`
 to an 8-minute deadline, every probe bounded at 20 seconds, so the step ends by about 8m40s and the
 publisher's retries are spent on Registry errors), authenticates with GitHub Actions OIDC
@@ -306,9 +308,12 @@ binary is pinned by version + sha256 in the workflow; bump both together from th
   `publishConfig` holds, so the publish job refuses a `publishConfig` other than
   `{"access":"public"}`, passes the registry on the command line, and runs npm outside the artifact's
   directory. The manifest it checks is read by npm's own reader (`pacote.manifest`, the call `npm
-  publish` makes for a tarball), after a filter that refuses any archive `pnpm pack` does not write:
+  stage publish` makes for a tarball), after a filter that refuses any archive `pnpm pack` does not write:
   a second reader of the same bytes was bypassed twice in review (a config key, then a second
   `package.json` the first reader never saw). A compromised build-time dependency can still alter
   the tarball `build` makes; the split does not close that.
-- Node 22's bundled npm (10.x) is too old for trusted publishing (11.5.1 or later); the `publish`
+- An approval in GitHub is only as strong as the GitHub login: a token with the `repo` and `workflow`
+  scopes, such as the one `gh` keeps, can push a tag and give that approval through the API. That is why the
+  approval moved to npm, behind 2FA (Dec 23, 2026).
+- Node 22's bundled npm (10.x) has no `npm stage` (11.15.0 or later); the `publish`
   job runs Node 24 and refuses an older npm rather than installing one beside the credential.

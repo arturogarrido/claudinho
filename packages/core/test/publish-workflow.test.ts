@@ -1290,7 +1290,7 @@ exit 2
       block(stepIn(releaseJob, '- name: Wait for the approval on npm'))
         .replace('DEADLINE=$((SECONDS + 3600))', 'DEADLINE=$((SECONDS + 2))')
         .replace(/\bsleep \d+\b/g, 'sleep 0.2');
-    /** A stand-in curl: 200 for a version URL whose package is in $SERVED (or, from the third request for it, in $LATER), else $CODE. */
+    /** A stand-in curl: 200 for a version URL whose package is in $SERVED (or, from the third request for it, in $LATER), else $ANSWER (a name the step does not set). */
     const CURL = `#!/bin/bash
 for a in "$@"; do url=$a; done
 echo "$url" >> "$LOG"
@@ -1298,12 +1298,12 @@ n=$(grep -cxF "$url" "$LOG")
 p=\${url%/*}; p=\${p##*%2F}
 case " $SERVED " in *" $p "*) printf 200; exit 0;; esac
 case " $LATER " in *" $p "*) [ "$n" -ge 3 ] && { printf 200; exit 0; };; esac
-printf '%s' "$CODE"; [ "$CODE" = 000 ] && exit 28; exit 0
+printf '%s' "$ANSWER"; [ "$ANSWER" = 000 ] && exit 28; exit 0
 `;
     function wait(env: Record<string, string>) {
       const log = join(mkdtempSync(join(tmpdir(), 'curl-log-')), 'curl.log');
       writeFileSync(log, '');
-      const r = runIn(tmpdir(), script(), { LOG: log, SERVED: '', LATER: '', CODE: '404', ...env }, ['sleep', 'grep', 'bash'], { curl: CURL });
+      const r = runIn(tmpdir(), script(), { LOG: log, SERVED: '', LATER: '', ANSWER: '404', ...env }, ['sleep', 'grep', 'bash'], { curl: CURL });
       return { ...r, asked: readFileSync(log, 'utf8').split('\n').filter(Boolean) };
     }
     const urlOf = (p: string) => `https://registry.npmjs.org/@claudinho%2F${p}/${V3}`;
@@ -1333,10 +1333,10 @@ printf '%s' "$CODE"; [ "$CODE" = 000 ] && exit 28; exit 0
     });
 
     it('an answer that is not 200 is never an approval: a server error, a refusal, a timeout', () => {
-      for (const CODE of ['500', '403', '000']) {
-        const r = wait({ SERVED: 'core cli', CODE });
-        expect(r.status, `${CODE}: ${r.out}`).toBe(1);
-        expect(r.out, CODE).toContain(`HTTP ${CODE}`);
+      for (const ANSWER of ['500', '403', '000']) {
+        const r = wait({ SERVED: 'core cli', ANSWER });
+        expect(r.status, `${ANSWER}: ${r.out}`).toBe(1);
+        expect(r.out, ANSWER).toContain(`HTTP ${ANSWER}`);
       }
     });
   });

@@ -165,20 +165,21 @@ build for packaging validation; a pass without a build does not prove the requir
 ## Releasing
 
 Releases ship via `.github/workflows/publish.yml` on a `v*` tag, using npm **trusted publishing** (OIDC), with **no
-`NPM_TOKEN`**, for all three packages (`@claudinho/core` · `cli` · `mcp`), all published **with provenance**. The
-workflow has four jobs (`build`, `publish`, `release`, `mcp-registry`), so the npm credential never shares a job with
-the repository's code or its dependencies; `publish` runs in the GitHub environment `release` and waits for the
-maintainer's approval. `guides/releasing.md` holds what each job does and the invariant of the two that hold the
-credential, the release-day checklist in full, what each step below checks, the tag step's failure cases, the MCP
-Registry record and the lessons: read it before a release and before changing the workflow.
+`NPM_TOKEN`**, for all three packages (`@claudinho/core` · `cli` · `mcp`), all with provenance.
+The workflow has four jobs (`build`, `publish`, `release`, `mcp-registry`), so the npm credential never shares a job with
+the repository's code or its dependencies. **`publish` only STAGES** (`npm stage publish`, in the GitHub environment `release`): a staged
+version is not public, and npm publishes it when the maintainer approves it on npmjs.com ("Staged Packages") with 2FA,
+which no workflow and no OIDC token can do. `release` waits up to an hour for npm to serve all three. `guides/releasing.md`
+holds what each job does and the invariant of the two that hold the credential, the release-day checklist in full, what
+each step below checks, the tag step's failure cases, the MCP Registry record and the lessons: read it before a release
+and before changing the workflow.
 
-**Release-day checklist** (the maintainer's; each step in full in `guides/releasing.md`): first, once, the `release`
-environment's rules saved (the tag rule `v*`, a required reviewer); then, on each of the three packages on npm, the publisher that names no environment deleted and one naming `release` added
-with direct `npm publish` allowed, no more than 2 days before that package's first successful publish through it (npm
-expires a new publisher that no publish validated in 2 days; the guide's checklist step 2 has the cases); then the tag, the approval of
-the `publish` job, and the four jobs watched. A tag pushed before the environment's rules are saved runs `publish` in an
-unprotected `release`, with nothing asking for approval: what then happens, and the order of the repair, are the
-guide's two cases.
+**Release-day checklist** (the maintainer's; each step in full in `guides/releasing.md`): once, in this order, on each of
+the three packages on npm: the trusted publisher names the environment `release` and does NOT allow direct
+`npm publish`, and "Publishing access" disallows tokens that bypass 2FA; only then, the `release` environment keeps its
+tag rule `v*` and loses its required reviewer. While a publisher still allows direct `npm publish`, keep the reviewer: a
+changed workflow could publish without npm's approval. Then, each release: the tag, the approval of the three versions
+on npm (their SHASUMs are in the run's summary), and the four jobs watched.
 
 To cut a release:
 

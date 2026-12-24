@@ -31,7 +31,7 @@ maintainer's: never a tag or a publish by an agent.
    goes back to the confirmation round), then `gh pr merge <n> --squash --match-head-commit <held sha>`.
 9. The tag is the maintainer's, on the commit step 8's squash made on `main`, never on the release branch's head
    (a bare `git tag vX.Y.Z` tags `HEAD`, the branch's commit in this worktree; the squash commit is absent here
-   until a fetch), pushed by them, as AGENTS.md "Releasing" step 3 gives it:
+   until a fetch), pushed by them, or by the agent when they told it to push the tag, as AGENTS.md "Releasing" step 3 gives it:
 
    ```bash
    git fetch origin +refs/heads/main:refs/remotes/origin/main &&
@@ -54,12 +54,14 @@ maintainer's: never a tag or a publish by an agent.
    tag with `gh run rerun <id> --failed`. The build's artifact is kept 7 days: after them a re-run that does not
    include `build` fails at the download, and `gh run rerun <id>` (all jobs) rebuilds it. GitHub re-runs a run for 30
    days after it first ran and at most 50 times; past either, stop and ask the maintainer. Then watch the publish workflow on the tag
-   (`.github/workflows/publish.yml`): its four jobs, `build`, `publish` (it waits for the maintainer's approval in
-   the `release` environment), `release` and `mcp-registry`, the run found with
+   (`.github/workflows/publish.yml`): its four jobs, `build`, `publish` (it stages the three versions on
+   npm), `release` (it waits up to an hour for the maintainer to approve them on npmjs.com, Staged Packages, with
+   2FA) and `mcp-registry`, the run found with
    `gh run list --workflow publish.yml` and read per job with `gh run view <id> --json jobs`; the npm versions with
    their provenance, the GitHub Release and the Registry record checked afterwards. The `release` environment and npm's
-   trusted publishers are set as `guides/releasing.md` gives them, in its release-day checklist (first before the
-   first tag under the four-job workflow; its step 2 has the case of a publisher replaced later).
+   trusted publishers are set as `guides/releasing.md` gives them, in its release-day checklist (steps 1 to 3 once, in
+   their order; step 4 is the approval). When `publish` is green, tell the maintainer to approve, with the SHASUMs from
+   the run's summary. The approval is the maintainer's alone: an agent never gives it.
 10. The maintainer's machine on the new version: `guides/releasing.md` step 4, as written there (the CLI with the
     installer that owns the `claudinho` that runs, the plugin with its read-back on `main`'s version and a reload,
     the MCP server's installed copies if any), each installed version read back with the command step 4 names. None
