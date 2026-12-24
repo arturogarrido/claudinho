@@ -125,10 +125,8 @@ comment written directly above the entry. When install has to write, it refuses,
 returns leaves less than 256 KiB under setup's 2 MiB read limit, so that its read-back fits (a config already as setup
 leaves it needs no write); `--print` then gives the entry to add by hand.
 Codex's own edit can still grow a config past that limit (for example when it rewrites stored hook approvals): setup
-then says the config is too large to read back, and `--print` or `--print --remove` gives the manual steps. The hand
-steps of `--print --remove` look for the `[mcp_servers.claudinho-footer]` table, the form setup writes: an entry
-rewritten as an inline table or dotted keys is not found there (`--remove` removes any form), and deleting up to the
-next table header can also take a comment that introduces that table. `--print` prints TOML without starting Codex or editing files. `--remove` removes only this installation’s
+then says the config is too large to read back, and `--print` or `--print --remove` gives the manual steps.
+`--print` prints TOML without starting Codex or editing files. `--remove` removes only this installation’s
 provider, leaving the shared feature setting as it was. First choose **Default status line** in Codex to restore the stock footer.
 Setup respects `CODEX_HOME` for an isolated profile.
 
@@ -139,8 +137,8 @@ too.
 
 This is separate from the nine football MCP tools in `@claudinho/mcp`. Codex’s custom statusline API is
 experimental; setup needs Codex **0.171.0** or later and was verified on **0.174.0**. If Node or the CLI installation moves,
-check the `[mcp_servers.claudinho-footer]` table in `$CODEX_HOME/config.toml` (by default `~/.codex/config.toml`); if
-you intend to replace that old registration, delete the table by hand, then rerun setup.
+check the `claudinho-footer` entry under `mcp_servers` in `$CODEX_HOME/config.toml` (by default `~/.codex/config.toml`);
+if you intend to replace that old registration, delete the entry by hand, then rerun setup.
 [Repeatable offline demo and troubleshooting](https://github.com/arturogarrido/claudinho/tree/main/scripts/codex-footer)
 use a temporary cache and disposable Codex profile.
 
@@ -364,7 +362,7 @@ The statusline is English in every language.
 - `CLAUDINHO_TEAM=ARS`: that team's match first, the others counted (`+N`). Give a code; on the World Cup a nation's name works too. A pinned team does the same when this is not set. Your extra teams' matches come first too, after the pinned team's.
 - `CLAUDINHO_MAX=2`: show at most this many live matches when your team is not in play (default and maximum: 8); the rest are counted.
 - `CLAUDINHO_COMPACT=0`: show 3-letter codes beside the flags.
-- `CLAUDINHO_FLAGS=off`: no flag emoji: 3-letter codes on the statusline and in `bracket`, plain names in `today`, `live`, `next`, `match`, `table`, `team` and the hook (automatic in Warp, which cannot draw them). `CLAUDINHO_FLAGS=on` keeps the flags.
+- `CLAUDINHO_FLAGS=off`: no flag emoji: 3-letter codes on the statusline and in `bracket` and `vibe`, plain names in `today`, `live`, `next`, `match`, `table`, `team` and the hook (automatic in Warp, which cannot draw them). `CLAUDINHO_FLAGS=on` keeps the flags.
 
 The same `claudinho prompt` works in tmux (`set -g status-right '#(claudinho prompt)'`) and as a
 Starship custom command.

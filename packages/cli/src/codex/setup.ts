@@ -60,13 +60,18 @@ function codexRemovalSteps(registration: Registration): string {
   return ['# To remove it with the ownership check, run: claudinho init codex --remove',
     '# Or by hand: this installation registers claudinho-footer as:',
     `#   command = ${JSON.stringify(registration.command)}`, `#   args = ${JSON.stringify(registration.args)}`,
-    '# 1) Open $CODEX_HOME/config.toml (by default ~/.codex/config.toml) and find its',
-    '#    [mcp_servers.claudinho-footer] table. Compare its command and args with those above by',
-    '#    value, not by quoting: Codex may write a string in single quotes, each backslash once.',
-    '# 2) If the table is absent, there is nothing to remove. If its command or args differ,',
-    '#    it is not this installation\'s: leave it.',
-    '# 3) Only if they match, delete that table (from its header to the next table header)',
-    '#    and any [mcp_servers.claudinho-footer.…] table under it, then save the file.'].join('\n');
+    '# 1) In $CODEX_HOME/config.toml (by default ~/.codex/config.toml), its entry is the key',
+    '#    claudinho-footer under mcp_servers. Setup writes it as a [mcp_servers.claudinho-footer]',
+    '#    table; an edited file can hold it as an inline table or as dotted keys. Compare its',
+    '#    command and args with those above by value, not by quoting: Codex may write a string in',
+    '#    single quotes, each backslash once.',
+    '# 2) If there is no such entry in any form, there is nothing to remove. If its command or',
+    '#    args differ, it is not this installation\'s: leave it.',
+    '# 3) Only if they match, delete that entry alone, and whole: the table with its header, or',
+    '#    the whole inline assignment, or every claudinho-footer dotted key. In every form, delete',
+    '#    any [mcp_servers.claudinho-footer.…] or [[mcp_servers.claudinho-footer.…]] table too.',
+    '#    Keep what follows it, a comment that introduces the next table included.',
+    '#    Then save the file.'].join('\n');
 }
 
 /**
@@ -147,7 +152,7 @@ export function planCodexSetup(reply: unknown, registration: Registration, remov
   const raw = obj(config.mcp_servers)['claudinho-footer'];
   const existing = obj(raw);
   if (raw !== undefined && !isOurs(raw, registration)) {
-    throw new Error('Codex already has a claudinho-footer with a different command. Inspect the [mcp_servers.claudinho-footer] table in $CODEX_HOME/config.toml (by default ~/.codex/config.toml); delete it by hand only if you intend to replace it, then retry.');
+    throw new Error('Codex already has a claudinho-footer with a different command. Inspect its entry, the key claudinho-footer under mcp_servers (setup writes it as a [mcp_servers.claudinho-footer] table), in $CODEX_HOME/config.toml (by default ~/.codex/config.toml); delete it by hand only if you intend to replace it, then retry.');
   }
   const edits: Edit[] = [];
   if (remove) {

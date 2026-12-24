@@ -71,7 +71,7 @@ try {
   }
   const prose = printedRemove.split('\n').filter((line) => !/^#\s*(command|args) = /.test(line)).join('\n');
   assert.ok(!prose.includes('codex mcp'), printedRemove);
-  assert.ok(printedRemove.indexOf('[mcp_servers.claudinho-footer]') >= 0 && printedRemove.indexOf('[mcp_servers.claudinho-footer]') < printedRemove.indexOf('delete that table'), printedRemove);
+  assert.ok(printedRemove.indexOf('[mcp_servers.claudinho-footer]') >= 0 && printedRemove.indexOf('[mcp_servers.claudinho-footer]') < printedRemove.indexOf('delete that entry'), printedRemove);
   // The printed values, judged by Codex's own TOML reader: the two lines in a fresh profile read back as this
   // installation's command and args.
   const lines = printedRemove.split('\n').map((line) => line.replace(/^#\s*/, '')).filter((line) => /^(command|args) = /.test(line));

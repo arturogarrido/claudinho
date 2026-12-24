@@ -214,7 +214,8 @@ export function isOthersMatch(record: unknown, team: Pin): boolean {
 const FLAGLESS_TERMINALS = new Set(['WarpTerminal']);
 
 /**
- * Whether to render emoji flags in the statusline/hook. Explicit CLAUDINHO_FLAGS
+ * Whether to render emoji flags on the CLI's text surfaces (all but the header of
+ * `markets`, which does not ask and always draws them). Explicit CLAUDINHO_FLAGS
  * wins (on/off); otherwise auto — off on a terminal known not to render flag
  * emoji (e.g. Warp), on everywhere else. Pure given an env snapshot so callers
  * resolve it once and pass the boolean into the (env-free) render functions.

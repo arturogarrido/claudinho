@@ -539,7 +539,8 @@ describe('club rendering — the cache-only surfaces (statusline, hook, vibe)', 
       dir = mkdtempSync(join(tmpdir(), 'claudinho-club-cov-'));
       process.env.XDG_CACHE_HOME = dir;
       delete process.env.CLAUDINHO_TEAM;
-      delete process.env.CLAUDINHO_FLAGS;
+      // On, whatever terminal runs the tests (Warp's default is off).
+      process.env.CLAUDINHO_FLAGS = 'on';
     });
     afterEach(() => {
       rmSync(dir, { recursive: true, force: true });
