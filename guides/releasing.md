@@ -58,8 +58,8 @@ checklist step 3.
    (`latest`) and the SHASUM, and see that no person's login staged it (npm's record of a staged version
    names its actor). Then match its staging ID with the one the `publish` job's log prints after `staged with
    id`: this is the staging this run waits for, not one left by an earlier run. From your login,
-   `npx -y npm@11 stage list @claudinho/core` lists the ID (`cli` and `mcp` alike; `npm stage` needs npm
-   11.15.0 or later, and Node 22's npm has no such command). Then approve them with 2FA (they can be selected
+   `npx -y npm@11.21.3 stage list @claudinho/core` lists the ID (`cli` and `mcp` alike). Keep the whole version:
+   `npm stage` needs npm 11.15.0 or later, and `npm@11` can pick an older one that is installed. Then approve them with 2FA (they can be selected
    together). npm can keep the approval disabled while it validates a version: refresh the page. Then watch
    `release` and `mcp-registry`. Finish or abandon one release before you tag the next.
 
