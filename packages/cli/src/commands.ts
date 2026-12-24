@@ -115,11 +115,13 @@ import Table from 'cli-table3';
 import { type CliConfig, edgeSelection, readSavedChoice } from './config';
 import type { Translator } from './i18n';
 import {
+  awayCell,
   awayColumn,
   dataSource,
   disclaimer,
   flairOpts,
   header,
+  homeCell,
   homeColumn,
   matchLine,
   midColumn,
@@ -127,8 +129,6 @@ import {
   painterFor,
   statusWord,
   tableTeamCell,
-  awayCell,
-  homeCell,
 } from './format';
 import {
   getLiveMatches,
