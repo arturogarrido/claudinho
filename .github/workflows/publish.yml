@@ -284,10 +284,12 @@ jobs:
       #      and it must hold no `tag` key (npm takes a manifest's `tag` before
       #      its own: libnpmpublish, `manifest.tag || defaultTag`).
       # No `--tag`: the default is `latest`, and only for the default does npm
-      # refuse a version lower than one it serves (measured, npm 11.21.3: an
-      # explicit `--tag latest` stages it). It is a help, not a guarantee: npm
-      # skips that refusal when its own lookup fails or the higher version is
-      # deprecated, and it looks when a version is staged, not when it is approved. The person who approves is the check.
+      # refuse a version lower than a stable one it serves (measured, npm
+      # 11.21.3: an explicit `--tag latest` stages it). It is a help, not a
+      # guarantee: npm skips that refusal when its own lookup fails or the
+      # higher version is deprecated or a prerelease, and it looks when a
+      # version is staged, not when it is approved. The person who approves is
+      # the check.
       # npm then runs in an empty directory this step makes (no project .npmrc
       # or package.json of the build's), with the registry, global and scoped,
       # on the command line (a CLI flag wins over publishConfig) and
@@ -302,7 +304,7 @@ jobs:
       # (npm wants a person's login for that). So every failure has one recovery,
       # which the error and the run's summary say: reject every version of the
       # release on npm, then re-run (a new version when npm serves a higher
-      # one). The summary has a row for each version: staged, with the sha1 of
+      # one, or once served this one). The summary has a row for each version: staged, with the sha1 of
       # its file, the SHASUM npm shows the person who approves, or already on
       # npm. It asks for the approval only once the loop got through all three. npm signs the provenance attestation with this job's OIDC
       # token: it names this run of publish.yml at the tag's commit, the run that
@@ -371,7 +373,7 @@ jobs:
           '
           staged=0
           { echo '### npm'; echo; echo '| Version | SHASUM |'; echo '| --- | --- |'; } >> "$GITHUB_STEP_SUMMARY"
-          trap '[ "$?" = 0 ] || printf "\n%s\n" "**Incomplete.** Do not approve anything yet: on npmjs.com, Staged Packages, reject every version of this release, listed above or not, then re-run the publish job. If npm serves a higher version, cut a new version instead." >> "$GITHUB_STEP_SUMMARY"' EXIT
+          trap '[ "$?" = 0 ] || printf "\n%s\n" "**Incomplete.** Do not approve anything yet: on npmjs.com, Staged Packages, reject every version of this release, listed above or not, then re-run the publish job. If npm serves a higher version, or this one was published before and removed from npm, cut a new version instead." >> "$GITHUB_STEP_SUMMARY"' EXIT
           for p in core cli mcp; do
             name="@claudinho/$p"
             base="claudinho-$p-$V.tgz"
@@ -388,14 +390,14 @@ jobs:
             fi
             read -r shasum _ < <(sha1sum "$tgz")
             if ! npm stage publish "$tgz" --provenance --access public --ignore-scripts --registry "$REGISTRY" "--@claudinho:registry=$REGISTRY"; then
-              echo "::error::npm did not stage $name@$V (its own error is above). Whatever it said: on npmjs.com, Staged Packages, reject EVERY version of this release, listed in this run's summary or not, fix the cause if there is one, then re-run this job. If npm serves a higher version, cut a new version instead"; exit 1
+              echo "::error::npm did not stage $name@$V (its own error is above). Whatever it said: on npmjs.com, Staged Packages, reject EVERY version of this release, listed in this run's summary or not, fix the cause if there is one, then re-run this job. If npm serves a higher version, or this one was published before and removed from npm, cut a new version instead"; exit 1
             fi
             staged=$((staged + 1))
             echo "| $name@$V | $shasum |" >> "$GITHUB_STEP_SUMMARY"
             echo "staged $name@$V, shasum $shasum"
           done
           if [ "$staged" -gt 0 ]; then
-            printf '\n%s\n' 'Approve on npmjs.com, Staged Packages, each version with a SHASUM above, when npm shows the same SHASUM and the tag `latest`.' >> "$GITHUB_STEP_SUMMARY"
+            printf '\n%s\n' 'Approve on npmjs.com, Staged Packages, each version with a SHASUM above, when npm shows the same SHASUM, the tag `latest` and the staging ID this job printed after `staged with id`.' >> "$GITHUB_STEP_SUMMARY"
           else
             printf '\n%s\n' 'Nothing to approve: npm serves all three.' >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -440,7 +442,7 @@ jobs:
             echo "waiting for$missing; ${SECONDS}s"
             sleep 30
           done
-          echo "::error::npm does not serve$missing after ${SECONDS}s. Still on npmjs.com under Staged Packages: approve, then use \"Re-run failed jobs\". Approved and served by now: \"Re-run failed jobs\". Neither staged nor served: reject the others still staged, then \"Re-run all jobs\". More than 7 days after the build, once npm serves all three: \"Re-run all jobs\""; exit 1
+          echo "::error::npm does not serve$missing after ${SECONDS}s. Look on npmjs.com under Staged Packages. If ANY of them is neither staged nor served by now, approve nothing: reject the others still staged, then \"Re-run all jobs\" (a version published before and removed from npm is never taken again: cut a new version instead). Otherwise approve what is still staged, if anything, then \"Re-run failed jobs\". More than 7 days after the build, once npm serves all three: \"Re-run all jobs\""; exit 1
 
       - name: Create GitHub Release
         env:

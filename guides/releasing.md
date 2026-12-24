@@ -56,13 +56,14 @@ checklist step 3.
    Staged Packages. The summary of the newest attempt that ran `publish` has a row for each of the three: a SHASUM, which
    waits for you, or "already on npm", which does not. For each one that waits, compare the version, the tag
    (`latest`) and the SHASUM, and see that no person's login staged it (npm's record of a staged version
-   names its actor); then approve them with 2FA (they can be selected together). npm can keep the approval
+   names its actor). Then match its staging ID with the one the `publish` job's log prints after `staged with
+   id` (`npm stage list @claudinho/core`, from your login, lists it): it tells you this is the staging this
+   run waits for, not one left by an earlier run. Then approve them with 2FA (they can be selected together). npm can keep the approval
    disabled while it validates a version: refresh the page. Then watch `release` and `mcp-registry`. Finish or
    abandon one release before you tag the next.
 
-The same SHASUM is the same file, so what npm publishes is what the run staged. It does not name the staging
-itself (the job's log does: `staged with id`, which `npm stage view <id>` shows from a maintainer's
-login), it does not say the code is right, and a run that was itself tampered with prints its own sums.
+The same SHASUM is the same file, so what npm publishes is what the run staged. It does not say the code is
+right, and a run that was itself tampered with prints its own sums.
 
 What npm does with a staged version (measured on Dec 23, 2026, npm 11.21.3, on a throwaway version that
 was rejected): the public registry answers 404 for the version and its tarball; staging the same version again is
@@ -80,23 +81,27 @@ its answer. No job can list or reject what is staged. So the recovery is the sam
      fix. If it comes back right after a rejection, wait a minute.
    - `You cannot publish over the previously published versions`: the version is on npm, and the job's
      own lookup (`npm view`) missed it. Nothing to fix.
-   - `Cannot implicitly apply the "latest" tag`: npm serves a higher version, and refuses to move `latest`
+   - `Cannot implicitly apply the "latest" tag`: npm serves a higher stable version, and refuses to move `latest`
      back. Cut a new version instead. (npm says so only because the job passes no `--tag`, and only when its
-     own lookup answers and the higher version is not deprecated: never count on it to stop an old release.)
+     own lookup answers and the higher version is neither deprecated nor a prerelease: never count on it to
+     stop an old release.)
+   - The version was published before and removed from npm (unpublished): npm never takes it again, whatever its
+     message. Cut a new version instead.
    - Authentication: the publisher's owner, repository, workflow file or environment on npm is wrong, or
      the publisher is gone. One that was deleted and added again must "complete its first successful
      publish within 2 days" (npm's documentation; whether a staged version counts before it is approved is
      not documented): add it just before the release, and approve the same day.
 3. "Re-run failed jobs". A version already on npm is skipped, and the rest is staged again.
 
-**When the `release` job fails after its hour**, look at Staged Packages:
+**When the `release` job fails after its hour**, look for each version its error names under Staged Packages and
+on the public registry (the command below). The first of these that is true decides:
 
-- What its error names is still there: approve it, then "Re-run failed jobs". The job waits again;
-  `publish` is not run again.
-- What its error names is not there, and the public registry (the command below) does not serve it: it was rejected, or
-  npm dropped it. Reject the others still staged, then "Re-run all jobs", which builds and stages
-  again what is not on npm.
-- The public registry serves all three: "Re-run failed jobs".
+1. ANY of them is in neither place: it was rejected, or npm dropped it. Approve nothing, reject the others still
+   staged, then "Re-run all jobs", which builds and stages again what is not on npm. One that was published and then
+   removed from npm is never taken again: cut a new version instead.
+2. ANY of them is still staged: approve it, then "Re-run failed jobs". The job waits again; `publish` is not run
+   again.
+3. The public registry serves all three: "Re-run failed jobs".
 
 More than 7 days after the build, "Re-run failed jobs" makes the GitHub Release and then fails in `mcp-registry`,
 whose artifact is gone: "Re-run all jobs" finishes it once the three are on npm (release step 3 below).

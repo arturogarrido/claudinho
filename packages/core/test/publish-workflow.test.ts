@@ -286,12 +286,26 @@ function jobsOf(text: string): Map<string, string> {
   if (name) jobs.set(name, lines.join('\n'));
   return jobs;
 }
+/** A line without the comment that ends it: a `#` inside quotes starts none. */
+function uncomment(line: string): string {
+  let quote = '';
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i] as string;
+    if (quote) {
+      if (c === '\\' && quote === '"') i++;
+      else if (c === quote) quote = '';
+    } else if (c === '"' || c === "'") quote = c;
+    else if (c === '#' && /\s/.test(line[i - 1] ?? ' ')) return line.slice(0, i).trimEnd();
+  }
+  return line;
+}
+
 /** A job's text without its comment lines and without the comment that ends a line. */
 function code(text: string): string {
   return text
     .split('\n')
     .filter((l) => !/^\s*#/.test(l))
-    .map((l) => l.replace(/\s+#.*$/, ''))
+    .map(uncomment)
     .join('\n');
 }
 const jobs = jobsOf(yml);
@@ -774,20 +788,24 @@ describe('publish.yml, staged publishing: no job can put a version on npm by its
   it('every npm command in the file is on this list, and `npm stage publish` is the only one that writes to npm', () => {
     // A list of what may run, not of what may not: npm takes abbreviations (`npm pub`) and aliases (`npm distTag`).
     // Left out: names and comments, and what an `echo` or a `printf` prints, unless it holds a command substitution.
-    const text = (name: string) =>
-      code(jobs.get(name) as string)
+    const text = (yaml: string) =>
+      code(yaml)
         .replace(/^ *- name: .*$/gm, '')
-        .replace(/ # .*$/gm, '')
         .replace(/\\\n\s*/g, ' ')
-        .replace(/echo "(?:[^"\\`$]|\\.|\$(?!\())*"/g, 'echo')
-        .replace(/(echo|printf '[^']*') '[^']*'/g, '$1');
-    const uses = (name: string) =>
-      (text(name).match(/(?<![\w-])(?:npm|npx|pnpm|pnpx|yarn|bunx?|corepack)(?![\w-])[^\n]{0,24}/g) ?? []).map((u) => u.trim().replace(/@[0-9a-f]{5,}.*/, ''));
+        .replace(/echo "(?:[^"\\`$\n]|\\.|\$(?!\())*"/g, 'echo')
+        .replace(/(echo|printf '[^'\n]*') '[^'\n]*'/g, '$1');
+    const usesIn = (yaml: string) =>
+      (text(yaml).match(/(?<![\w-])(?:npm|npx|pnpm|pnpx|yarn|bunx?|corepack)(?![\w-])[^\n]{0,24}/g) ?? []).map((u) => u.trim().replace(/@[0-9a-f]{5,}.*/, ''));
+    const uses = (name: string) => usesIn(jobs.get(name) as string);
+    // A printed text ends on its own line, and a `#` inside quotes starts no comment: neither hides the next command.
+    expect(usesIn('  echo "Release #$N"\n  npm publish "x.tgz"')).toEqual(['npm publish "x.tgz"']);
+    expect(usesIn("  echo 'a # b'; npm pub x.tgz # a comment")).toEqual(['npm pub x.tgz']);
     expect(uses('publish')).toEqual([
       'npm --version)',
       'npm)")")/.." && pwd -P)',
       'npm --version)" ]; then',
-      'npm serves a higher version', // the summary's sentence, inside the trap
+      'npm serves a higher version', // this one and the next: the summary's sentence, inside the trap
+      'npm, cut a new version inst',
       'npm view "$name@$V" version',
       'npm stage publish "$tgz" --',
     ]);
@@ -1318,7 +1336,7 @@ exit 2
       expect(r.summary).toContain(`| @claudinho/${p}@${V3} | ${sha1} |`);
     }
     // The last line says to approve, once the job got through all three; it names the tag npm shows.
-    expect(r.summary.trimEnd().split('\n').at(-1)).toMatch(/^Approve on npmjs\.com, Staged Packages, each version with a SHASUM above.*`latest`/);
+    expect(r.summary.trimEnd().split('\n').at(-1)).toMatch(/^Approve on npmjs\.com, Staged Packages, each version with a SHASUM above.*`latest`.*`staged with id`/);
     expect(r.summary).not.toMatch(/[Rr]eject/);
   });
 
@@ -1330,7 +1348,7 @@ exit 2
       expect(r.summary).toContain(`| @claudinho/cli@${V3} |`);
       expect(r.summary).not.toContain('@claudinho/mcp@');
       expect(r.summary).not.toMatch(/^Approve/m);
-      expect(r.summary.trimEnd().split('\n').at(-1)).toMatch(/Do not approve.*[Rr]eject every version of this release.*higher version.*new version/);
+      expect(r.summary.trimEnd().split('\n').at(-1)).toMatch(/Do not approve.*[Rr]eject every version of this release.*higher version.*removed from npm.*new version/);
     }
     expect(refused.summary).toContain(`| @claudinho/core@${V3} | already on npm |`);
   });
@@ -1362,7 +1380,7 @@ exit 2
       const error = r.out.split('\n').find((l) => l.startsWith('::error::')) ?? '';
       expect(error).toMatch(/npm did not stage @claudinho\/cli@1\.2\.3\b/);
       // Core was staged by this very run, and npm may hold cli though it answered with an error.
-      expect(error).toMatch(/reject EVERY version of this release.*in this run's summary or not.*then re-run this job.*higher version.*new version/);
+      expect(error).toMatch(/reject EVERY version of this release.*in this run's summary or not.*then re-run this job.*higher version.*removed from npm.*new version/);
       expect(r.calls).toEqual([VIEW('core'), PUB('core'), VIEW('cli'), PUB('cli')]);
     }
   });
@@ -1437,12 +1455,14 @@ exit 0
           const named = r.error.includes(`@claudinho/${p}@${V3}`);
           expect(named, `${answers}: ${p}`).toBe(answers[k] !== '200');
         }
-        expect(r.error).toMatch(/Staged Packages.*approve.*Re-run failed jobs/);
-        // Approved in the meantime; and past the artifact's 7 days, when the Registry job has nothing to download.
-        expect(r.error).toMatch(/served by now.*Re-run failed jobs/);
+        // One order for a mixed state (one still staged, another rejected): ANY that is gone decides, before the approval.
+        expect(r.error).toMatch(
+          /If ANY of them is neither staged nor served.*reject the others still staged.*"Re-run all jobs".*Otherwise approve what is still staged.*"Re-run failed jobs"/,
+        );
+        // Published once and removed: npm never takes that version again.
+        expect(r.error).toMatch(/removed from npm.*new version/);
+        // Past the artifact's 7 days the Registry job has nothing to download.
         expect(r.error).toMatch(/7 days.*Re-run all jobs/);
-        // A version rejected or gone after it was staged: the wait alone can never pass again.
-        expect(r.error).toMatch(/[Nn]either.*reject.*Re-run all jobs/);
       }
     }, 60000);
 
