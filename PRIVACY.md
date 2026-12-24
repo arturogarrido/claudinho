@@ -33,8 +33,8 @@ sports-data services:
 - **ESPN** public scoreboard and standings endpoints: live scores, fixtures, and standings.
 - **Polymarket** public Gamma API: read-only, informational-only prediction-market signals.
   Fetched when you or your agent asks for them (`claudinho markets`, `get_market_signal`) and, unless
-  `CLAUDINHO_MARKETS` is `off`, for the short line `today` and `match` add; never for the statusline
-  or the hook.
+  `CLAUDINHO_MARKETS` is `off`, for the short line `today` and `match` add, on the CLI and in the MCP
+  server; never for the statusline or the hook.
 
 Claudinho itself adds **no accounts, authentication, profile, or prompt data** to these
 requests: they are anonymous reads of public endpoints (a date and competition for scores;

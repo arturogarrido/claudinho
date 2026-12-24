@@ -57,7 +57,7 @@ only field by field (a value that fails its grammar is no saved choice, never a 
 | Host | Purpose | Notes |
 |---|---|---|
 | `site.api.espn.com` | live scores, fixtures, standings | attributed in output as `Live data: ESPN` |
-| `gamma-api.polymarket.com` | read-only prediction-market signals | `CLAUDINHO_MARKETS=off` turns off the line in `today` and `match`; `claudinho markets` and `get_market_signal` still ask; host allow-listed in code |
+| `gamma-api.polymarket.com` | read-only prediction-market signals | `CLAUDINHO_MARKETS=off` turns off the line in `today` and `match` (CLI and MCP); `claudinho markets` and `get_market_signal` still ask; host allow-listed in code |
 
 Requests are anonymous GETs, with no account and no credentials. Claudinho sets two headers,
 `Accept` and a product `User-Agent` (the Node.js runtime adds its standard ones, such as `host`,
