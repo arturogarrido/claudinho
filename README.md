@@ -410,7 +410,7 @@ or a logo). A flag is a nation's, so a club shows by its name.
 
 **Flags show as boxed letters (`CH`, `BA`)?** Some terminals (Warp, some Windows terminals) cannot
 draw flag emoji. Claudinho detects Warp and drops the flags: the statusline, `bracket`, `vibe` and the
-timeline of `match` show 3-letter codes (`MEX`), and `today`, `live`, `next`, `table`, `team`, `markets`
+timeline of `match` show team codes (`MEX`), and `today`, `live`, `next`, `table`, `team`, `markets`
 and the hook show plain team names. Force it anywhere with `CLAUDINHO_FLAGS=off`, or keep the
 flags with `CLAUDINHO_FLAGS=on`.
 
