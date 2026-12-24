@@ -276,6 +276,10 @@ describe('what setup asks Codex, and what it checks after writing', () => {
     expect(said).toMatch(/inline table/);
     expect(said).toMatch(/dotted keys/);
     expect(said).toMatch(/no such entry in any form, there is nothing to remove/);
+    // The entry whole, in each form: a header or an empty inline table left behind is still an entry, not ours.
+    expect(said).toMatch(/the table with its header/);
+    expect(said).toMatch(/the whole inline assignment/);
+    expect(said).toMatch(/every claudinho-footer dotted key/);
     // What follows the entry is not the entry: a comment that introduces the next table stays.
     expect(said).not.toMatch(/next table header/);
     expect(said).toMatch(/comment/);
@@ -289,6 +293,7 @@ describe('what setup asks Codex, and what it checks after writing', () => {
       expect(message).not.toMatch(/codex mcp remove/);
       expect(message).toContain('$CODEX_HOME/config.toml');
       expect(message).toContain('[mcp_servers.claudinho-footer]');
+      expect(message).toContain('the key claudinho-footer under mcp_servers');
     }
   });
   it('removal never says the feature remains enabled: it leaves the setting as it was', async () => {

@@ -164,7 +164,8 @@ describe('Northern Ireland on the ambient surfaces: its code where a flag stands
       dir = mkdtempSync(join(tmpdir(), 'claudinho-nir-'));
       process.env.XDG_CACHE_HOME = dir;
       delete process.env.CLAUDINHO_TEAM;
-      delete process.env.CLAUDINHO_FLAGS;
+      // On, whatever terminal runs the tests (Warp's default is off).
+      process.env.CLAUDINHO_FLAGS = 'on';
     });
     afterEach(() => {
       rmSync(dir, { recursive: true, force: true });
