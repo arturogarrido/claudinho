@@ -280,6 +280,8 @@ describe('what setup asks Codex, and what it checks after writing', () => {
     expect(said).toMatch(/the table with its header/);
     expect(said).toMatch(/the whole inline assignment/);
     expect(said).toMatch(/every claudinho-footer dotted key/);
+    // A sub-table can sit beside any of the forms (dotted keys and an env table): its removal hangs on none of them.
+    expect(said).toMatch(/In every form, delete any \[mcp_servers\.claudinho-footer\.…\] or \[\[mcp_servers\.claudinho-footer\.…\]\] table too/);
     // What follows the entry is not the entry: a comment that introduces the next table stays.
     expect(said).not.toMatch(/next table header/);
     expect(said).toMatch(/delete that entry alone, and whole: /);
