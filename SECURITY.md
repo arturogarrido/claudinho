@@ -277,9 +277,10 @@ through the shell, with the constant text `codex app-server` (npm installs Codex
 ## Supply chain
 
 All three packages publish from CI with **npm provenance** via OIDC trusted publishing; there
-is no long-lived npm token. GitHub Actions are pinned to full commit SHAs (not tags), including
-in the workflow that holds the publishing credential. Dependency updates and security alerts run
-through Dependabot.
+is no long-lived npm token. The release workflow only stages a version on npm: npm publishes it when
+the maintainer approves it there with two-factor authentication. GitHub Actions are pinned to full
+commit SHAs (not tags), including in the workflow that holds the publishing credential. Dependency
+updates and security alerts run through Dependabot.
 
 A new version of a dependency is adopted only once it has been published for seven days.
 Dependabot waits that long before it proposes a version update (`cooldown` in

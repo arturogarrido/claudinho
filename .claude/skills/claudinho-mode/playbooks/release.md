@@ -1,7 +1,8 @@
 # Playbook: release
 
-The version bump, the gate, the live pass, and the watch of the publish. The tag and the publish are the
-maintainer's: never a tag or a publish by an agent.
+The version bump, the gate, the live pass, and the watch of the publish. The tag and the
+approval on npm are the maintainer's. An agent pushes the tag only when the maintainer told it to, for that release
+(step 9), and never approves or publishes on npm.
 
 ## Steps
 
@@ -31,7 +32,7 @@ maintainer's: never a tag or a publish by an agent.
    goes back to the confirmation round), then `gh pr merge <n> --squash --match-head-commit <held sha>`.
 9. The tag is the maintainer's, on the commit step 8's squash made on `main`, never on the release branch's head
    (a bare `git tag vX.Y.Z` tags `HEAD`, the branch's commit in this worktree; the squash commit is absent here
-   until a fetch), pushed by them, as AGENTS.md "Releasing" step 3 gives it:
+   until a fetch), pushed by them, or by the agent when they told it to push the tag, as AGENTS.md "Releasing" step 3 gives it:
 
    ```bash
    git fetch origin +refs/heads/main:refs/remotes/origin/main &&
@@ -51,15 +52,18 @@ maintainer's: never a tag or a publish by an agent.
    tag on the branch's head publishes nothing), then on a ref that is not a `refs/tags/v*` tag, then on a version
    tag that is not every package's version, all before the install, then gates on build, typecheck, test and lint,
    all in its `build` job. A failed run is retried on the same
-   tag with `gh run rerun <id> --failed`. The build's artifact is kept 7 days: after them a re-run that does not
+   tag with `gh run rerun <id> --failed`; when `publish` failed, only after the maintainer rejected every staged version
+   of the release on npm (the guide's "When the `publish` job fails"). The build's artifact is kept 7 days: after them a re-run that does not
    include `build` fails at the download, and `gh run rerun <id>` (all jobs) rebuilds it. GitHub re-runs a run for 30
    days after it first ran and at most 50 times; past either, stop and ask the maintainer. Then watch the publish workflow on the tag
-   (`.github/workflows/publish.yml`): its four jobs, `build`, `publish` (it waits for the maintainer's approval in
-   the `release` environment), `release` and `mcp-registry`, the run found with
+   (`.github/workflows/publish.yml`): its four jobs, `build`, `publish` (it stages the three versions on
+   npm), `release` (it waits up to an hour for the maintainer to approve them on npmjs.com, Staged Packages, with
+   2FA) and `mcp-registry`, the run found with
    `gh run list --workflow publish.yml` and read per job with `gh run view <id> --json jobs`; the npm versions with
    their provenance, the GitHub Release and the Registry record checked afterwards. The `release` environment and npm's
-   trusted publishers are set as `guides/releasing.md` gives them, in its release-day checklist (first before the
-   first tag under the four-job workflow; its step 2 has the case of a publisher replaced later).
+   trusted publishers are set as `guides/releasing.md` gives them, in its release-day checklist (steps 1 to 3 once, in
+   their order; step 4 is the approval). When `publish` is green, tell the maintainer to approve what the run's
+   summary lists with a SHASUM (nothing, when it says so). The approval is the maintainer's alone: an agent never gives it.
 10. The maintainer's machine on the new version: `guides/releasing.md` step 4, as written there (the CLI with the
     installer that owns the `claudinho` that runs, the plugin with its read-back on `main`'s version and a reload,
     the MCP server's installed copies if any), each installed version read back with the command step 4 names. None
@@ -95,10 +99,11 @@ head's CI per job; every later push is this line.
 
 ## Reply
 
-A status ends Running, Blocked on you (the tag, the publish) or Done. The run ends with a
+A status ends Running, Blocked on you (the tag, the approval on npm) or Done. The run ends with a
 numbered "What I need from you": per item the context, the options, the recommendation and the default.
 
 ## Ask
 
-- Merge the release PR at the confirmed head, then push the tag on the merge commit `main` carries (step 9).
+- Merge the release PR at the confirmed head, then push the tag on the merge commit `main` carries, or tell the agent
+  to (step 9); then approve the three versions on npm.
 - Anything `pnpm release:qa` showed that the maintainer should eyeball before the tag.
