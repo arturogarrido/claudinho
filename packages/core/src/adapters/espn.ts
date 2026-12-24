@@ -30,15 +30,12 @@ import { isLive } from '../normalize';
 import { parsedValue } from '../trust/result';
 import { standingsShapeOf } from '../kinds';
 import { BUNDLED_SLUG } from '../supported';
+import { USER_AGENT } from '../userAgent';
 
 const ESPN_SOCCER = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
 /** Default competition slug (the 2026 World Cup): the bundled one, written once in the supported table's module. */
 export const DEFAULT_COMPETITION = BUNDLED_SLUG;
 
-// Versioned so upstream can distinguish releases (and a block aimed at one bad
-// version need not be a block on all of them). Inlined at build time via the
-// tsup define; '0.0' appears only on unbuilt dev/test runs.
-const USER_AGENT = `claudinho/${process.env.CLAUDINHO_VERSION ?? '0.0'} (+https://github.com/arturogarrido/claudinho)`;
 /**
  * Reject declared response bodies past this before JSON.parse — a hijacked
  * endpoint must not be able to balloon the refresher's memory every ~15s.

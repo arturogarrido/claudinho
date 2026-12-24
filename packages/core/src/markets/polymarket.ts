@@ -28,6 +28,7 @@ import { readJsonBounded, ResponseTooLargeError } from '../adapters/http';
 
 import { shiftUtcDate } from '../time';
 import type { Match } from '../types';
+import { USER_AGENT } from '../userAgent';
 import mappingJson from './mapping.2026.json';
 import {
   type BatchResolution,
@@ -54,7 +55,6 @@ import type {
 
 const DEFAULT_BASE = 'https://gamma-api.polymarket.com';
 const ALLOWED_HOSTS = new Set(['gamma-api.polymarket.com']);
-const USER_AGENT = 'claudinho/0.0 (+https://github.com/arturogarrido/claudinho)';
 const DEFAULT_TIMEOUT_MS = 8000;
 /**
  * Total enrichment budget when a caller does not set one. The CLI and MCP both

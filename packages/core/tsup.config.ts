@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { defineConfig } from 'tsup';
 
 // Single source of truth for the version: read from this package's package.json
-// and inlined via `define` (the ESPN User-Agent is versioned per release).
+// and inlined via `define` (the User-Agent, `src/userAgent.ts`, is versioned per release).
 const { version } = JSON.parse(
   readFileSync(new URL('./package.json', import.meta.url), 'utf8'),
 ) as { version: string };
