@@ -771,37 +771,68 @@ describe('publish.yml, the publish job: no checkout, no install, the release env
 });
 
 describe('publish.yml, staged publishing: no job can put a version on npm by itself', () => {
-  it('the one write to npm in the file is `npm stage publish`, whatever options or alias a command is spelled with', () => {
-    // Every line that names npm (or another client) and a command that writes, wherever the command stands on the line.
-    const WRITES =
-      /\b(publish|approve|reject|dist-tags?|unpublish|deprecate|undeprecate|access|author|owner|token|trust|login|adduser|config|set|exec|install|ci)\b/;
-    const lines = [...jobs]
-      .filter(([name]) => name !== 'build')
-      .flatMap(([, text]) => code(text).replace(/\\\n\s*/g, ' ').split('\n'))
-      // An error's sentence is no command, unless it holds a command substitution.
-      .map((l) => l.replace(/echo "::error::(?:[^"\\`$]|\\.|\$(?!\())*"/g, 'echo'))
-      .filter((l) => /\b(npm|npx|pnpm|pnpx|yarn|bunx?|corepack)\b/.test(l) && WRITES.test(l))
-      .map((l) => l.trim());
-    expect(lines).toEqual([
-      'if ! npm stage publish "$tgz" --provenance --access public --ignore-scripts --registry "$REGISTRY" "--@claudinho:registry=$REGISTRY"; then',
+  it('every npm command in the file is on this list, and `npm stage publish` is the only one that writes to npm', () => {
+    // A list of what may run, not of what may not: npm takes abbreviations (`npm pub`) and aliases (`npm distTag`).
+    // Left out: names and comments, and what an `echo` or a `printf` prints, unless it holds a command substitution.
+    const text = (name: string) =>
+      code(jobs.get(name) as string)
+        .replace(/^ *- name: .*$/gm, '')
+        .replace(/ # .*$/gm, '')
+        .replace(/\\\n\s*/g, ' ')
+        .replace(/echo "(?:[^"\\`$]|\\.|\$(?!\())*"/g, 'echo')
+        .replace(/(echo|printf '[^']*') '[^']*'/g, '$1');
+    const uses = (name: string) =>
+      (text(name).match(/(?<![\w-])(?:npm|npx|pnpm|pnpx|yarn|bunx?|corepack)(?![\w-])[^\n]{0,24}/g) ?? []).map((u) => u.trim().replace(/@[0-9a-f]{5,}.*/, ''));
+    expect(uses('publish')).toEqual([
+      'npm --version)',
+      'npm)")")/.." && pwd -P)',
+      'npm --version)" ]; then',
+      'npm serves a higher version', // the summary's sentence, inside the trap
+      'npm view "$name@$V" version',
+      'npm stage publish "$tgz" --',
+    ]);
+    expect(uses('release')).toEqual([]);
+    expect(uses('mcp-registry')).toEqual(['npm" and .identifier=="@cla', 'npm view @claudinho/mcp@"$V']);
+    expect(uses('build')).toEqual([
+      'pnpm/action-setup',
+      'pnpm', // setup-node's cache
+      'pnpm install --frozen-lockfi',
+      'pnpm -r build',
+      'pnpm -r typecheck',
+      'pnpm -r test',
+      'pnpm lint',
+      'pnpm --filter "@claudinho/$p',
     ]);
     // No explicit tag: npm refuses a version lower than one it serves only when `latest` is its default (measured).
     expect(code(publishJob)).not.toMatch(/--tag\b/);
-    // The build job holds no npm credential; it still has no business publishing.
-    expect(code(buildJob)).not.toMatch(/\bpublish\b/);
   });
 
-  it('no job and no step carries a condition but the two of the Registry job, which skip a version already there', () => {
+  it('no job and no step carries a condition but two steps of the Registry job, which a version already there skips', () => {
     // An `if:` GitHub reads as false skips the step and the job goes on: the Release with no wait before it.
-    const conditions = [...jobs].flatMap(([name, text]) =>
-      text.split('\n').filter((l) => /^\s*(-\s+)?["']?if["']?\s*:/.test(l)).map((l) => `${name}: ${l.trim()}`),
+    const IF = /^\s*(-\s+)?["']?if["']?\s*:/;
+    const all = yml.split('\n').filter((l) => IF.test(l));
+    const byStep = [...jobs].flatMap(([job, text]) =>
+      stepsOf(text).flatMap((st) =>
+        st
+          .split('\n')
+          .filter((l) => IF.test(l))
+          .map((l) => `${job} · ${/- name: (.*)/.exec(st)?.[1]} · ${l.trim()}`),
+      ),
     );
-    expect(conditions).toEqual(Array(2).fill("mcp-registry: if: steps.registry.outputs.exists != 'true'"));
-    for (const [, text] of jobs) for (const st of stepsOf(text)) expect(st.match(/^\s*(-\s+)?if:/gm)?.length ?? 0).toBeLessThanOrEqual(1);
+    const NOT_THERE = "if: steps.registry.outputs.exists != 'true'";
+    expect(byStep).toEqual([
+      `mcp-registry · Wait for npm to serve the version · ${NOT_THERE}`,
+      `mcp-registry · Publish to MCP Registry (GitHub Actions OIDC) · ${NOT_THERE}`,
+    ]);
+    // None outside a step: a job's own condition is in the file and in no step.
+    expect(all).toHaveLength(byStep.length);
+    // Nor another shell, which could drop a step's exit status: every `run` has the runner's own (`bash -e`).
+    expect(code(yml)).not.toMatch(/^\s*(-\s+)?["']?(shell|defaults)["']?\s*:/m);
   });
 
   it('one release at a time: a second tag waits, and never cancels the run that waits for its approval', () => {
     expect(yml).toMatch(/^concurrency:\n {2}group: publish\n {2}cancel-in-progress: false$/m);
+    expect(yml.match(/^\s*["']?concurrency["']?\s*:/gm), 'one for the whole run, none on a job').toHaveLength(1);
   });
 
   it('the release job waits for npm to serve all three versions before it creates the Release', () => {
@@ -1287,7 +1318,7 @@ exit 2
       expect(r.summary).toContain(`| @claudinho/${p}@${V3} | ${sha1} |`);
     }
     // The last line says to approve, once the job got through all three; it names the tag npm shows.
-    expect(r.summary.trimEnd().split('\n').at(-1)).toMatch(/^Approve them on npmjs\.com.*Staged Packages.*`latest`/);
+    expect(r.summary.trimEnd().split('\n').at(-1)).toMatch(/^Approve on npmjs\.com, Staged Packages, each version with a SHASUM above.*`latest`/);
     expect(r.summary).not.toMatch(/[Rr]eject/);
   });
 
@@ -1299,15 +1330,22 @@ exit 2
       expect(r.summary).toContain(`| @claudinho/cli@${V3} |`);
       expect(r.summary).not.toContain('@claudinho/mcp@');
       expect(r.summary).not.toMatch(/^Approve/m);
-      expect(r.summary.trimEnd().split('\n').at(-1)).toMatch(/Do not approve.*[Rr]eject every version of this release/);
+      expect(r.summary.trimEnd().split('\n').at(-1)).toMatch(/Do not approve.*[Rr]eject every version of this release.*higher version.*new version/);
     }
-    expect(refused.summary).not.toContain('@claudinho/core@');
+    expect(refused.summary).toContain(`| @claudinho/core@${V3} | already on npm |`);
   });
 
-  it('every version already served: nothing to approve, and the summary does not ask for it', () => {
+  it('after a partial approval the summary tells what npm already serves from what waits for the approval', () => {
+    const r = publish(releaseDir(), { ON_NPM: '@claudinho/core @claudinho/cli' });
+    expect(r.status, r.out).toBe(0);
+    for (const p of ['core', 'cli']) expect(r.summary).toContain(`| @claudinho/${p}@${V3} | already on npm |`);
+    expect(r.summary).toMatch(/\| @claudinho\/mcp@1\.2\.3 \| [0-9a-f]{40} \|/);
+    expect(r.summary.trimEnd().split('\n').at(-1)).toMatch(/^Approve on npmjs\.com/);
+    // All three served: the summary says there is nothing to approve.
     const none = publish(releaseDir(), { ON_NPM: '@claudinho/core @claudinho/cli @claudinho/mcp' });
     expect(none.status, none.out).toBe(0);
-    expect(none.summary).toBe('');
+    expect(none.summary.match(/already on npm \|/g)).toHaveLength(3);
+    expect(none.summary.trimEnd().split('\n').at(-1)).toBe('Nothing to approve: npm serves all three.');
   });
 
   it('a refusal has one recovery, whatever npm said: reject every version of the release, listed or not, then re-run', () => {
@@ -1324,7 +1362,7 @@ exit 2
       const error = r.out.split('\n').find((l) => l.startsWith('::error::')) ?? '';
       expect(error).toMatch(/npm did not stage @claudinho\/cli@1\.2\.3\b/);
       // Core was staged by this very run, and npm may hold cli though it answered with an error.
-      expect(error).toMatch(/reject EVERY version of this release.*in this run's summary or not.*then re-run this job/);
+      expect(error).toMatch(/reject EVERY version of this release.*in this run's summary or not.*then re-run this job.*higher version.*new version/);
       expect(r.calls).toEqual([VIEW('core'), PUB('core'), VIEW('cli'), PUB('cli')]);
     }
   });
@@ -1400,8 +1438,11 @@ exit 0
           expect(named, `${answers}: ${p}`).toBe(answers[k] !== '200');
         }
         expect(r.error).toMatch(/Staged Packages.*approve.*Re-run failed jobs/);
+        // Approved in the meantime; and past the artifact's 7 days, when the Registry job has nothing to download.
+        expect(r.error).toMatch(/served by now.*Re-run failed jobs/);
+        expect(r.error).toMatch(/7 days.*Re-run all jobs/);
         // A version rejected or gone after it was staged: the wait alone can never pass again.
-        expect(r.error).toMatch(/not there.*reject.*Re-run all jobs/);
+        expect(r.error).toMatch(/[Nn]either.*reject.*Re-run all jobs/);
       }
     }, 60000);
 

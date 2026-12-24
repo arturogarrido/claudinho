@@ -62,8 +62,8 @@ approval on npm are the maintainer's. An agent pushes the tag only when the main
    `gh run list --workflow publish.yml` and read per job with `gh run view <id> --json jobs`; the npm versions with
    their provenance, the GitHub Release and the Registry record checked afterwards. The `release` environment and npm's
    trusted publishers are set as `guides/releasing.md` gives them, in its release-day checklist (steps 1 to 3 once, in
-   their order; step 4 is the approval). When `publish` is green, tell the maintainer to approve, with the SHASUMs from
-   the run's summary. The approval is the maintainer's alone: an agent never gives it.
+   their order; step 4 is the approval). When `publish` is green, tell the maintainer to approve what the run's
+   summary lists with a SHASUM (nothing, when it says so). The approval is the maintainer's alone: an agent never gives it.
 10. The maintainer's machine on the new version: `guides/releasing.md` step 4, as written there (the CLI with the
     installer that owns the `claudinho` that runs, the plugin with its read-back on `main`'s version and a reload,
     the MCP server's installed copies if any), each installed version read back with the command step 4 names. None

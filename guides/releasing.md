@@ -53,13 +53,16 @@ checklist step 3.
    under a `v*` tag could publish that package with no approval on npm. While the reviewer stays, "Prevent
    self-review" stays off: you push the tag, so with it on nobody could approve.
 4. Each release: tag it (release step 3 below). When the `publish` job is green, open npmjs.com →
-   Staged Packages. For each of the three, compare the version, the tag (`latest`) and the SHASUM with the
-   summary of the run's newest attempt, then approve them with 2FA (they can be selected together). npm can
-   keep the approval disabled while it validates a version: refresh the page. Then watch `release` and
-   `mcp-registry`. Finish or abandon one release before you tag the next.
+   Staged Packages. The summary of the newest attempt that ran `publish` has a row for each of the three: a SHASUM, which
+   waits for you, or "already on npm", which does not. For each one that waits, compare the version, the tag
+   (`latest`) and the SHASUM, and see that no person's login staged it (npm's record of a staged version
+   names its actor); then approve them with 2FA (they can be selected together). npm can keep the approval
+   disabled while it validates a version: refresh the page. Then watch `release` and `mcp-registry`. Finish or
+   abandon one release before you tag the next.
 
-The same SHASUM is the same file, so what npm publishes is what the run staged. It does not say the code is
-right, and a run that was itself tampered with prints its own sums.
+The same SHASUM is the same file, so what npm publishes is what the run staged. It does not name the staging
+itself (the job's log does: `staged with id`, which `npm stage view <id>` shows from a maintainer's
+login), it does not say the code is right, and a run that was itself tampered with prints its own sums.
 
 What npm does with a staged version (measured on Dec 23, 2026, npm 11.21.3, on a throwaway version that
 was rejected): the public registry answers 404 for the version and its tarball; staging the same version again is
@@ -78,7 +81,8 @@ its answer. No job can list or reject what is staged. So the recovery is the sam
    - `You cannot publish over the previously published versions`: the version is on npm, and the job's
      own lookup (`npm view`) missed it. Nothing to fix.
    - `Cannot implicitly apply the "latest" tag`: npm serves a higher version, and refuses to move `latest`
-     back (it does so only because the job passes no `--tag`). Cut a new version instead.
+     back. Cut a new version instead. (npm says so only because the job passes no `--tag`, and only when its
+     own lookup answers and the higher version is not deprecated: never count on it to stop an old release.)
    - Authentication: the publisher's owner, repository, workflow file or environment on npm is wrong, or
      the publisher is gone. One that was deleted and added again must "complete its first successful
      publish within 2 days" (npm's documentation; whether a staged version counts before it is approved is
@@ -100,9 +104,9 @@ whose artifact is gone: "Re-run all jobs" finishes it once the three are on npm 
 **To abandon a release that is staged**, reject the three versions, then cancel the run. A staged version left
 behind keeps the tag `latest`: approved after a newer release, it could move `latest` back, so reject it, never
 leave it. The workflow runs one release at a time: a second tag's run waits until the first run ends.
-GitHub keeps one waiting run, so a third tag cancels the second's: "Re-run all jobs" on it when its turn
-comes. After a newer version is out, never approve or re-run an older release: its GitHub Release would be marked
-"Latest" too.
+GitHub keeps one waiting run, so a third tag cancels the second's. Do not re-run that one: the third release is
+the newer version, and it carries the second's changes. After a newer version is out, never approve or re-run
+an older release: its GitHub Release would be marked "Latest" too.
 
 **What the public registry serves** is asked of it directly, never of this machine's npm, whose configuration
 or cache can answer in its place:
