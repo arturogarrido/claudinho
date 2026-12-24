@@ -57,7 +57,7 @@ claudinho init codex --remove
 ```
 
 Removal leaves the shared experimental feature setting as it was, for other providers. The registration uses absolute Node
-and CLI paths: if an upgrade moves either installation, check the `[mcp_servers.claudinho-footer]` table in `$CODEX_HOME/config.toml`, then delete
+and CLI paths: if an upgrade moves either installation, check the `claudinho-footer` entry under `mcp_servers` in `$CODEX_HOME/config.toml`, then delete
 it by hand if you intend to replace that old registration, and rerun setup.
 If setup reports a config/version error, fix the configuration in Codex and retry. A write timeout is uncertain:
 inspect the registration and rerun setup to confirm. Setup never retries a conflicting write automatically.
