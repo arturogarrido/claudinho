@@ -61,9 +61,8 @@ only field by field (a value that fails its grammar is no saved choice, never a 
 
 Requests are anonymous GETs, with no account and no credentials. Claudinho sets two headers,
 `Accept` and a product `User-Agent` (the Node.js runtime adds its standard ones, such as `host`,
-`accept-language` and `accept-encoding`): `claudinho/<version> (+https://github.com/arturogarrido/claudinho)` to ESPN,
-the version being the requesting package's, and the fixed `claudinho/0.0 (+…)` to Polymarket. They
-do carry the parameters a
+`accept-language` and `accept-encoding`): `claudinho/<version> (+https://github.com/arturogarrido/claudinho)`,
+the version being the requesting package's, to both hosts. The requests do carry the parameters a
 lookup needs: the requested date, and the competition slug (from `--competition`,
 `CLAUDINHO_COMPETITION`, an MCP tool's `competition` argument, or the saved choice in
 `config.json`, which selects the ESPN competition path; an alias resolves to its slug offline, and a value that is neither an alias
