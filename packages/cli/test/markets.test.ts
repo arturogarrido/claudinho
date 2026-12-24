@@ -265,7 +265,8 @@ describe('cmdMarkets — the header follows the flags setting, on each of its th
   afterEach(() => vi.unstubAllEnvs());
 
   it.each(forms)('markets %s', async (_form, target, team) => {
-    const printed = async (flags: string, terminal: string) => {
+    // `undefined` is a variable that is not set, which is what a user who chose nothing has.
+    const printed = async (flags: string | undefined, terminal: string | undefined) => {
       vi.stubEnv('CLAUDINHO_FLAGS', flags);
       vi.stubEnv('TERM_PROGRAM', terminal);
       writes = [];
@@ -275,10 +276,10 @@ describe('cmdMarkets — the header follows the flags setting, on each of its th
     expect(m.home.flag).toBeTruthy();
     expect(m.away.flag).toBeTruthy();
     // Drawn where the terminal can, and wherever they are asked for.
-    expect(await printed('', '')).toContain(flagged);
+    expect(await printed(undefined, undefined)).toContain(flagged);
     expect(await printed('on', 'WarpTerminal')).toContain(flagged);
     // Off by the setting, and in a terminal that cannot draw them: the names alone, and no flag on any line.
-    for (const [flags, terminal] of [['off', ''], ['', 'WarpTerminal']] as const) {
+    for (const [flags, terminal] of [['off', undefined], [undefined, 'WarpTerminal']] as const) {
       const said = await printed(flags, terminal);
       expect(said).toContain(plain);
       expect(said).not.toMatch(/\p{RI}|\u{1F3F4}/u);
