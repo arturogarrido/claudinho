@@ -1,6 +1,7 @@
 /**
  * `scripts/release-qa.sh` renders every surface against the live feed, so no
- * test runs it. What it DECIDES about the competition is in
+ * test runs it on the real CLI (`release-qa-sample.test.ts` runs it on stubs,
+ * for its two sample checks). What it DECIDES about the competition is in
  * `scripts/release-qa-lib.mjs` (0.11 · 2.5a), and is run here offline:
  *   - the default mode FOLLOWS the World Cup in a config directory the script
  *     creates for the run (2.5b: nothing chosen is no competition), so the

@@ -174,10 +174,13 @@ describe('the plugin demo (development only)', () => {
   });
 });
 
+/** For the cases that run the demo's scripts, some of them several times: one has passed vitest's 5 s default on macOS CI. */
+const SCRIPT_RUNS_MS = 60_000;
+
 // The script itself, run into temporary folders. Most cases never ask `claude` (PLUGIN_DEMO_NO_VALIDATE), so they need
 // only bash, mkdir and cp; a Windows checkout has no such shell on every runner, and the script is a development tool
 // for the machine that has the desktop app.
-describe.skipIf(process.platform === 'win32')('scripts/plugin-demo.sh, run', () => {
+describe.skipIf(process.platform === 'win32')('scripts/plugin-demo.sh, run', { timeout: SCRIPT_RUNS_MS }, () => {
   const SCRIPT = join(ROOT, 'scripts/plugin-demo.sh');
   const ENV: NodeJS.ProcessEnv = { ...process.env, PLUGIN_DEMO_NO_VALIDATE: '1' };
   const at = (cwd: string, name: string, env: NodeJS.ProcessEnv = ENV) => spawnSync('bash', [SCRIPT, name], { cwd, encoding: 'utf8', timeout: 20_000, env });
@@ -352,7 +355,7 @@ describe.skipIf(process.platform === 'win32')('scripts/plugin-demo.sh, run', () 
 // The demo's kit runner, run in a copy of the folders it reads, with a fake `claude` on PATH that records the
 // folder it was handed and exits as told: what the script refuses, what it hands the kit, its status and its cleanup.
 // The kit's own cases run under the real `claude` in CI's plugin job, never here.
-describe.skipIf(process.platform === 'win32')('scripts/plugin-demo-test.sh, run', () => {
+describe.skipIf(process.platform === 'win32')('scripts/plugin-demo-test.sh, run', { timeout: SCRIPT_RUNS_MS }, () => {
   /** Every folder a case staged, removed when the cases are done. */
   const bases: string[] = [];
   afterAll(() => {

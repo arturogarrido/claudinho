@@ -217,7 +217,7 @@ if ! grep -q "Round of 32" <<<"$BR_EN" || grep -qi "degraded\|feed.*down\|unreac
   printf '  \033[33m⚠ SKIP\033[0m  feed degraded/unreachable — eyeball the sections above manually\n'
   SKIP=4
 else
-  DATE_EN="$BR_EN"; DATE_UTC="$BR_UTC"; DATE_TYO="$BR_TYO"
+  DATE_EN="$BR_EN"; DATE_UTC="$BR_UTC"; DATE_TYO="$BR_TYO"; DATE_CHECKS=1
   # Once every tie is FT, the live output has no scheduled kickoff to exercise.
   # Fall back to one deterministic scheduled tie through the artifact about to
   # ship. CLI override mode cannot make that claim about the global install.
@@ -230,16 +230,18 @@ else
       printf '  \033[33m⚠ SKIP\033[0m  bracket calendar-date check (no scheduled live tie; local core artifact unavailable)\n'
       printf '  \033[33m⚠ SKIP\033[0m  bracket timezone check (no scheduled live tie; local core artifact unavailable)\n'
       SKIP=$((SKIP+2))
-      DATE_EN=""
+      DATE_CHECKS=0
     fi
   fi
   # T1: bracket kickoffs show a CALENDAR DATE (month), not a bare weekday (0.8.4)
-  if [ -n "$DATE_EN" ]; then
+  # A render that printed nothing FAILS its check: it shows no month, and it is
+  # no other time zone's render.
+  if [ "$DATE_CHECKS" = 1 ]; then
     grep -qE "(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)" <<<"$DATE_EN" \
       && check ok  "bracket kickoffs show a calendar month (unambiguous over the 3-week span)" \
       || check no  "bracket kickoffs show a calendar month (unambiguous over the 3-week span)"
     # T2: tz is actually threaded into the rendered date/time (0.8.4 MCP miss)
-    [ "$DATE_UTC" != "$DATE_TYO" ] \
+    [ -n "$DATE_UTC" ] && [ -n "$DATE_TYO" ] && [ "$DATE_UTC" != "$DATE_TYO" ] \
       && check ok  "bracket output differs UTC vs Asia/Tokyo (tz threaded into rendering)" \
       || check no  "bracket output differs UTC vs Asia/Tokyo (tz threaded into rendering)"
   fi
