@@ -57,10 +57,11 @@ checklist step 3.
    waits for you, or "already on npm", which does not. For each one that waits, compare the version, the tag
    (`latest`) and the SHASUM, and see that no person's login staged it (npm's record of a staged version
    names its actor). Then match its staging ID with the one the `publish` job's log prints after `staged with
-   id` (`npm stage list @claudinho/core`, from your login, lists it): it tells you this is the staging this
-   run waits for, not one left by an earlier run. Then approve them with 2FA (they can be selected together). npm can keep the approval
-   disabled while it validates a version: refresh the page. Then watch `release` and `mcp-registry`. Finish or
-   abandon one release before you tag the next.
+   id`: this is the staging this run waits for, not one left by an earlier run. From your login,
+   `npx -y npm@11 stage list @claudinho/core` lists the ID (`cli` and `mcp` alike; `npm stage` needs npm
+   11.15.0 or later, and Node 22's npm has no such command). Then approve them with 2FA (they can be selected
+   together). npm can keep the approval disabled while it validates a version: refresh the page. Then watch
+   `release` and `mcp-registry`. Finish or abandon one release before you tag the next.
 
 The same SHASUM is the same file, so what npm publishes is what the run staged. It does not say the code is
 right, and a run that was itself tampered with prints its own sums.
@@ -93,8 +94,8 @@ its answer. No job can list or reject what is staged. So the recovery is the sam
      not documented): add it just before the release, and approve the same day.
 3. "Re-run failed jobs". A version already on npm is skipped, and the rest is staged again.
 
-**When the `release` job fails after its hour**, look for each version its error names under Staged Packages and
-on the public registry (the command below). The first of these that is true decides:
+**When the `release` job fails after its hour**, look for all three versions, not only those its error names, under
+Staged Packages and on the public registry (the command below). The first of these that is true decides:
 
 1. ANY of them is in neither place: it was rejected, or npm dropped it. Approve nothing, reject the others still
    staged, then "Re-run all jobs", which builds and stages again what is not on npm. One that was published and then
