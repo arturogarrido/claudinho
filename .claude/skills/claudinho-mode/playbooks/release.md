@@ -1,7 +1,8 @@
 # Playbook: release
 
-The version bump, the gate, the live pass, and the watch of the publish. The tag and the publish are the
-maintainer's: never a tag or a publish by an agent.
+The version bump, the gate, the live pass, and the watch of the publish. The tag and the
+approval on npm are the maintainer's. An agent pushes the tag only when the maintainer told it to, for that release
+(step 9), and never approves or publishes on npm.
 
 ## Steps
 
@@ -51,7 +52,8 @@ maintainer's: never a tag or a publish by an agent.
    tag on the branch's head publishes nothing), then on a ref that is not a `refs/tags/v*` tag, then on a version
    tag that is not every package's version, all before the install, then gates on build, typecheck, test and lint,
    all in its `build` job. A failed run is retried on the same
-   tag with `gh run rerun <id> --failed`. The build's artifact is kept 7 days: after them a re-run that does not
+   tag with `gh run rerun <id> --failed`; when `publish` failed, only after the maintainer rejected every staged version
+   of the release on npm (the guide's "When the `publish` job fails"). The build's artifact is kept 7 days: after them a re-run that does not
    include `build` fails at the download, and `gh run rerun <id>` (all jobs) rebuilds it. GitHub re-runs a run for 30
    days after it first ran and at most 50 times; past either, stop and ask the maintainer. Then watch the publish workflow on the tag
    (`.github/workflows/publish.yml`): its four jobs, `build`, `publish` (it stages the three versions on
@@ -97,10 +99,11 @@ head's CI per job; every later push is this line.
 
 ## Reply
 
-A status ends Running, Blocked on you (the tag, the publish) or Done. The run ends with a
+A status ends Running, Blocked on you (the tag, the approval on npm) or Done. The run ends with a
 numbered "What I need from you": per item the context, the options, the recommendation and the default.
 
 ## Ask
 
-- Merge the release PR at the confirmed head, then push the tag on the merge commit `main` carries (step 9).
+- Merge the release PR at the confirmed head, then push the tag on the merge commit `main` carries, or tell the agent
+  to (step 9); then approve the three versions on npm.
 - Anything `pnpm release:qa` showed that the maintainer should eyeball before the tag.

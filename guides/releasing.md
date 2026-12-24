@@ -25,7 +25,7 @@ installs nothing: it downloads the artifact, refuses any file `build`'s sums do 
 match, passes each tarball through a shape filter (the layout `pnpm pack` writes and nothing else),
 reads its manifest with the same call `npm stage publish` makes, from the pacote inside the npm that
 stages it (so what it checks is what npm reads), refuses a manifest that is not the tag's package
-and version with `publishConfig` exactly `{"access":"public"}`, and runs `npm stage publish <tarball>
+and version with `publishConfig` exactly `{"access":"public"}` and no `tag` key, and runs `npm stage publish <tarball>
 --provenance --ignore-scripts` with the registry, global and scoped, on the command line, from an
 empty directory of its own, for core, then cli, then mcp
 (Node 24: `npm stage` needs npm 11.15.0 or later, newer than Node 22's). Its summary lists each
@@ -48,15 +48,18 @@ checklist step 3.
    authentication and disallow bypass 2fa tokens". Trusted publishers keep working under it (npm says
    so on the page). Delete any npm access token that is no longer used.
 3. Only after checklist steps 1 and 2 on all three packages: GitHub, repository Settings → Environments →
-   `release`. Keep the tag rule `v*` (under "Selected branches and tags", no branch) and remove the required reviewer. While any
-   publisher still allows direct `npm publish`, the reviewer stays: a changed workflow under a `v*` tag
-   could publish that package with no approval on npm.
+   `release`. Keep the tag rule `v*` (under "Selected branches and tags", no branch) and remove the required
+   reviewer. While any publisher still allows direct `npm publish`, the reviewer stays: a changed workflow
+   under a `v*` tag could publish that package with no approval on npm. While the reviewer stays, "Prevent
+   self-review" stays off: you push the tag, so with it on nobody could approve.
 4. Each release: tag it (release step 3 below). When the `publish` job is green, open npmjs.com →
-   Staged Packages, compare each version's SHASUM with the run's summary, and approve the three with
-   2FA (they can be selected together). Then watch `release` and `mcp-registry`.
+   Staged Packages. For each of the three, compare the version, the tag (`latest`) and the SHASUM with the
+   summary of the run's newest attempt, then approve them with 2FA (they can be selected together). npm can
+   keep the approval disabled while it validates a version: refresh the page. Then watch `release` and
+   `mcp-registry`. Finish or abandon one release before you tag the next.
 
-The SHASUM says that what waits on npm is what THIS run staged. It does not say the code is right, and a
-run that was itself tampered with prints its own sums.
+The same SHASUM is the same file, so what npm publishes is what the run staged. It does not say the code is
+right, and a run that was itself tampered with prints its own sums.
 
 What npm does with a staged version (measured on Dec 23, 2026, npm 11.21.3, on a throwaway version that
 was rejected): the public registry answers 404 for the version and its tarball; staging the same version again is
@@ -64,28 +67,44 @@ refused with E409 and the words `Cannot stage previously published version`, tho
 once rejected, the same version can be staged again, so a rejection costs no version number. Not
 documented by npm: how long a staged version waits.
 
-The job stages the three packages one at a time (core, then cli, then mcp) with no rollback, and the
-first failure stops it. When it fails:
+**When the `publish` job fails**, it has staged none, some or all of the three: it stages them one at a time
+(core, then cli, then mcp), stops at the first failure, undoes nothing, and npm can take a version and lose
+its answer. No job can list or reject what is staged. So the recovery is the same for every error:
 
-- **On E409:** the version is already staged, by an earlier attempt of the same release, or already
-  published. No job can list or reject what is staged. Reject every version of this release under Staged
-  Packages, then "Re-run failed jobs". A version that IS on npm is skipped by the job's own lookup
-  (`npm view <name>@<version> version`); when npm serves it but that lookup did not print it (an error, or a
-  version approved moments ago), the same E409 appears and there is nothing to reject: re-run.
-- **On any other error after some versions were staged:** the summary lists those. Do not approve them.
-  Reject them, fix the cause, then "Re-run failed jobs".
-- **On authentication:** the publisher's owner, repository, workflow file or environment on npm is wrong,
-  or the publisher is gone. A publisher that was deleted and added again must "complete its first
-  successful publish within 2 days" (npm's documentation; whether a staged version counts before it is
-  approved is not documented): add it just before the release, and approve the same day.
+1. On npmjs.com, Staged Packages, reject EVERY version of this release, listed in the run's summary or not.
+2. Fix the cause, if there is one:
+   - `Cannot stage previously published version` (E409): the version was still staged; the rejection was the
+     fix. If it comes back right after a rejection, wait a minute.
+   - `You cannot publish over the previously published versions`: the version is on npm, and the job's
+     own lookup (`npm view`) missed it. Nothing to fix.
+   - `Cannot implicitly apply the "latest" tag`: npm serves a higher version, and refuses to move `latest`
+     back (it does so only because the job passes no `--tag`). Cut a new version instead.
+   - Authentication: the publisher's owner, repository, workflow file or environment on npm is wrong, or
+     the publisher is gone. One that was deleted and added again must "complete its first successful
+     publish within 2 days" (npm's documentation; whether a staged version counts before it is approved is
+     not documented): add it just before the release, and approve the same day.
+3. "Re-run failed jobs". A version already on npm is skipped, and the rest is staged again.
 
-When the `release` job fails after its hour, approve what its error names, then "Re-run failed jobs": it waits
-again, and `publish` is not run again. Approve all three or none: cli and mcp are built from the same commit as
-core. To abandon a release that is staged, reject the three versions and cancel the run. A staged version
-left behind keeps the dist-tag it was staged with (`latest`): approved after a newer release, it
-could move `latest` back, so reject it, never leave it.
+**When the `release` job fails after its hour**, look at Staged Packages:
 
-What the public registry serves is asked of it directly, never of this machine's npm, whose configuration
+- What its error names is still there: approve it, then "Re-run failed jobs". The job waits again;
+  `publish` is not run again.
+- What its error names is not there, and the public registry (the command below) does not serve it: it was rejected, or
+  npm dropped it. Reject the others still staged, then "Re-run all jobs", which builds and stages
+  again what is not on npm.
+- The public registry serves all three: "Re-run failed jobs".
+
+More than 7 days after the build, "Re-run failed jobs" makes the GitHub Release and then fails in `mcp-registry`,
+whose artifact is gone: "Re-run all jobs" finishes it once the three are on npm (release step 3 below).
+
+**To abandon a release that is staged**, reject the three versions, then cancel the run. A staged version left
+behind keeps the tag `latest`: approved after a newer release, it could move `latest` back, so reject it, never
+leave it. The workflow runs one release at a time: a second tag's run waits until the first run ends.
+GitHub keeps one waiting run, so a third tag cancels the second's: "Re-run all jobs" on it when its turn
+comes. After a newer version is out, never approve or re-run an older release: its GitHub Release would be marked
+"Latest" too.
+
+**What the public registry serves** is asked of it directly, never of this machine's npm, whose configuration
 or cache can answer in its place:
 `r=$(curl -sSf https://registry.npmjs.org/@claudinho%2Fcore) && printf '%s' "$r" | jq -r '.versions | keys[]'`
 (`cli` or `mcp` in place of `core`) prints the versions it serves for that package. A command that prints no list is
@@ -195,16 +214,17 @@ Then the tag on `origin` decides first:
   four jobs). A local tag elsewhere would stop a later `git tag`: `git tag -d vX.Y.Z` removes it.
 - **`origin` has the tag elsewhere** (an earlier bare `git tag` was pushed): stop; the step ends
   here. Moving a pushed tag is the maintainer's decision, never an agent's: the tag is public, and
-  the workflow may already have published from it (a commit on `main` passes its check).
+  the workflow may already have staged from it (a commit on `main` passes its check), and an approval on
+  npm may have published what it staged. Approve nothing from it meanwhile.
   Deleting the local tag does not get past it. In a clone that fetches tags (git's default) and
   holds the tag's commit (the release worktree holds the release branch's head), the block's fetch
   brings the tag back and `git tag` stops; in any other clone `git tag` succeeds and the push is
   rejected because the tag already exists on `origin`. What the maintainer reads before deciding:
-  the publish run on the tag (`gh run list --workflow publish.yml --branch vX.Y.Z`), whether npm has
-  the version, for each of the three packages (the versions list of the public registry, by the command in
-  checklist step 2, for `core`, `cli` and `mcp`: the version is in a list or it is not; the workflow
-  publishes them one at a time, so one can be on npm while another is not), and the GitHub Release
-  (`gh release view vX.Y.Z`).
+  the publish run on the tag (`gh run list --workflow publish.yml --branch vX.Y.Z`); what is staged, on
+  npmjs.com, Staged Packages (the public registry does not show it, and it would refuse the next tag's
+  staging of the same version); which of `core`, `cli` and `mcp` the public registry serves at that version
+  (the command under "What the public registry serves", above: each can be approved on its own); and the
+  GitHub Release (`gh release view vX.Y.Z`).
 - **`origin` has no tag, and the local tag is on the merge commit** (the push failed):
   `git push origin refs/tags/vX.Y.Z:refs/tags/vX.Y.Z`.
 - **`origin` has no tag, and the local tag is elsewhere:** `git tag -d vX.Y.Z`, then run the block
@@ -294,19 +314,18 @@ binary is pinned by version + sha256 in the workflow; bump both together from th
 
 **Lessons (learned the hard way):**
 - npm deprecated classic "Automation" tokens — use **trusted publishing**, not a token.
-- A brand-new package can't have a trusted publisher pre-configured; its **first** publish must be
-  a manual `pnpm -F @claudinho/<pkg> publish --access public` (enter OTP), then add its trusted
-  publisher for later releases.
-- Account 2FA set to "Authorization and writes" forces an OTP that CI can't supply; trusted
-  publishing (OIDC) sidesteps it entirely.
+- A brand-new package can't have a trusted publisher pre-configured: its first version was published by
+  hand, from the maintainer's own login, and its trusted publisher added afterwards.
+- Account 2FA set to "Authorization and writes" forces an OTP that CI can't supply. Trusted publishing
+  (OIDC) needs none to stage; the approval on npm is where the 2FA is given.
 - The credential and the dependencies never share a job (a security review, Nov 10, 2026): when one
   job installed and ran every dev dependency while holding `id-token: write`, a compromised
   dependency arriving in a merged bump could have published any version of the three packages with
   valid provenance. `packages/core/test/publish-workflow.test.ts` refuses a job that holds
   `id-token: write` and checks out the repository, installs anything, or runs a file. The artifact
   is data to those jobs, never configuration: npm applies any config key a manifest's
-  `publishConfig` holds, so the publish job refuses a `publishConfig` other than
-  `{"access":"public"}`, passes the registry on the command line, and runs npm outside the artifact's
+  `publishConfig` holds, and takes the dist-tag from a manifest's `tag` key, so the publish job refuses a
+  `publishConfig` other than `{"access":"public"}` and any `tag` key, passes the registry on the command line, and runs npm outside the artifact's
   directory. The manifest it checks is read by npm's own reader (`pacote.manifest`, the call `npm
   stage publish` makes for a tarball), after a filter that refuses any archive `pnpm pack` does not write:
   a second reader of the same bytes was bypassed twice in review (a config key, then a second

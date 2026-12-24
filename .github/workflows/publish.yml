@@ -9,7 +9,9 @@ name: Publish
 #          the release branch's own commit (AGENTS.md "Releasing" step 3 gives the
 #          commands). There is no manual trigger: a failed run is retried with
 #          "Re-run failed jobs" (`gh run rerun <id> --failed`) on the same tag, and
-#          every step skips what npm, the Release or the Registry already serves.
+#          every job skips what npm, the Release or the Registry already serves.
+#          A version that is staged and not approved is not skipped: npm refuses
+#          to stage it again until it is rejected (guides/releasing.md).
 #
 # Four jobs, so the npm credential never sits beside the repository's code or
 # its dependencies:
@@ -44,8 +46,8 @@ name: Publish
 #   See https://docs.npmjs.com/trusted-publishers.
 #
 # Prerequisites:
-#   - The repository must be PUBLIC — trusted publishing and provenance both
-#     require a publicly verifiable source.
+#   - The repository must be PUBLIC: provenance, which every version is staged
+#     with, requires a publicly verifiable source.
 #   - The GitHub environment `release` exists with its rule (tags `v*` only). It
 #     needs no required reviewer once no trusted publisher allows direct
 #     `npm publish`: the approval is npm's. A run that names an environment
@@ -54,6 +56,13 @@ name: Publish
 on:
   push:
     tags: ["v*"]
+
+# One release at a time: a second tag's run waits for the first to end, its hour
+# for the approval included. (GitHub keeps one waiting run a group: a third tag
+# cancels the second's, guides/releasing.md.)
+concurrency:
+  group: publish
+  cancel-in-progress: false
 
 # No job inherits a permission: each job below states the least it needs.
 permissions: {}
@@ -271,7 +280,13 @@ jobs:
       #      this guard reads is what npm reads, by construction. It must name
       #      the package, the tag's version and `publishConfig` exactly
       #      `{"access":"public"}` (npm applies any config key a publishConfig
-      #      holds, so a registry or a proxy there would steer the OIDC exchange).
+      #      holds, so a registry or a proxy there would steer the OIDC exchange),
+      #      and it must hold no `tag` key (npm takes a manifest's `tag` before
+      #      its own: libnpmpublish, `manifest.tag || defaultTag`).
+      # No `--tag`: the default is `latest`, and only for the default does npm
+      # refuse a version lower than one it serves (measured, npm 11.21.3: an
+      # explicit `--tag latest` stages it), so an old release cannot take
+      # `latest` back.
       # npm then runs in an empty directory this step makes (no project .npmrc
       # or package.json of the build's), with the registry, global and scoped,
       # on the command line (a CLI flag wins over publishConfig) and
@@ -281,11 +296,13 @@ jobs:
       # duplicate itself). The first failure stops the loop: cli and mcp are
       # never staged without core. A version already STAGED is refused too, with
       # npm's words for a published one ("Cannot stage previously published
-      # version", E409, measured with npm 11.21.3), and this job cannot tell the
-      # two apart, list what is staged or reject it (npm wants a person's login
-      # for that): the error says what the maintainer does. The summary lists
-      # each staged version with the sha1 of its file, the SHASUM npm shows the
-      # person who approves. npm signs the provenance attestation with this job's OIDC
+      # version", E409, measured with npm 11.21.3), and npm can take a version
+      # and lose its answer; this job can neither list nor reject what is staged
+      # (npm wants a person's login for that). So every failure has one recovery,
+      # which the error and the run's summary say: reject every version of the
+      # release on npm, then re-run. The summary lists each version staged with
+      # the sha1 of its file, the SHASUM npm shows the person who approves, and
+      # asks for the approval only once the loop got through all three. npm signs the provenance attestation with this job's OIDC
       # token: it names this run of publish.yml at the tag's commit, the run that
       # built the tarball. No wait here: the release job waits for the approval.
       - name: Stage on npm with provenance
@@ -346,10 +363,12 @@ jobs:
           const npa = require(npmDir + "/node_modules/npm-package-arg");
           pacote.manifest(npa(tgz), { cache, fullMetadata: true, fullReadJson: true }).then((m) => {
             const pc = JSON.stringify(m.publishConfig ?? null);
-            console.log(pc === "{\"access\":\"public\"}" ? `${m.name}@${m.version}` : `${m.name}@${m.version} with publishConfig ${pc}`);
+            const tag = Object.hasOwn(m, "tag") ? ` and a tag key` : "";
+            console.log(pc === "{\"access\":\"public\"}" && !tag ? `${m.name}@${m.version}` : `${m.name}@${m.version} with publishConfig ${pc}${tag}`);
           }, (e) => { console.error(e.message); process.exit(1); });
           '
           staged=0
+          trap '[ "$?" = 0 ] || printf "\n%s\n" "**Incomplete.** Do not approve anything yet: on npmjs.com, Staged Packages, reject every version of this release, listed above or not, then re-run the publish job." >> "$GITHUB_STEP_SUMMARY"' EXIT
           for p in core cli mcp; do
             name="@claudinho/$p"
             base="claudinho-$p-$V.tgz"
@@ -357,23 +376,26 @@ jobs:
             node -e "$SHAPE" "$tgz" || { echo "::error::$base is not a tarball of the shape the build packs"; exit 1; }
             got=$(node -e "$MANIFEST" "$NPM_DIR" "$tgz" "$CACHE") || { echo "::error::npm's reader could not read $base"; exit 1; }
             if [ "$got" != "$name@$V" ]; then
-              echo "::error::$base holds $got, not $name@$V with publishConfig {\"access\":\"public\"}"; exit 1
+              echo "::error::$base holds $got, not $name@$V with publishConfig {\"access\":\"public\"} and no tag key"; exit 1
             fi
             if [ "$(npm view "$name@$V" version --registry "$REGISTRY" "--@claudinho:registry=$REGISTRY" --fetch-timeout=20000 --fetch-retries=1 2>/dev/null || true)" = "$V" ]; then
               echo "$name@$V is already on npm; skipping"
               continue
             fi
-            if ! npm stage publish "$tgz" --provenance --access public --ignore-scripts --registry "$REGISTRY" "--@claudinho:registry=$REGISTRY"; then
-              echo "::error::npm did not stage $name@$V (its own error is above). On E409 the version is already staged, or already published: if it is staged, reject it on npmjs.com under Staged Packages, with every other version an earlier attempt of this release staged, then re-run this job"; exit 1
-            fi
             read -r shasum _ < <(sha1sum "$tgz")
+            if ! npm stage publish "$tgz" --provenance --access public --ignore-scripts --registry "$REGISTRY" "--@claudinho:registry=$REGISTRY"; then
+              echo "::error::npm did not stage $name@$V (its own error is above). Whatever it said: on npmjs.com, Staged Packages, reject EVERY version of this release, listed in this run's summary or not, fix the cause if there is one, then re-run this job"; exit 1
+            fi
             if [ "$staged" = 0 ]; then
-              { echo '### Staged on npm: approve them on npmjs.com, Staged Packages'; echo; echo '| Version | SHASUM |'; echo '| --- | --- |'; } >> "$GITHUB_STEP_SUMMARY"
+              { echo '### Staged on npm'; echo; echo '| Version | SHASUM |'; echo '| --- | --- |'; } >> "$GITHUB_STEP_SUMMARY"
             fi
             staged=$((staged + 1))
             echo "| $name@$V | $shasum |" >> "$GITHUB_STEP_SUMMARY"
             echo "staged $name@$V, shasum $shasum"
           done
+          if [ "$staged" -gt 0 ]; then
+            printf '\n%s\n' 'Approve them on npmjs.com, Staged Packages, each with the SHASUM above and the tag `latest`.' >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   # Wait for the maintainer's approval on npm, then create the GitHub Release
   # for this tag so the repo's "Latest release" tracks npm (this used to be a manual step and silently lapsed after
@@ -389,32 +411,33 @@ jobs:
       contents: write # create the GitHub Release for the tag (the "Latest" marker)
     steps:
       # npm gives a workflow no way to ask about a staged version, so the job
-      # asks the PUBLIC registry for each version (HTTP 200; a staged one is a
-      # 404, measured) until npm serves all three. Only 200 counts: any other
-      # answer, or none, is asked again. Each version is asked for until it is
-      # served, then no more. Past the hour the job fails, the Release and the
-      # Registry record are not made, and "Re-run failed jobs" waits again: it
-      # does not run the publish job, which succeeded.
+      # asks the PUBLIC registry for the three versions (a staged one is a 404,
+      # measured) until ONE round finds all three: an HTTP 200 to a request curl
+      # completed. Any other answer, or none, and the next round asks for all
+      # three again. Past the hour the job fails, and neither the Release nor the
+      # Registry record is made. "Re-run failed jobs" then waits again (it does
+      # not run the publish job, which succeeded), so it helps only while every
+      # version is still staged or approved: one that was rejected has to be
+      # staged again, by "Re-run all jobs".
       - name: Wait for the approval on npm
         run: |
           set -euo pipefail
           V=${GITHUB_REF_NAME#v}
           DEADLINE=$((SECONDS + 3600))
-          left="core cli mcp"
           while :; do
-            missing="" why=""
-            for p in $left; do
-              CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "https://registry.npmjs.org/@claudinho%2F$p/$V") || true
-              if [ "$CODE" = 200 ]; then echo "npm serves @claudinho/$p@$V (${SECONDS}s)"; continue; fi
-              missing="$missing $p" why="$why @claudinho/$p@$V (HTTP $CODE)"
+            missing=""
+            for p in core cli mcp; do
+              RC=0
+              CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "https://registry.npmjs.org/@claudinho%2F$p/$V") || RC=$?
+              if [ "$CODE" = 200 ] && [ "$RC" = 0 ]; then continue; fi
+              missing="$missing @claudinho/$p@$V (HTTP $CODE, curl exit $RC)"
             done
-            left=$missing
-            if [ -z "$left" ]; then exit 0; fi
+            if [ -z "$missing" ]; then echo "npm serves core, cli and mcp at $V (${SECONDS}s)"; exit 0; fi
             if [ "$SECONDS" -ge "$DEADLINE" ]; then break; fi
-            echo "waiting for$why; ${SECONDS}s"
+            echo "waiting for$missing; ${SECONDS}s"
             sleep 30
           done
-          echo "::error::npm does not serve$why after ${SECONDS}s. Approve what is missing on npmjs.com under Staged Packages, then use \"Re-run failed jobs\" on this run"; exit 1
+          echo "::error::npm does not serve$missing after ${SECONDS}s. If they are on npmjs.com under Staged Packages, approve them, then use \"Re-run failed jobs\". If one is not there and not published, reject the others still staged, then use \"Re-run all jobs\""; exit 1
 
       - name: Create GitHub Release
         env:
@@ -525,7 +548,7 @@ jobs:
 
       # The Registry validates the npm pin by fetching
       # https://registry.npmjs.org/@claudinho%2Fmcp/<version> and checking its
-      # `mcpName`, and npm serves a version minutes after the publish job ends.
+      # `mcpName`, and npm can serve a version minutes after it is published.
       # MEASURED: v0.10.0 published on the publisher's LAST of six 20 s attempts
       # (npm took ~110 s), v0.10.1 on attempt 8 of 12 (3m48s from the release to
       # the record). So the job WAITS for npm first, to a DEADLINE of eight

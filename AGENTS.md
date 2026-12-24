@@ -179,7 +179,7 @@ the three packages on npm: the trusted publisher names the environment `release`
 `npm publish`, and "Publishing access" disallows tokens that bypass 2FA; only then, the `release` environment keeps its
 tag rule `v*` and loses its required reviewer. While a publisher still allows direct `npm publish`, keep the reviewer: a
 changed workflow could publish without npm's approval. Then, each release: the tag, the approval of the three versions
-on npm (their SHASUMs are in the run's summary), and the four jobs watched.
+on npm (each with the tag `latest` and the SHASUM in the run's summary), and the four jobs watched, one release at a time.
 
 To cut a release:
 
@@ -203,7 +203,8 @@ To cut a release:
    When the chain stops before `git tag`, nothing is tagged: check that `gh pr view <n> --json state` says
    `MERGED`, then run the block again. When `git tag` or the push fails, stop: this step never deletes or moves a
    tag on `origin`; read the tags as `guides/releasing.md` "When the tag step stops at `git tag` or the push"
-   says, and do only what its case says. A failed run is retried on the same tag with "Re-run failed jobs". The
+   says, and do only what its case says. A failed run is retried on the same tag with "Re-run failed jobs"; when `publish`
+   failed, first reject every staged version of the release on npm (the guide's "When the `publish` job fails"). The
    build's artifact is kept 7 days: after them a re-run that does not include `build` fails at the download (in
    `publish` or `mcp-registry`), and "Re-run all jobs" rebuilds it. GitHub re-runs a run for 30 days after it first
    ran and at most 50 times; past either, this step has no retry and the maintainer decides.

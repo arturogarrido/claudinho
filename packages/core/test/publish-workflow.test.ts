@@ -771,11 +771,37 @@ describe('publish.yml, the publish job: no checkout, no install, the release env
 });
 
 describe('publish.yml, staged publishing: no job can put a version on npm by itself', () => {
-  it('no step runs `npm publish`, approves a staged version or moves a dist-tag: `npm stage publish` is the one write to npm', () => {
-    expect(code(yml)).not.toMatch(/\bnpm\s+publish\b/);
-    expect(code(yml)).not.toMatch(/\bnpm\s+(dist-tag|unpublish|deprecate|access|token)\b/);
-    expect(code(yml).match(/\bnpm\s+stage\s+\w+/g)).toEqual(['npm stage publish']);
-    expect(code(publishJob)).toMatch(/npm stage publish/);
+  it('the one write to npm in the file is `npm stage publish`, whatever options or alias a command is spelled with', () => {
+    // Every line that names npm (or another client) and a command that writes, wherever the command stands on the line.
+    const WRITES =
+      /\b(publish|approve|reject|dist-tags?|unpublish|deprecate|undeprecate|access|author|owner|token|trust|login|adduser|config|set|exec|install|ci)\b/;
+    const lines = [...jobs]
+      .filter(([name]) => name !== 'build')
+      .flatMap(([, text]) => code(text).replace(/\\\n\s*/g, ' ').split('\n'))
+      // An error's sentence is no command, unless it holds a command substitution.
+      .map((l) => l.replace(/echo "::error::(?:[^"\\`$]|\\.|\$(?!\())*"/g, 'echo'))
+      .filter((l) => /\b(npm|npx|pnpm|pnpx|yarn|bunx?|corepack)\b/.test(l) && WRITES.test(l))
+      .map((l) => l.trim());
+    expect(lines).toEqual([
+      'if ! npm stage publish "$tgz" --provenance --access public --ignore-scripts --registry "$REGISTRY" "--@claudinho:registry=$REGISTRY"; then',
+    ]);
+    // No explicit tag: npm refuses a version lower than one it serves only when `latest` is its default (measured).
+    expect(code(publishJob)).not.toMatch(/--tag\b/);
+    // The build job holds no npm credential; it still has no business publishing.
+    expect(code(buildJob)).not.toMatch(/\bpublish\b/);
+  });
+
+  it('no job and no step carries a condition but the two of the Registry job, which skip a version already there', () => {
+    // An `if:` GitHub reads as false skips the step and the job goes on: the Release with no wait before it.
+    const conditions = [...jobs].flatMap(([name, text]) =>
+      text.split('\n').filter((l) => /^\s*(-\s+)?["']?if["']?\s*:/.test(l)).map((l) => `${name}: ${l.trim()}`),
+    );
+    expect(conditions).toEqual(Array(2).fill("mcp-registry: if: steps.registry.outputs.exists != 'true'"));
+    for (const [, text] of jobs) for (const st of stepsOf(text)) expect(st.match(/^\s*(-\s+)?if:/gm)?.length ?? 0).toBeLessThanOrEqual(1);
+  });
+
+  it('one release at a time: a second tag waits, and never cancels the run that waits for its approval', () => {
+    expect(yml).toMatch(/^concurrency:\n {2}group: publish\n {2}cancel-in-progress: false$/m);
   });
 
   it('the release job waits for npm to serve all three versions before it creates the Release', () => {
@@ -783,9 +809,10 @@ describe('publish.yml, staged publishing: no job can put a version on npm by its
     expect(steps).toHaveLength(2);
     expect(steps[0]).toMatch(/- name: Wait for the approval on npm/);
     expect(steps[1]).toMatch(/- name: Create GitHub Release/);
-    expect(steps[0]).toMatch(/left="core cli mcp"/);
-    // The token that writes the Release is not in the waiting step's environment.
-    expect(steps[0]).not.toMatch(/GH_TOKEN|github\.token/);
+    expect(steps[0]).toMatch(/for p in core cli mcp; do/);
+    // The token that writes the Release is in that step's environment alone, not the waiting step's or the job's.
+    expect(releaseJob.match(/github\.token/g)).toHaveLength(1);
+    expect(steps[1]).toMatch(/GH_TOKEN: \$\{\{ github\.token \}\}/);
     // A failed wait fails the job: no step or job goes on after a failure.
     expect(code(yml)).not.toMatch(/continue-on-error|always\(\)|!cancelled\(\)|failure\(\)/);
   });
@@ -1259,85 +1286,131 @@ exit 2
       const sha1 = createHash('sha1').update(readFileSync(join(dir, `claudinho-${p}-${V3}.tgz`))).digest('hex');
       expect(r.summary).toContain(`| @claudinho/${p}@${V3} | ${sha1} |`);
     }
-    expect(r.summary).toMatch(/Staged Packages/);
+    // The last line says to approve, once the job got through all three; it names the tag npm shows.
+    expect(r.summary.trimEnd().split('\n').at(-1)).toMatch(/^Approve them on npmjs\.com.*Staged Packages.*`latest`/);
+    expect(r.summary).not.toMatch(/[Rr]eject/);
   });
 
-  it('the summary lists only what this run staged: not a version npm serves, not the one that failed', () => {
-    const r = publish(releaseDir(), { ON_NPM: '@claudinho/core', FAIL_ON: 'claudinho-mcp' });
-    expect(r.status).not.toBe(0);
-    expect(r.summary).toContain(`| @claudinho/cli@${V3} |`);
-    expect(r.summary).not.toContain('@claudinho/core@');
-    expect(r.summary).not.toContain('@claudinho/mcp@');
-    // Every version already served: nothing to approve, and the summary does not ask for it.
+  it('a run that did not get through all three says to reject, never to approve, whatever stopped it', () => {
+    const refused = publish(releaseDir(), { ON_NPM: '@claudinho/core', FAIL_ON: 'claudinho-mcp' });
+    const badTarball = publish(releaseDir({ mcp: { ...manifestOf('mcp'), version: '9.9.9' } }));
+    for (const r of [refused, badTarball]) {
+      expect(r.status).not.toBe(0);
+      expect(r.summary).toContain(`| @claudinho/cli@${V3} |`);
+      expect(r.summary).not.toContain('@claudinho/mcp@');
+      expect(r.summary).not.toMatch(/^Approve/m);
+      expect(r.summary.trimEnd().split('\n').at(-1)).toMatch(/Do not approve.*[Rr]eject every version of this release/);
+    }
+    expect(refused.summary).not.toContain('@claudinho/core@');
+  });
+
+  it('every version already served: nothing to approve, and the summary does not ask for it', () => {
     const none = publish(releaseDir(), { ON_NPM: '@claudinho/core @claudinho/cli @claudinho/mcp' });
     expect(none.status, none.out).toBe(0);
     expect(none.summary).toBe('');
   });
 
-  it("a refusal says what to do: npm's E409 speaks of a published version when the version is only staged", () => {
-    // npm 11.21.3's own words, measured on a staged version that was never published.
-    const FAIL_SAYS =
-      'npm error 409 Conflict - POST https://registry.npmjs.org/-/stage/package/@claudinho%2fcore - Cannot stage previously published version "1.2.3".';
-    const r = publish(releaseDir(), { FAIL_ON: 'claudinho-core', FAIL_SAYS });
-    expect(r.status).toBe(1);
-    expect(r.out).toContain(FAIL_SAYS);
-    expect(r.out).toMatch(/::error::npm did not stage @claudinho\/core@1\.2\.3\b.*already staged.*[Rr]eject.*npmjs\.com.*[Rr]e-run/);
-    expect(r.calls).toEqual([VIEW('core'), PUB('core')]);
+  it('a refusal has one recovery, whatever npm said: reject every version of the release, listed or not, then re-run', () => {
+    // npm 11.21.3's own words: a version only staged (measured); a version already public (its own check, no request made).
+    const says = [
+      'npm error 409 Conflict - POST https://registry.npmjs.org/-/stage/package/@claudinho%2fcore - Cannot stage previously published version "1.2.3".',
+      'npm error You cannot publish over the previously published versions: 1.2.3.',
+      'npm error network read ECONNRESET',
+    ];
+    for (const FAIL_SAYS of says) {
+      const r = publish(releaseDir(), { FAIL_ON: 'claudinho-cli', FAIL_SAYS });
+      expect(r.status).toBe(1);
+      expect(r.out).toContain(FAIL_SAYS);
+      const error = r.out.split('\n').find((l) => l.startsWith('::error::')) ?? '';
+      expect(error).toMatch(/npm did not stage @claudinho\/cli@1\.2\.3\b/);
+      // Core was staged by this very run, and npm may hold cli though it answered with an error.
+      expect(error).toMatch(/reject EVERY version of this release.*in this run's summary or not.*then re-run this job/);
+      expect(r.calls).toEqual([VIEW('core'), PUB('core'), VIEW('cli'), PUB('cli')]);
+    }
   });
 
-  describe('the wait for the approval, run offline under a stand-in curl', () => {
-    const script = () =>
+  it('refuses a manifest that names a dist-tag: npm takes it before the one on the command line', () => {
+    for (const tag of ['next', 'latest', '', null]) {
+      const r = publish(releaseDir({ cli: { ...manifestOf('cli'), tag } }));
+      expect(r.status, `${tag}: ${r.out}`).not.toBe(0);
+      expect(r.out).toMatch(/::error::claudinho-cli-1\.2\.3\.tgz holds .*tag/);
+      expect(r.calls).toEqual([VIEW('core'), PUB('core')]);
+    }
+  });
+
+  describe('the wait for the approval, run offline under a fake curl', () => {
+    const script = (seconds: number) =>
       block(stepIn(releaseJob, '- name: Wait for the approval on npm'))
-        .replace('DEADLINE=$((SECONDS + 3600))', 'DEADLINE=$((SECONDS + 2))')
+        .replace('DEADLINE=$((SECONDS + 3600))', `DEADLINE=$((SECONDS + ${seconds}))`)
         .replace(/\bsleep \d+\b/g, 'sleep 0.2');
-    /** A stand-in curl: 200 for a version URL whose package is in $SERVED (or, from the third request for it, in $LATER), else $ANSWER (a name the step does not set). */
+    /**
+     * A fake curl. $ROUNDS holds one word per round (the last repeats), each `core,cli,mcp` answers as
+     * `<status>` or `<status>:<curl's exit status>`; every requested URL is logged.
+     */
     const CURL = `#!/bin/bash
 for a in "$@"; do url=$a; done
 echo "$url" >> "$LOG"
 n=$(grep -cxF "$url" "$LOG")
 p=\${url%/*}; p=\${p##*%2F}
-case " $SERVED " in *" $p "*) printf 200; exit 0;; esac
-case " $LATER " in *" $p "*) [ "$n" -ge 3 ] && { printf 200; exit 0; };; esac
-printf '%s' "$ANSWER"; [ "$ANSWER" = 000 ] && exit 28; exit 0
+set -- $ROUNDS; [ "$n" -gt $# ] && n=$#; round=\${!n}
+IFS=, read -r core cli mcp <<< "$round"
+answer=\${!p}
+printf '%s' "\${answer%%:*}"
+case "$answer" in *:*) exit "\${answer##*:}";; esac
+exit 0
 `;
-    function wait(env: Record<string, string>) {
+    function wait(ROUNDS: string, seconds = 2) {
       const log = join(mkdtempSync(join(tmpdir(), 'curl-log-')), 'curl.log');
       writeFileSync(log, '');
-      const r = runIn(tmpdir(), script(), { LOG: log, SERVED: '', LATER: '', ANSWER: '404', ...env }, ['sleep', 'grep', 'bash'], { curl: CURL });
-      return { ...r, asked: readFileSync(log, 'utf8').split('\n').filter(Boolean) };
+      const r = runIn(tmpdir(), script(seconds), { LOG: log, ROUNDS }, ['sleep', 'grep', 'cat', 'bash'], { curl: CURL });
+      const error = r.out.split('\n').find((l) => l.startsWith('::error::')) ?? '';
+      return { ...r, error, asked: readFileSync(log, 'utf8').split('\n').filter(Boolean) };
     }
     const urlOf = (p: string) => `https://registry.npmjs.org/@claudinho%2F${p}/${V3}`;
+    const THREE = ['core', 'cli', 'mcp'].map(urlOf);
 
     it('passes at once when npm serves the three, asking for each version once', () => {
-      const r = wait({ SERVED: 'core cli mcp' });
+      const r = wait('200,200,200');
       expect(r.status, r.out).toBe(0);
-      expect(r.asked).toEqual(['core', 'cli', 'mcp'].map(urlOf));
+      expect(r.asked).toEqual(THREE);
     });
 
-    it('waits while one is missing, asks again for the missing one alone, and passes once npm serves it', () => {
-      const r = wait({ SERVED: 'core cli', LATER: 'mcp' });
+    it('passes on the round where npm serves all three, and asks for all three in every round', () => {
+      const r = wait('404,404,404 404,404,200 200,404,200 200,200,200');
       expect(r.status, r.out).toBe(0);
-      expect(r.asked.filter((u) => u === urlOf('mcp'))).toHaveLength(3);
-      expect(r.asked.filter((u) => u === urlOf('core'))).toHaveLength(1);
-      expect(r.out).toMatch(/waiting for @claudinho\/mcp@1\.2\.3/);
+      expect(r.asked).toEqual([...THREE, ...THREE, ...THREE, ...THREE]);
+      expect(r.out).toMatch(/waiting for @claudinho\/core@1\.2\.3 .*@claudinho\/cli@1\.2\.3 /);
     });
 
-    it('two of three approved: fails past the deadline, naming the missing one and what to do', () => {
-      const r = wait({ SERVED: 'core mcp' });
+    it('a version served once and gone in the next round is not served: all three count in one round', () => {
+      const r = wait('200,404,404 404,200,200');
       expect(r.status, r.out).toBe(1);
-      const error = r.out.split('\n').find((l) => l.startsWith('::error::')) ?? '';
-      expect(error).toContain(`@claudinho/cli@${V3}`);
-      expect(error).not.toMatch(/@claudinho\/(core|mcp)@/);
-      expect(error).toMatch(/Staged Packages/);
-      expect(error).toMatch(/Re-run failed jobs/);
+      expect(r.error).toContain(`@claudinho/core@${V3}`);
+      expect(r.error).not.toMatch(/@claudinho\/(cli|mcp)@/);
     });
 
-    it('an answer that is not 200 is never an approval: a server error, a refusal, a timeout', () => {
-      for (const ANSWER of ['500', '403', '000']) {
-        const r = wait({ SERVED: 'core cli', ANSWER });
-        expect(r.status, `${ANSWER}: ${r.out}`).toBe(1);
-        expect(r.out, ANSWER).toContain(`HTTP ${ANSWER}`);
+    it('any missing one, two or three fail past the deadline, each named, with what to do', () => {
+      const names = ['core', 'cli', 'mcp'];
+      for (let served = 0; served < 7; served++) {
+        const answers = names.map((_, k) => ((served >> k) & 1 ? '200' : '404'));
+        const r = wait(answers.join(','), 0);
+        expect(r.status, `${answers}: ${r.out}`).toBe(1);
+        for (const [k, p] of names.entries()) {
+          const named = r.error.includes(`@claudinho/${p}@${V3}`);
+          expect(named, `${answers}: ${p}`).toBe(answers[k] !== '200');
+        }
+        expect(r.error).toMatch(/Staged Packages.*approve.*Re-run failed jobs/);
+        // A version rejected or gone after it was staged: the wait alone can never pass again.
+        expect(r.error).toMatch(/not there.*reject.*Re-run all jobs/);
       }
-    });
+    }, 60000);
+
+    it('only an HTTP 200 of a request curl completed counts', () => {
+      for (const answer of ['201', '204', '302', '304', '403', '500', '000:28', '200:28', '200:18']) {
+        const r = wait(`200,${answer},200`, 0);
+        expect(r.status, `${answer}: ${r.out}`).toBe(1);
+        expect(r.error, answer).toContain(`@claudinho/cli@${V3} (HTTP ${answer.split(':')[0]}`);
+      }
+    }, 60000);
   });
 });
