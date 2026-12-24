@@ -13,8 +13,9 @@ import { afterAll, describe, expect, it } from 'vitest';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 
-/** Each case runs the whole script (some fifty short processes). */
+/** Each case runs the whole script (some fifty short processes); the child ends before the case's own limit. */
 const SCRIPT_RUN_MS = 60_000;
+const CHILD_MS = 45_000;
 
 describe.skipIf(process.platform === 'win32')('release-qa.sh, when its sample bracket prints and when it does not', { timeout: SCRIPT_RUN_MS }, () => {
   const bases: string[] = [];
@@ -22,8 +23,11 @@ describe.skipIf(process.platform === 'win32')('release-qa.sh, when its sample br
     for (const base of bases) rmSync(base, { recursive: true, force: true });
   });
 
-  /** What the script says of the two checks. `silent` names the zones whose sample prints nothing; no `core`, no built core. */
-  const run = ({ silent = [], core = true }: { silent?: string[]; core?: boolean } = {}) => {
+  /**
+   * What the script says of the two checks. `silent` names the zones whose sample prints nothing; `deaf`, a sample that
+   * ignores the zone it is asked for; no `core`, no built core.
+   */
+  const run = ({ silent = [], deaf = false, core = true }: { silent?: string[]; deaf?: boolean; core?: boolean } = {}) => {
     const base = mkdtempSync(join(tmpdir(), 'claudinho-qa-sample-'));
     bases.push(base);
     for (const dir of ['scripts', 'packages/cli/dist', 'packages/core/dist']) mkdirSync(join(base, dir), { recursive: true });
@@ -33,13 +37,16 @@ describe.skipIf(process.platform === 'win32')('release-qa.sh, when its sample br
     if (core) {
       writeFileSync(
         join(base, 'packages/core/dist/index.js'),
-        `export const formatBracketList = (view, { tz }) => (${JSON.stringify(silent)}.includes(tz) ? '' : 'Round of 32 Jun 29 ' + tz);\n`,
+        `export const formatBracketList = (view, { tz }) => (${JSON.stringify(silent)}.includes(tz) ? '' : 'Round of 32 Jun 29 ' + (${deaf} ? 'UTC' : tz));\n`,
       );
     }
-    const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: base };
-    delete env.CLI;
-    delete env.CLAUDINHO_COMPETITION;
-    const r = spawnSync('bash', [join(base, 'scripts/release-qa.sh')], { encoding: 'utf8', timeout: SCRIPT_RUN_MS, env });
+    // Nothing of the shell that runs the tests but where its tools are: a CLI, a BASH_ENV or a NODE_OPTIONS set there
+    // would swap a stub for the real thing, or print into a sample.
+    const env = { PATH: process.env.PATH, HOME: base, TMPDIR: base };
+    const r = spawnSync('bash', [join(base, 'scripts/release-qa.sh')], { encoding: 'utf8', timeout: CHILD_MS, env });
+    // The script ran to its last line (its other checks fail on these stubs, so its status says nothing here).
+    expect(r.error).toBeUndefined();
+    expect(r.stdout, r.stderr).toMatch(/tripwires: \d+ passed/);
     const said = (check: RegExp) => r.stdout.split('\n').filter((line) => check.test(line)).map((line) => /PASS|FAIL|SKIP/.exec(line)?.[0]);
     return {
       month: said(/calendar month|calendar-date check/),
@@ -61,6 +68,10 @@ describe.skipIf(process.platform === 'win32')('release-qa.sh, when its sample br
 
   it('the Asia/Tokyo sample alone prints nothing: the time-zone check fails, never passes on "they differ"', () => {
     expect(run({ silent: ['Asia/Tokyo'] })).toEqual({ month: ['PASS'], zone: ['FAIL'] });
+  });
+
+  it('the two samples print the same, a zone ignored: the time-zone check fails', () => {
+    expect(run({ deaf: true })).toEqual({ month: ['PASS'], zone: ['FAIL'] });
   });
 
   it('no built core to render a sample with: both checks are skipped, and say so', () => {

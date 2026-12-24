@@ -1,7 +1,7 @@
 /**
  * The decisions `scripts/release-qa.sh` makes about the competition it
  * renders, as pure functions a test runs offline (the script itself needs the
- * live feed, so nothing else can run it in CI).
+ * live feed: in CI it runs on stubs alone, for its two sample checks).
  *
  *   - The competition the run is FOR is the one the built CLI resolved, never
  *     the raw `CLAUDINHO_COMPETITION`: an alias (`world-cup`) is the World Cup
