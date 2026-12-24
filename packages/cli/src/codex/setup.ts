@@ -67,10 +67,11 @@ function codexRemovalSteps(registration: Registration): string {
     '#    single quotes, each backslash once.',
     '# 2) If there is no such entry in any form, there is nothing to remove. If its command or',
     '#    args differ, it is not this installation\'s: leave it.',
-    '# 3) Only if they match, delete that entry alone, and whole: the table with its header and',
-    '#    any [mcp_servers.claudinho-footer.…] table, or the whole inline assignment, or every',
-    '#    claudinho-footer dotted key. Keep what follows it, a comment that introduces the next',
-    '#    table included. Then save the file.'].join('\n');
+    '# 3) Only if they match, delete that entry alone, and whole: the table with its header, or',
+    '#    the whole inline assignment, or every claudinho-footer dotted key. In every form, delete',
+    '#    any [mcp_servers.claudinho-footer.…] or [[mcp_servers.claudinho-footer.…]] table too.',
+    '#    Keep what follows it, a comment that introduces the next table included.',
+    '#    Then save the file.'].join('\n');
 }
 
 /**
