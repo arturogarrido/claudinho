@@ -197,6 +197,37 @@ describe('CLAUDINHO_TEAM accepts a nation name on the statusline/hook (offline l
     expect(data.live).not.toContain('🇧🇷');
   });
 
+  it('cmdVibe draws codes, not flags, when flags are off: by CLAUDINHO_FLAGS, or in Warp; text and --json alike', () => {
+    writeState({
+      updatedAt: new Date().toISOString(),
+      live: [liveMatch()],
+      degraded: false,
+      source: 'espn',
+      competition: 'fifa.world',
+    });
+    const vibe = (env: { flags?: string; terminal?: string }, json: boolean): string => {
+      vi.stubEnv('CLAUDINHO_FLAGS', env.flags);
+      vi.stubEnv('TERM_PROGRAM', env.terminal);
+      writes = [];
+      cmdVibe({ cfg: cfg({ json }), t: makeT('en') });
+      const text = writes.join('');
+      return json ? ((JSON.parse(text) as { live?: string }).live ?? '') : text;
+    };
+    try {
+      for (const json of [true, false]) {
+        for (const off of [{ flags: 'off' }, { terminal: 'WarpTerminal' }]) {
+          const seen = vibe(off, json);
+          expect(seen).toMatch(/MEX \d+–\d+ [A-Z]{3} /);
+          expect(seen).not.toMatch(/\p{Regional_Indicator}/u);
+        }
+        // On, and by default elsewhere, the flags stay.
+        for (const on of [{ flags: 'on', terminal: 'WarpTerminal' }, {}]) expect(vibe(on, json)).toContain('🇲🇽');
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('an unknown 3-letter value still passes through as a code (escape hatch)', () => {
     // A record coded ZZZ (a code the bundled roster does not hold) after Mexico's.
     writeState({

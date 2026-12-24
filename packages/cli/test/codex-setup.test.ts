@@ -227,7 +227,7 @@ describe('what setup asks Codex, and what it checks after writing', () => {
     expect(result.message).toContain(registration.args[0]);
     const check = result.message.indexOf('[mcp_servers.claudinho-footer]');
     expect(check).toBeGreaterThanOrEqual(0);
-    expect(result.message.indexOf('delete that table')).toBeGreaterThan(check);
+    expect(result.message.indexOf('delete that entry')).toBeGreaterThan(check);
   });
   it('print --remove shows the args as a list and names the ownership-checked removal first', async () => {
     const spaced = { ...registration, args: ['/opt/My Tools/codex-footer.js'] };
@@ -236,7 +236,7 @@ describe('what setup asks Codex, and what it checks after writing', () => {
     const checked = result.message.indexOf('claudinho init codex --remove');
     expect(checked).toBeGreaterThanOrEqual(0);
     expect(checked).toBeLessThan(result.message.indexOf(`command = ${JSON.stringify(spaced.command)}`));
-    expect(result.message.indexOf(`args = ${JSON.stringify(spaced.args)}`)).toBeLessThan(result.message.indexOf('delete that table'));
+    expect(result.message.indexOf(`args = ${JSON.stringify(spaced.args)}`)).toBeLessThan(result.message.indexOf('delete that entry'));
   });
   it('print --remove checks the file removal edits, never the effective entry another layer can supply', async () => {
     const spaced = { ...registration, args: ['/opt/My Tools/codex-footer.js'] };
@@ -254,7 +254,7 @@ describe('what setup asks Codex, and what it checks after writing', () => {
     // empty enabled_tools list: another server limited to no tools would get all of them. The step edits the file.
     const result = await configureCodex({ print: true, remove: true }, registration, vi.fn());
     expect(result.message).not.toMatch(/codex mcp/);
-    expect(result.message).toContain('delete that table');
+    expect(result.message).toContain('delete that entry');
     expect(result.message).toContain('[mcp_servers.claudinho-footer.');
     expect(result.message).toMatch(/save the file/);
   });
@@ -266,6 +266,19 @@ describe('what setup asks Codex, and what it checks after writing', () => {
     expect(result.message).toMatch(/nothing to remove/);
     expect(result.message).toMatch(/leave it/);
     expect(result.message).toContain(`command = ${JSON.stringify(windows.command)}`);
+  });
+  it('print --remove covers an entry in any TOML form, and never deletes up to the next table header', async () => {
+    const result = await configureCodex({ print: true, remove: true }, registration, vi.fn());
+    const said = String(result.message).replace(/\n#\s*/g, ' ');
+    // The entry is a key: a user can have rewritten the table setup writes as an inline table or as dotted keys, and
+    // "nothing to remove" is said of the key, in every form, never of the table alone.
+    expect(said).toMatch(/key claudinho-footer under mcp_servers/);
+    expect(said).toMatch(/inline table/);
+    expect(said).toMatch(/dotted keys/);
+    expect(said).toMatch(/no such entry in any form, there is nothing to remove/);
+    // What follows the entry is not the entry: a comment that introduces the next table stays.
+    expect(said).not.toMatch(/next table header/);
+    expect(said).toMatch(/comment/);
   });
   it('the different-command refusal points at the file and runs no Codex command', () => {
     const entry = { ...registration, args: ['/old/install/codex-footer.js'] };
