@@ -1,0 +1,69 @@
+/**
+ * The two bracket checks of `scripts/release-qa.sh` that read a SAMPLE tie once no live tie is scheduled: the calendar
+ * month and the time zone. The script is run in a staged folder, offline, with a stub for each built file: the CLI's
+ * prints a finished bracket (so the script turns to its sample), core's prints the sample or, as told, nothing. A sample
+ * that did not print is a failed check, never a silent one and never a pass.
+ */
+import { spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, describe, expect, it } from 'vitest';
+
+const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
+
+/** Each case runs the whole script (some fifty short processes). */
+const SCRIPT_RUN_MS = 60_000;
+
+describe.skipIf(process.platform === 'win32')('release-qa.sh, when its sample bracket prints and when it does not', { timeout: SCRIPT_RUN_MS }, () => {
+  const bases: string[] = [];
+  afterAll(() => {
+    for (const base of bases) rmSync(base, { recursive: true, force: true });
+  });
+
+  /** What the script says of the two checks. `silent` names the zones whose sample prints nothing; no `core`, no built core. */
+  const run = ({ silent = [], core = true }: { silent?: string[]; core?: boolean } = {}) => {
+    const base = mkdtempSync(join(tmpdir(), 'claudinho-qa-sample-'));
+    bases.push(base);
+    for (const dir of ['scripts', 'packages/cli/dist', 'packages/core/dist']) mkdirSync(join(base, dir), { recursive: true });
+    writeFileSync(join(base, 'package.json'), '{"type":"module"}\n');
+    for (const file of ['release-qa.sh', 'release-qa-lib.mjs']) cpSync(join(ROOT, 'scripts', file), join(base, 'scripts', file));
+    writeFileSync(join(base, 'packages/cli/dist/index.js'), "if (process.argv[2] === 'bracket') console.log('Round of 32\\nMexico 2-1 Japan FT\\nNot affiliated with FIFA');\n");
+    if (core) {
+      writeFileSync(
+        join(base, 'packages/core/dist/index.js'),
+        `export const formatBracketList = (view, { tz }) => (${JSON.stringify(silent)}.includes(tz) ? '' : 'Round of 32 Jun 29 ' + tz);\n`,
+      );
+    }
+    const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: base };
+    delete env.CLI;
+    delete env.CLAUDINHO_COMPETITION;
+    const r = spawnSync('bash', [join(base, 'scripts/release-qa.sh')], { encoding: 'utf8', timeout: SCRIPT_RUN_MS, env });
+    const said = (check: RegExp) => r.stdout.split('\n').filter((line) => check.test(line)).map((line) => /PASS|FAIL|SKIP/.exec(line)?.[0]);
+    return {
+      month: said(/calendar month|calendar-date check/),
+      zone: said(/UTC vs Asia\/Tokyo|bracket timezone check/),
+    };
+  };
+
+  it('both samples print: both checks pass', () => {
+    expect(run()).toEqual({ month: ['PASS'], zone: ['PASS'] });
+  });
+
+  it('nothing prints: both checks fail', () => {
+    expect(run({ silent: ['UTC', 'Asia/Tokyo'] })).toEqual({ month: ['FAIL'], zone: ['FAIL'] });
+  });
+
+  it('the UTC sample alone prints nothing: both checks fail', () => {
+    expect(run({ silent: ['UTC'] })).toEqual({ month: ['FAIL'], zone: ['FAIL'] });
+  });
+
+  it('the Asia/Tokyo sample alone prints nothing: the time-zone check fails, never passes on "they differ"', () => {
+    expect(run({ silent: ['Asia/Tokyo'] })).toEqual({ month: ['PASS'], zone: ['FAIL'] });
+  });
+
+  it('no built core to render a sample with: both checks are skipped, and say so', () => {
+    expect(run({ core: false })).toEqual({ month: ['SKIP'], zone: ['SKIP'] });
+  });
+});
