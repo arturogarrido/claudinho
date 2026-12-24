@@ -5,6 +5,12 @@
 // provider (which takes precedence over this env).
 process.env.CLAUDINHO_MARKETS_SOURCE = 'none';
 
+// Nor does the terminal that runs the tests decide what they print: Warp's
+// default is no flags, and a developer may have CLAUDINHO_FLAGS set. Every test
+// starts with neither (flags drawn); one about another terminal or setting sets it itself.
+delete process.env.TERM_PROGRAM;
+delete process.env.CLAUDINHO_FLAGS;
+
 // No test reads or writes the developer's real cache directory. Most CLI test
 // files set their own; the ones that do not used to fall through to
 // `~/.cache/claudinho`, and a command test there would read a real snapshot
