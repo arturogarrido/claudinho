@@ -35,9 +35,16 @@ describe.skipIf(process.platform === 'win32')('release-qa.sh, when its sample br
     for (const file of ['release-qa.sh', 'release-qa-lib.mjs']) cpSync(join(ROOT, 'scripts', file), join(base, 'scripts', file));
     writeFileSync(join(base, 'packages/cli/dist/index.js'), "if (process.argv[2] === 'bracket') console.log('Round of 32\\nMexico 2-1 Japan FT\\nNot affiliated with FIFA');\n");
     if (core) {
+      // What the sample does is data beside the stub, never spliced into its source.
+      writeFileSync(join(base, 'packages/core/dist/sample.json'), JSON.stringify({ silent, deaf }));
       writeFileSync(
         join(base, 'packages/core/dist/index.js'),
-        `export const formatBracketList = (view, { tz }) => (${JSON.stringify(silent)}.includes(tz) ? '' : 'Round of 32 Jun 29 ' + (${deaf} ? 'UTC' : tz));\n`,
+        [
+          "import { readFileSync } from 'node:fs';",
+          "const { silent, deaf } = JSON.parse(readFileSync(new URL('./sample.json', import.meta.url), 'utf8'));",
+          "export const formatBracketList = (view, { tz }) => (silent.includes(tz) ? '' : 'Round of 32 Jun 29 ' + (deaf ? 'UTC' : tz));",
+          '',
+        ].join('\n'),
       );
     }
     // Nothing of the shell that runs the tests but where its tools are: a CLI, a BASH_ENV or a NODE_OPTIONS set there
