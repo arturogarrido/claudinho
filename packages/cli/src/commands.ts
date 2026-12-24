@@ -92,7 +92,6 @@ import {
   teamKind,
   worldCupTeamId,
   timelineParts,
-  withFlag,
   type Stage,
   AMBIENT_API,
   type AmbientView,
@@ -116,11 +115,13 @@ import Table from 'cli-table3';
 import { type CliConfig, edgeSelection, readSavedChoice } from './config';
 import type { Translator } from './i18n';
 import {
+  awayCell,
   awayColumn,
   dataSource,
   disclaimer,
   flairOpts,
   header,
+  homeCell,
   homeColumn,
   matchLine,
   midColumn,
@@ -2042,7 +2043,8 @@ const MARKET_INFO = 'Prediction-market data is informational only.';
  */
 function marketHeaderLine(m: Match, cfg: CliConfig): string {
   const when = formatDate(m.kickoff, { tz: cfg.tz, locale: cfg.lang });
-  return `${withFlag(m.home.name, m.home.flag, 'home')} vs ${withFlag(m.away.name, m.away.flag, 'away')} · ${when}`;
+  const flags = flagsEnabled();
+  return `${homeCell(m, flags)} vs ${awayCell(m, flags)} · ${when}`;
 }
 
 /** Null-signal line, specific about finished matches (market reads are pre-match). */

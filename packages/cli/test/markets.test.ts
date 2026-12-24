@@ -253,6 +253,40 @@ describe('cmdMarkets — next <team>', () => {
   });
 });
 
+describe('cmdMarkets — the header follows the flags setting, on each of its three forms', () => {
+  const m = upcoming();
+  const plain = `${m.home.name} vs ${m.away.name}`;
+  const flagged = `${m.home.flag} ${m.home.name} vs ${m.away.name} ${m.away.flag}`;
+  const forms: Array<[string, string, string | undefined]> = [
+    ['<id>', m.id, undefined],
+    ['next <team>', 'next', m.home.code],
+    ['<date>', upcomingDate(), undefined],
+  ];
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each(forms)('markets %s', async (_form, target, team) => {
+    // `undefined` is a variable that is not set, which is what a user who chose nothing has.
+    const printed = async (flags: string | undefined, terminal: string | undefined) => {
+      vi.stubEnv('CLAUDINHO_FLAGS', flags);
+      vi.stubEnv('TERM_PROGRAM', terminal);
+      writes = [];
+      await cmdMarkets(target, team, ctx({ json: false }, synth()));
+      return text();
+    };
+    expect(m.home.flag).toBeTruthy();
+    expect(m.away.flag).toBeTruthy();
+    // Drawn where the terminal can, and wherever they are asked for.
+    expect(await printed(undefined, undefined)).toContain(flagged);
+    expect(await printed('on', 'WarpTerminal')).toContain(flagged);
+    // Off by the setting, and in a terminal that cannot draw them: the names alone, and no flag on any line.
+    for (const [flags, terminal] of [['off', undefined], [undefined, 'WarpTerminal']] as const) {
+      const said = await printed(flags, terminal);
+      expect(said).toContain(plain);
+      expect(said).not.toMatch(/\p{RI}|\u{1F3F4}/u);
+    }
+  });
+});
+
 describe('cmdMarkets — a competition without markets', () => {
   // No injected provider: the command builds one through the real factory, and
   // the factory must hand back the network-free no-op off the default
