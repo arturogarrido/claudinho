@@ -34,7 +34,8 @@ sports-data services:
 - **Polymarket** public Gamma API: read-only, informational-only prediction-market signals.
   Fetched when you or your agent asks for them (`claudinho markets`, `get_market_signal`) and, unless
   `CLAUDINHO_MARKETS` is `off`, for the short line `today` and `match` add, on the CLI and in the MCP
-  server; never for the statusline or the hook.
+  server; never for the statusline or the hook. Versions 0.4.0 to 0.14.0, the retired bundle's
+  included, also fetched them, under the same setting, for the share card they could make.
 
 Claudinho itself adds **no accounts, authentication, profile, or prompt data** to these
 requests: they are anonymous reads of public endpoints (a date and competition for scores;
@@ -42,8 +43,8 @@ a public event slug for market data). Each request carries two headers Claudinho
 neither says anything about you: `Accept: application/json`, and a `User-Agent` naming the
 product and its repository. To both providers that is `claudinho/<version>
 (+https://github.com/arturogarrido/claudinho)`, where `<version>` is the version of the
-Claudinho package making the request (versions up to 0.17.0, the retired bundle's included,
-sent Polymarket a fixed `claudinho/0.0`). Claudinho sets only these two headers. The
+Claudinho package making the request. Older versions, the retired bundle's included, sent a fixed
+`claudinho/0.0` instead: to ESPN up to 0.8.19, to Polymarket up to 0.17.0. Claudinho sets only these two headers. The
 Node.js runtime that sends the request adds its standard ones, such as `host`,
 `connection`, `accept-language`, `sec-fetch-mode` and `accept-encoding`. As with any HTTP request, the service you connect to also sees
 your **IP address**; Claudinho cannot avoid this. Your use
