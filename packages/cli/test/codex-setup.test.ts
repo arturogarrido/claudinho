@@ -282,7 +282,8 @@ describe('what setup asks Codex, and what it checks after writing', () => {
     expect(said).toMatch(/every claudinho-footer dotted key/);
     // What follows the entry is not the entry: a comment that introduces the next table stays.
     expect(said).not.toMatch(/next table header/);
-    expect(said).toMatch(/comment/);
+    expect(said).toMatch(/delete that entry alone, and whole: /);
+    expect(said).toMatch(/Keep what follows it, a comment that introduces the next table included/);
   });
   it('the different-command refusal points at the file and runs no Codex command', () => {
     const entry = { ...registration, args: ['/old/install/codex-footer.js'] };
