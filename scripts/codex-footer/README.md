@@ -44,13 +44,11 @@ stored hook approvals): setup then says the config is too large to read back and
 It does not alter the nine football MCP tools, register that server, or change the selected status line.
 `claudinho init codex --print` prints TOML to review and merge manually, without starting Codex or writing files;
 `--print --remove` names `claudinho init codex --remove` (it checks ownership), then prints the owned command and its
-args as a list, and the steps to remove it by hand: compare them with the `[mcp_servers.claudinho-footer]` table in
-`$CODEX_HOME/config.toml` (by default `~/.codex/config.toml`; Codex may write a string in single quotes), then delete
-that table. The steps run no Codex command: on Codex 0.171.0 to 0.173.x, `codex mcp remove` rewrites every MCP server
-and drops an empty `enabled_tools` list (`codex mcp get` shows the merged entry, which a trusted project can supply).
-The steps look for that table, the form setup writes: an entry rewritten as an inline table or dotted keys is not
-found there (`claudinho init codex --remove` removes any form), and deleting up to the next table header can also take
-a comment that introduces that table.
+args as a list, and the steps to remove it by hand: compare them with the `claudinho-footer` entry under `mcp_servers`
+in `$CODEX_HOME/config.toml` (by default `~/.codex/config.toml`; Codex may write a string in single quotes), then
+delete that entry alone, whichever TOML form it has. The steps run no Codex command: on Codex 0.171.0 to 0.173.x,
+`codex mcp remove` rewrites every MCP server and drops an empty `enabled_tools` list (`codex mcp get` shows the merged
+entry, which a trusted project can supply).
 
 To switch back, select **Default status line** in `/statusline`. To unregister the footer too:
 

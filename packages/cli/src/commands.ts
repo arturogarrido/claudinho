@@ -2334,12 +2334,12 @@ const VIBES_FINAL = [
  * saved pin), else an extra saved team's, else the first live match; undefined
  * when nothing is live. Pure — exported for tests.
  */
-export function vibeLiveSegment(live: readonly Match[], picked?: AmbientPick, also: readonly AlsoLive[] = []): string | undefined {
+export function vibeLiveSegment(live: readonly Match[], picked?: AmbientPick, also: readonly AlsoLive[] = [], flags = true): string | undefined {
   const pick = yoursFirst(live, picked, also).ordered[0]?.match;
   if (!pick) return undefined;
   const minute = pick.status === 'HT' ? 'HT' : pick.minute ? `${pick.minute}'` : 'LIVE';
-  // A side's flag, or its code when it has none (a club): nothing in its place.
-  const tok = (side: Match['home']) => side.flag || side.code;
+  // A side's flag, or its code when it has none (a club) or flags are off, as the statusline's.
+  const tok = (side: Match['home']) => (flags && side.flag) || side.code;
   return `${tok(pick.home)} ${scoreline(pick)} ${tok(pick.away)} ${minute}`;
 }
 
@@ -3169,6 +3169,7 @@ export function cmdVibe(ctx: Ctx): void {
       // The statusline's and the hook's pick (offline), and the extra saved teams' matches.
       ambientPick(cfg),
       alsoLive(ambientAlso(cfg), now.getTime()),
+      flagsEnabled(),
     );
   } catch {
     // The easter egg stays harmless: any cache problem → plain vibe.
