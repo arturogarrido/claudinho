@@ -104,10 +104,10 @@ function feed(handler: Handler) {
     urls.push(url);
     const res = await handler(url);
     // A handler written for the other questions answers a scoreboard to everything: where it serves (not where it
-    // refuses, throttles or is down) and its body holds no `sports`, the team list is a healthy one.
+    // refuses, throttles or is down) a JSON object that holds no `sports`, the team list is a healthy one.
     if (!isList(url) || !res.ok) return res;
     const body = await res.clone().text();
-    return body.includes('"sports"') ? res : json(listOf(url));
+    return !body.startsWith('{') || body.includes('"sports"') ? res : json(listOf(url));
   }) as unknown as typeof fetch;
   return { fetchImpl, urls };
 }
@@ -588,9 +588,9 @@ describe('found in review: a throttle is the provider speaking to the runner, no
     for (const status of [403, 429]) {
       const r = await run(() => json({}, status, { 'retry-after': '300' }), ['eng.1', 'esp.1', 'ita.1']);
       expect(r.urls, `status ${status}`).toHaveLength(1);
-      // Three competitions asked, five rows each (the request forms off the bundle; the first blocked, the rest not
+      // Three competitions asked, six rows each (the request forms off the bundle; the first blocked, the rest not
       // asked): a count of this run, not of the table.
-      expect(r.rows).toHaveLength(3 * 5);
+      expect(r.rows).toHaveLength(3 * 6);
       expect(new Set(r.rows.map((row) => row.verdict))).toEqual(new Set(['blocked']));
       expect(r.rows.at(-1)?.detail).toMatch(/not asked/);
       expect(r.red).toBe(false);
@@ -1229,7 +1229,7 @@ describe('found in review: it asks every request form the adapter has, with the 
 
   it('a competition with no bundled bracket is not asked for one (it is asked discovery’s month instead)', async () => {
     const r = await run(healthy);
-    expect(r.rows.map((row) => row.request)).toEqual(['live', 'day', 'window', 'discovery', 'standings']);
+    expect(r.rows.map((row) => row.request)).toEqual(['live', 'day', 'window', 'discovery', 'standings', 'teams']);
   });
 
   it('a provider that serves days and refuses a month is red', async () => {
@@ -1262,7 +1262,7 @@ describe('found in review: it asks every request form the adapter has, with the 
 describe('found in review: a run that could not see says so', () => {
   it('blocked and unreachable rows are a warning for the person, not a green silence', async () => {
     const blocked = await run(() => json({}, 429), ['eng.1', 'esp.1']);
-    expect(canaryWarnings(blocked)).toEqual(['10 of 10 questions were not answered (10 blocked, 0 unreachable): the canary saw nothing of those']);
+    expect(canaryWarnings(blocked)).toEqual(['12 of 12 questions were not answered (12 blocked, 0 unreachable): the canary saw nothing of those']);
     const fine = await run(healthy);
     expect(canaryWarnings(fine)).toEqual([]);
   });
@@ -1368,7 +1368,7 @@ describe('what it watches and how it reports', () => {
     expect(text).toMatch(/eng\.1\s+day\s+REJECTED/);
     expect(text).toMatch(/eng\.1\s+window\s+REJECTED/);
     expect(text).toMatch(/2 red/);
-    expect(text).toMatch(/3 ok/); // live, discovery (a month, not a day), standings
+    expect(text).toMatch(/4 ok/); // live, discovery (a month, not a day), standings, the team lists
   });
 
   it('scripts are checked out with LF on every platform', () => {
@@ -1514,7 +1514,7 @@ describe('the canary takes its competitions and their cadences from the table it
     const r = await runCanary({ core: withFake(), fetchImpl: f.fetchImpl, now: NOW, pauseMs: 0 });
     const asked = [...new Set(r.rows.map((row) => row.competition))];
     expect(asked).toEqual([...core.SUPPORTED.map((e) => e.slug), 'fra.1']);
-    expect(r.rows.filter((row) => row.competition === 'fra.1').map((row) => row.request)).toEqual(['live', 'day', 'window', 'discovery', 'standings']);
+    expect(r.rows.filter((row) => row.competition === 'fra.1').map((row) => row.request)).toEqual(['live', 'day', 'window', 'discovery', 'standings', 'teams']);
   });
 
   it('the cadence is the row\'s: the added row turns by two', async () => {

@@ -180,9 +180,9 @@ export interface Roster {
 
 /**
  * The roster of the adapter's competition, from ONE standings read (all
- * tables), without the team lists (`listsWhole` absent). Not asked at
- * all for a competition with no table. The adapter shares its standings read for a short while, so a command whose fixture read
- * already enriched from the standings asks once (a failed read is retried).
+ * tables), without the team lists (`listsWhole` absent). Not asked at all for
+ * a competition with no table. The adapter shares its standings read for a
+ * short while, so a command whose fixture read already enriched from the standings asks once (a failed read is retried).
  */
 export async function rosterFor(adapter: ProviderAdapter): Promise<Roster> {
   const tableAsked = standingsShapeOf(adapter.competition) !== 'none';
@@ -287,8 +287,8 @@ export type ClubResolution =
  * by CODE or by a FUZZY name only when the roster was read whole, or no table
  * exists, and when no team list that was asked for is missing or partial: it
  * is not known to be unique otherwise; an exact name resolves anyway); two
- * or more are `ambiguous` (never a silent pick); none is `unknown` only when the roster can prove it (`complete`), and `unresolved`
- * otherwise.
+ * or more are `ambiguous` (never a silent pick); none is `unknown` only when
+ * the roster can prove it (`complete`), and `unresolved` otherwise.
  */
 export function resolveClub(query: string, roster: Roster, schedule: readonly Match[]): ClubResolution {
   const candidates: Team[] = [];

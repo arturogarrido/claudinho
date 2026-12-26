@@ -2419,9 +2419,9 @@ function competitionNamed({ cfg, t }: Ctx, value: string): SelectedCompetition {
  * on the bundled competition the nations' roster, offline (`{ code, name }`:
  * the bundle's nations carry no id; a name the roster does not resolve is
  * refused, an unknown 3-letter code included: a pin is a team); off it
- * `next`'s own reads (discovery, then the roster where a table is asked for,
- * then `resolveClub` over both), and the pin is the club it resolved
- * (`{ id, code, name }`). Ambiguous: the candidates, refused. Anything else
+ * `next`'s own reads (discovery, the roster where a table is asked for, and the
+ * team lists when neither holds the name; `resolveClub` over them), and the
+ * pin is the club it resolved (`{ id, code, name }`). Ambiguous: the candidates, refused. Anything else
  * (unknown, an unread roster, an outage, between editions): the sentence
  * `next` would print, refused. A refusal writes nothing.
  */

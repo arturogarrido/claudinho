@@ -30,7 +30,8 @@ nothing you do is sent to us, because there is nothing on our side to send it to
 To show live results, Claudinho makes outbound HTTPS requests to public, third-party
 sports-data services:
 
-- **ESPN** public scoreboard and standings endpoints: live scores, fixtures, and standings.
+- **ESPN** public scoreboard, standings and team-list endpoints: live scores, fixtures, standings, and
+  the names of a competition's teams.
 - **Polymarket** public Gamma API: read-only, informational-only prediction-market signals.
   Fetched when you or your agent asks for them (`claudinho markets`, `get_market_signal`) and, unless
   `CLAUDINHO_MARKETS` is `off`, for the short line `today` and `match` add, on the CLI and in the MCP

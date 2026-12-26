@@ -266,10 +266,12 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
 
   it('a schedule not read whole: a listed team is known, with the partial sentence; a name nowhere is not "no such team"', async () => {
     const broken = { id: '16', date: '2027-01-05T02:00Z', home: CUBA, away: HAITI, raw: { status: { type: { name: 'STATUS_NEW', state: 'limbo' } } } };
-    const known = await getNextFixtureForTeam(nations({ events: [broken] }).adapter, 'Mexico', NOW);
+    // One readable fixture beside it: a schedule none of whose records can be read is a failure, not a partial read.
+    const readable = { id: '17', date: '2027-01-06T02:00Z', home: CUBA, away: HAITI };
+    const known = await getNextFixtureForTeam(nations({ events: [broken, readable] }).adapter, 'Mexico', NOW);
     expect(known).toMatchObject({ team: { id: 'espn:203' }, partial: { omitted: 1 } });
     expect(known.horizon).toBeUndefined();
-    const nowhere = await getNextFixtureForTeam(nations({ events: [broken] }).adapter, 'Mexicoo', NOW);
+    const nowhere = await getNextFixtureForTeam(nations({ events: [broken, readable] }).adapter, 'Mexicoo', NOW);
     expect(nowhere.unknownTeam).toBeUndefined();
     expect(nowhere.partial).toEqual({ omitted: 1 });
   });

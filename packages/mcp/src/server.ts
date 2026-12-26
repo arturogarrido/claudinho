@@ -249,13 +249,13 @@ const verdictOut = {
     .literal(true)
     .optional()
     .describe(
-      "Present (true) when the roster the competition has holds no team by that name: the bundled nations on the World Cup; the table read whole and the next 14 days' fixtures elsewhere (a claim about that evidence, not the whole competition: a club out in a qualifying round is in no table). Never stated when the table or the span could not be read whole",
+      "Present (true) when the roster the competition has holds no team by that name: the bundled nations on the World Cup; the table, the team list and the next 14 days' fixtures elsewhere (a claim about that evidence, not the whole competition). Never stated when one of them could not be read whole, nor in a competition with no table",
     ),
   rosterEvidence: z
     .enum(['table', 'bundle'])
     .optional()
     .describe(
-      "With unknownTeam: the evidence it rests on, the competition's table and span (table) or the World Cup's bundled nations (bundle)",
+      "With unknownTeam: the evidence it rests on, the competition's table, team list and span (table) or the World Cup's bundled nations (bundle)",
     ),
   rosterIncomplete: z
     .literal(true)
@@ -949,7 +949,7 @@ export function buildServer(): McpServer {
     {
       title: 'Next fixture for a team',
       description:
-        "A team's next match. World Cup: a nation's code or name (MEX, Mexico); a confirmed knockout tie is read from the live overlay, group fixtures from the bundled schedule. A club competition: a club's name or code (Arsenal, ARS), resolved against the competition's roster; its earliest match not yet finished in the 14 days ahead (in play included), with team (the club resolved), candidates when several teams match (no fixture is picked), horizon when none falls in that span, unknownTeam when neither the competition's table (read whole) nor its fixtures over those 14 days hold such a team, rosterIncomplete when the roster could not be read whole and the name (a code or a partial name) could not be resolved without it: ask again with the club's full name. partial means the provider sent records that could not be used: the answer is what was read, and no fixture then does not mean the team is out. With no team: the server's CLAUDINHO_TEAM, else the team the user pinned (claudinho follow <alias> --team <name>) when the request is for that team's competition. With neither a team nor a competition, and neither CLAUDINHO_TEAM nor CLAUDINHO_COMPETITION set on the server, a user who follows extra teams (claudinho follow --also) is answered for every one: the main team in the usual keys (team is empty when none is pinned), the others in also, each with its own competition. A tool error when there is no team to answer for.",
+        "A team's next match. World Cup: a nation's code or name (MEX, Mexico); a confirmed knockout tie is read from the live overlay, group fixtures from the bundled schedule. A club competition: a club's name or code (Arsenal, ARS), resolved against the competition's roster; its earliest match not yet finished in the 14 days ahead (in play included), with team (the club resolved), candidates when several teams match (no fixture is picked), horizon when none falls in that span, unknownTeam when the competition's table, its team list and its fixtures over those 14 days, all read whole, hold no such team (never in a competition with no table: there an unknown name answers horizon, with no team), rosterIncomplete when the roster could not be read whole and the name (a code or a partial name) could not be resolved without it: ask again with the club's full name. partial means the provider sent records that could not be used: the answer is what was read, and no fixture then does not mean the team is out. With no team: the server's CLAUDINHO_TEAM, else the team the user pinned (claudinho follow <alias> --team <name>) when the request is for that team's competition. With neither a team nor a competition, and neither CLAUDINHO_TEAM nor CLAUDINHO_COMPETITION set on the server, a user who follows extra teams (claudinho follow --also) is answered for every one: the main team in the usual keys (team is empty when none is pinned), the others in also, each with its own competition. A tool error when there is no team to answer for.",
       inputSchema: {
         team: clubArg
           .optional()
