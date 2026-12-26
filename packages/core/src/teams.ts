@@ -9,7 +9,7 @@
  *
  * Off the bundled competition a club is resolved by `resolveClub` against the
  * competition's own roster (`rosterFor`: its standings, which a read makes),
- * with the schedule ahead as positive evidence, and, for a name neither holds,
+ * with the schedule ahead as positive evidence, and, for a name they do not settle,
  * the provider's team lists (`teamLists`); identity there is the provider's
  * id, never the code.
  */
@@ -145,14 +145,15 @@ export function lookupTeam(query: string, fixtures: Match[] = allFixtures()): Te
 /**
  * A competition's roster and what the reads it came from can PROVE. Off the
  * bundled competition there is no static roster: the clubs are whoever the
- * provider's tables hold (`rosterFor`) and, once a name was found in neither
- * them nor the fixtures ahead, whoever its team lists hold too (`teamLists`,
- * joined by `next`: `listsWhole` is then stated).
+ * provider's tables hold (`rosterFor`) and, once a name was not settled by them
+ * and the fixtures ahead, whoever its team lists hold too (`teamLists`, joined
+ * by `next`: `listsWhole` is then stated).
  */
 export interface Roster {
   /**
    * The tables' teams, one per id (a row with no id is kept, once per code and
-   * name), then the lists' teams when they were read.
+   * name), then the lists' teams when they were read, a team they name
+   * differently a second time, under that name.
    */
   teams: Team[];
   /**
@@ -209,9 +210,14 @@ export async function rosterFor(adapter: ProviderAdapter): Promise<Roster> {
   return { teams, complete, tableAsked };
 }
 
+/** Two copies of one team that say the same: the same id (or neither has one), code and name. */
+function sameLabels(a: Team, b: Team): boolean {
+  return a.id === b.id && a.code === b.code && a.name === b.name;
+}
+
 /** The provider's team lists of a competition, as one (see {@link teamLists}). */
 export interface TeamLists {
-  /** The lists' teams, one per id, the first copy kept. */
+  /** The lists' teams, the default list's first; a team two lists name differently is here under both names. */
   teams: Team[];
   /** True only when every list asked for was read whole. */
   complete: boolean;
@@ -239,7 +245,7 @@ export async function teamLists(
   const settled = await Promise.allSettled(
     asks.map((season) => (adapter.fetchTeams as NonNullable<typeof adapter.fetchTeams>)(season)),
   );
-  const teams = new Map<string, Team>();
+  const teams: Team[] = [];
   let complete = true;
   for (const read of settled) {
     if (read.status === 'rejected') {
@@ -251,10 +257,10 @@ export async function teamLists(
     for (const team of read.value) {
       // Identity needs an id; a list's team without one is a record left out.
       if (team.id === undefined) complete = false;
-      else if (!teams.has(team.id)) teams.set(team.id, team);
+      else if (!teams.some((t) => sameLabels(t, team))) teams.push(team);
     }
   }
-  return { teams: [...teams.values()], complete };
+  return { teams, complete };
 }
 
 /** What a club query resolves to (see {@link resolveClub}). */
@@ -278,10 +284,14 @@ export type ClubResolution =
  *
  * The candidates are `Team`s, never `allTeams` (which keeps three-letter codes
  * only and one team per code: a real club is `O&M`, and two Libertadores clubs
- * are both `CAR`). One per id; a team with no id is a candidate only while no
- * team with an id has its code and name (`sameTeam` as written: the same code
- * and name are the same team), and it can never be the answer: identity needs
- * an id. Precedence as {@link lookupTeam}, with no alias table for clubs:
+ * are both `CAR`). A club the table and the lists name differently is matched
+ * under each of its names and codes, and is ONE hit by its id, answered as the
+ * first copy: a name dropped before the match would be another club's to win.
+ * A fixture's own labels for a known id are asked only when no club has the
+ * query as its exact code or name: a side can carry the wrong club's id. A team
+ * with no id is a candidate only while no team with an id has its code and name
+ * (`sameTeam` as written: the same code and name are the same team), and it can
+ * never be the answer: identity needs an id. Precedence as {@link lookupTeam}, with no alias table for clubs:
  * exact code (any case), exact name (normalized), then the name by prefix or
  * substring for a query of 3+ letters. One hit with an id resolves (one hit
  * by CODE or by a FUZZY name only when the roster was read whole, or no table
@@ -293,16 +303,15 @@ export type ClubResolution =
 export function resolveClub(query: string, roster: Roster, schedule: readonly Match[]): ClubResolution {
   const candidates: Team[] = [];
   const add = (team: Team) => {
-    if (team.id !== undefined) {
-      if (!candidates.some((c) => c.id === team.id)) candidates.push(team);
-    } else if (!candidates.some((c) => c.code === team.code && c.name === team.name)) {
-      candidates.push(team);
-    }
+    if (!candidates.some((c) => sameLabels(c, team))) candidates.push(team);
   };
   for (const team of roster.teams) add(team);
-  for (const m of schedule) {
-    add(m.home);
-    add(m.away);
+  // A fixture that labels a known id otherwise: another name of that club, or a side carrying the wrong club's id.
+  const otherwise: Team[] = [];
+  for (const side of schedule.flatMap((m) => [m.home, m.away])) {
+    const known = side.id !== undefined && candidates.some((c) => c.id === side.id);
+    if (!known) add(side);
+    else if (!candidates.some((c) => sameLabels(c, side))) otherwise.push(side);
   }
   // A team with no id stands only where no team WITH an id has its code and name.
   const pool = candidates.filter(
@@ -311,16 +320,25 @@ export function resolveClub(query: string, roster: Roster, schedule: readonly Ma
 
   const raw = query.trim();
   const q = norm(raw);
-  const byCode = raw ? pool.filter((t) => t.code.toLowerCase() === raw.toLowerCase()) : [];
-  const byName = q ? pool.filter((t) => norm(t.name) === q) : [];
+  const codes = (from: Team[]) => (raw ? from.filter((t) => t.code.toLowerCase() === raw.toLowerCase()) : []);
+  const names = (from: Team[]) => (q ? from.filter((t) => norm(t.name) === q) : []);
+  let byCode = codes(pool);
+  let byName = names(pool);
+  if (byCode.length === 0 && byName.length === 0) {
+    byCode = codes(otherwise);
+    byName = names(otherwise);
+  }
   // Which pass found the hits: an exact code, an exact name, or the fuzzy pass.
   const byExactName = byCode.length === 0 && byName.length > 0;
   let hits = byCode.length > 0 ? byCode : byName;
   if (hits.length === 0 && q.length >= 3) {
-    const prefix = pool.filter((t) => norm(t.name).startsWith(q));
-    const substr = pool.filter((t) => norm(t.name).includes(q) && !prefix.includes(t));
+    const all = [...pool, ...otherwise];
+    const prefix = all.filter((t) => norm(t.name).startsWith(q));
+    const substr = all.filter((t) => norm(t.name).includes(q) && !prefix.includes(t));
     hits = [...prefix, ...substr];
   }
+  // One hit per club, whichever of its copies matched.
+  hits = [...new Set(hits.map((t) => (t.id === undefined ? t : (candidates.find((c) => c.id === t.id) as Team))))];
   if (hits.length > 1) return { outcome: 'ambiguous', candidates: hits };
   const hit = hits[0];
   // A code is shared by real clubs (two Libertadores clubs are both `CAR`),

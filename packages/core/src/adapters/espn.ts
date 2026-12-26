@@ -681,8 +681,8 @@ export class EspnAdapter implements ProviderAdapter {
 
   /**
    * The competition's team list: the provider's default one, or the one it
-   * keeps for `season` (a year). Asked only after a team was found in neither
-   * the table nor the fixtures ahead, so it is not cached. Throws on fetch
+   * keeps for `season` (a year). Asked only after a team could not be
+   * resolved from the table and the fixtures ahead, so it is not cached. Throws on fetch
    * failure, on an envelope that is not this competition's list, and on a list
    * that is not empty and holds no readable team; a list some of whose records
    * were left out says it is not `complete`.

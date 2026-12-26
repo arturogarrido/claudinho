@@ -163,8 +163,8 @@ describe('EspnAdapter.fetchTeams', () => {
 
   it('an unreadable envelope, or a list with no readable team, is a failure; a partly read one says it is not whole', async () => {
     await expect(champions({ lists: { '': { sports: [] } } }).adapter.fetchTeams()).rejects.toThrow();
-    await expect(champions({ lists: { '': list('concacaf.champions', [{ displayName: 'No id' }]) } }).adapter.fetchTeams()).rejects.toThrow();
-    const half = await champions({ lists: { '': list('concacaf.champions', [{ id: '1', displayName: 'One' }, { displayName: 'No id' }]) } }).adapter.fetchTeams();
+    await expect(champions({ lists: { '': list('concacaf.champions', [{ abbreviation: 'NOI', displayName: 'No id' }]) } }).adapter.fetchTeams()).rejects.toThrow();
+    const half = await champions({ lists: { '': list('concacaf.champions', [{ id: '1', abbreviation: 'ONE', displayName: 'One' }, { abbreviation: 'NOI', displayName: 'No id' }]) } }).adapter.fetchTeams();
     expect(half.map((t) => t.name)).toEqual(['One']);
     expect(fetchMeta(half)?.complete).toBe(false);
   });
@@ -331,6 +331,20 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
     const ahead = { id: '19', date: '2027-01-05T02:00Z', home: { ...CUBA, displayName: 'Republic of Cuba' }, away: HAITI };
     const r = await getNextFixtureForTeam(nations({ events: [ahead] }).adapter, 'Republic of Cuba', NOW);
     expect(r).toMatchObject({ team: { id: 'espn:209' }, fixture: { id: '19' } });
+    // The name only a fixture gives a club is still its own: a list's club that merely starts with it does not win.
+    const longer = list('concacaf.nations.league', [CUBA, { id: '9', abbreviation: 'RCF', displayName: 'Republic of Cuba FC' }]);
+    const guarded = nations({ events: [ahead], standings: table([HAITI, CUBA]), lists: { '': longer, 2026: longer } });
+    expect((await getNextFixtureForTeam(guarded.adapter, 'Republic of Cuba', NOW)).team?.id).toBe('espn:209');
+  });
+
+  it('a name only a fixture gives a club: whole it is that club; a part of it counts beside the others that share it', () => {
+    const cuba = { id: 'espn:209', code: 'CUB', name: 'Cuba' };
+    const longer = { id: 'espn:9', code: 'RCF', name: 'Republic of Cuba FC' };
+    const roster = { teams: [cuba, longer], complete: true, tableAsked: true };
+    const schedule = [{ home: { ...cuba, code: 'RCU', name: 'Republic of Cuba' }, away: { id: 'espn:3', code: 'HAI', name: 'Haiti' } }] as never;
+    expect(resolveClub('Republic of Cuba', roster, schedule)).toEqual({ outcome: 'resolved', team: cuba });
+    expect(resolveClub('RCU', roster, schedule)).toEqual({ outcome: 'resolved', team: cuba });
+    expect(resolveClub('Republic', roster, schedule)).toEqual({ outcome: 'ambiguous', candidates: expect.arrayContaining([cuba, longer]) });
   });
 
   it('the table stays in the second look: a club of the table and one of the list with the same code are candidates', async () => {

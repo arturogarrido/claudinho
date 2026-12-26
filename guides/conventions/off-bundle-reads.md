@@ -13,9 +13,12 @@ This guide holds the narration behind the `AGENTS.md` "Conventions" bullets "Off
 - The default list and the table hold the same teams in twelve of the sixteen. Where they differ either can be the shorter one (the Club World Cup's table has LAFC and its list does not), so the list only adds teams.
 - With no season the provider answers its current edition, which can be the finished one: on that day the Champions Cup's default list was the 2026 edition's, while its January scoreboard stated 2027. So the list of the latest season the discovery's months stated is asked beside it.
 - The season asked is honoured (1990 and 2030 answer an empty list) and never confirmed: every answer labels itself with the current season. A season that was ignored would find fewer teams, never state a wrong edition, and no surface states one from it.
-- An unknown slug answers 404; `limit` is ignored; the longest list held 54 teams. Two clubs of the Libertadores list share the code `CAR`: they stay candidates.
+- An unknown slug answers 404; `limit` is ignored; the longest list held 54 teams. Two clubs of the Libertadores list share the code `CAR`; its table holds one of them, so `CAR` is that one and the list is not asked (as before the list was read).
+- On all sixteen, every record states an id, a name and a code of its own, and no team is named or coded differently by its table, its default list and its 2027 list. A record that lacks one is left out (the list is then not whole); a team that is named two ways is found under both.
 
-A team in a list is a team the provider names there: it may be out already, or listed by mistake (América in the Club World Cup), and its next match is then the horizon sentence.
+A team in a list is a team the provider names there: it may be out already, or listed by mistake (América in the Club World Cup), and its next match is then the horizon sentence. A cup whose default list is still the last edition's is known to have a new one only while a month of the span states the new season: before that, a team only the new list holds is not found.
+
+The list is asked when the table and the fixtures do not SETTLE a name, which is wider than "do not hold it": a matching side with no id, or a code or a part of a name matched once beside a table not read whole, asks it too. It can give that side its id, or show a second match; with the table not read whole a single code or partial match stays `rosterIncomplete`.
 
 ## A window is composed of the requests the provider accepts
 

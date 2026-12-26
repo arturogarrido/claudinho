@@ -34,9 +34,10 @@ import {
   MAX_GOALS,
   MAX_MATCH_EVENTS,
   MAX_MINUTE,
-  STAGE_LABEL_COLUMNS,
   sealMatch,
   sealTeam,
+  STAGE_LABEL_COLUMNS,
+  statedCode,
 } from './match';
 import { sealSeason } from './season';
 import {
@@ -149,11 +150,14 @@ export interface MapContext {
   competition?: string;
 }
 
+/** The names a team object states, in preference order. */
+function statedNames(t: RawTeam | undefined): string[] {
+  return [t?.displayName, t?.name, t?.location, t?.shortDisplayName].map((v) => humanLabel(v)).filter((v) => v !== '');
+}
+
 /** Every identifying string a team object might carry, in preference order. */
 function teamNames(t: RawTeam | undefined): string[] {
-  return [t?.displayName, t?.name, t?.location, t?.shortDisplayName, t?.abbreviation]
-    .map((v) => humanLabel(v))
-    .filter((v) => v !== '');
+  return [...statedNames(t), humanLabel(t?.abbreviation)].filter((v) => v !== '');
 }
 
 /**
@@ -702,19 +706,23 @@ function onlyOne(list: unknown): Record<string, unknown> | undefined {
 /**
  * A `<slug>/teams` payload → the teams of `competition`, each with its id.
  *
- * The envelope is one sport holding one league, and that league's `slug` must
- * BE the competition asked for: a list says which competition it is of, and
- * another's would make its clubs known here. Anything else is refused whole.
+ * The envelope is one sport, `soccer`, holding one league, and that league's
+ * `slug` must BE the competition asked for: a list says which competition it is
+ * of, and another's would make its clubs known here. Anything else is refused
+ * whole.
  * `teams: []` is a whole, empty answer (a season whose list is not written yet).
  *
- * The list exists to identify a team, so a record with no readable team, with
- * no id, or under an id already taken (two records claiming one team) is left
- * out, and the list is then not whole.
+ * The list exists to identify a team, so a record with no id, under an id
+ * already taken (two records claiming one team), or without a readable name AND
+ * a readable code of its own is left out, and the list is then not whole. The
+ * other parsers stand one in for the other (`toTeam`), to print a match; here a
+ * made-up label would hide the team under its real one in a "whole" list.
  */
 export function parseEspnTeams(raw: unknown, competition: string): EspnTeamList {
-  const league = onlyOne(onlyOne((raw as { sports?: unknown } | null | undefined)?.sports)?.leagues);
+  const sport = onlyOne((raw as { sports?: unknown } | null | undefined)?.sports);
+  const league = onlyOne(sport?.leagues);
   const all = league?.teams;
-  if (league?.slug !== competition || !Array.isArray(all)) {
+  if (sport?.slug !== 'soccer' || league?.slug !== competition || !Array.isArray(all)) {
     return { items: [], total: 0, shown: 0, truncated: false, complete: false, readable: false };
   }
   const kind = teamKind(competition);
@@ -722,6 +730,7 @@ export function parseEspnTeams(raw: unknown, competition: string): EspnTeamList 
   const items: Team[] = [];
   const seenIds = new Set<string>();
   for (const record of considered) {
+    if (statedNames(record?.team).length === 0 || statedCode(record?.team?.abbreviation) === '') continue;
     const team = toTeam(record?.team, kind);
     if (team?.id === undefined || seenIds.has(team.id)) continue;
     seenIds.add(team.id);

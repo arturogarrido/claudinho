@@ -109,10 +109,14 @@ export interface MatchParts {
  * refuse. Slicing by code point cannot split one.
  */
 export function teamCode(raw: unknown, fallbackName: string): string {
-  const upper = typeof raw === 'string' ? raw.toUpperCase() : raw;
-  const stated = humanLabel(upper, TEAM_CODE_COLUMNS);
+  const stated = statedCode(raw);
   if (stated) return stated;
   return humanLabel([...fallbackName].slice(0, 3).join('').toUpperCase(), TEAM_CODE_COLUMNS);
+}
+
+/** The code a record itself states, as a label; '' when it states none that can be read. */
+export function statedCode(raw: unknown): string {
+  return humanLabel(typeof raw === 'string' ? raw.toUpperCase() : raw, TEAM_CODE_COLUMNS);
 }
 
 /**

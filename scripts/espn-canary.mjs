@@ -57,8 +57,8 @@
  *              a turn, by the window's rule: one step up, within the cadence
  *   standings  the tables
  *   teams      the competition's team list, asked only off the bundle: what
- *              `next <club>` and `follow --team` request for a club found in
- *              neither the table nor the fixtures ahead. Core's `teamLists`
+ *              `next <club>` and `follow --team` request for a club the
+ *              table and the fixtures ahead do not settle. Core's `teamLists`
  *              chooses the requests from what the discovery question returned:
  *              the default list, and the list of the latest season discovery
  *              stated (the default alone when it stated none or had no

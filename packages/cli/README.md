@@ -157,8 +157,8 @@ claudinho live --json | jq '.matches[].status'
 ### In a club competition
 
 `next` finds a club by its name or code among the competition's clubs (its table, its fixtures
-from yesterday to 14 days ahead and, when neither has it, its team list) and answers its next match within 14 days. When several clubs match a name it
-lists them and does not guess. `match <id>` looks from yesterday to 14 days ahead. When the match is not there it names the days it
+from yesterday to 14 days ahead and, when those do not settle it, its team list) and answers its
+next match within 14 days. When several clubs match a name it lists them and does not guess. `match <id>` looks from yesterday to 14 days ahead. When the match is not there it names the days it
 searched, or, when the provider's answer was not whole, says no match with that id was read; when
 the provider cannot be reached, it says so. Between two seasons, `today`, `live`, `next` and
 `match` say "Between editions". `bracket` says "This competition has no bracket." on the Premier

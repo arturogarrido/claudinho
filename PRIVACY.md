@@ -39,7 +39,7 @@ sports-data services:
   included, also fetched them, under the same setting, for the share card they could make.
 
 Claudinho itself adds **no accounts, authentication, profile, or prompt data** to these
-requests: they are anonymous reads of public endpoints (a date and competition for scores;
+requests: they are anonymous reads of public endpoints (a date and competition for scores, a competition and a season for a list of its teams;
 a public event slug for market data). Each request carries two headers Claudinho sets, and
 neither says anything about you: `Accept: application/json`, and a `User-Agent` naming the
 product and its repository. To both providers that is `claudinho/<version>
