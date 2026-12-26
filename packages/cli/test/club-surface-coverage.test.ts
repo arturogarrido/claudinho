@@ -110,7 +110,7 @@ describe('club surface coverage — no World Cup leakage off the bundle', () => 
   it('`next --json` carries the roster verdict, not an outage', async () => {
     await cmdNext('ARS', ctx({ json: true }));
     const data = JSON.parse(text());
-    expect(data).toMatchObject({ fixture: null, degraded: false, source: null, rosterIncomplete: true });
+    expect(data).toMatchObject({ fixture: null, degraded: false, source: 'espn', rosterIncomplete: true });
     expect('unsupported' in data).toBe(false);
   });
 
@@ -148,8 +148,8 @@ describe('club surface coverage — no World Cup leakage off the bundle', () => 
     // The sibling of the market P2: the text warns, the structured half must
     // say so too (the batch-1 `partial` lesson, same shape).
     const said = [
-      ['next', () => cmdNext('ARS', ctx({ json: true })), { degraded: false, source: null, rosterIncomplete: true }],
-      ['match', () => cmdMatch('760415', ctx({ json: true })), { degraded: false, source: null, partial: {} }],
+      ['next', () => cmdNext('ARS', ctx({ json: true })), { degraded: false, source: 'espn', rosterIncomplete: true }],
+      ['match', () => cmdMatch('760415', ctx({ json: true })), { degraded: false, source: 'espn', partial: {} }],
       ['bracket', () => cmdBracket(undefined, {}, ctx({ json: true })), { degraded: false, source: null, inapplicable: true }],
     ] as const;
     for (const [name, run, keys] of said) {

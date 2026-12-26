@@ -28,7 +28,7 @@ command and every other competition-answering MCP tool answers for one competiti
 
 ## Knockout surfaces live-resolve — never read the skeleton (the #1 recurring bug)
 
-**Rule:** every team-facing surface must reach the live overlay (`getBracket` / `getNextFixtureForTeam` — on the bundled competition, the same `fetchWindow` the bracket uses; off it `next` reads discovery's schedule ahead and `bracket` makes no request), fail closed on outage, and attribute the provider only when the overlay served the chosen fixture.
+**Rule:** every team-facing surface must reach the live overlay (`getBracket` / `getNextFixtureForTeam` — on the bundled competition, the same `fetchWindow` the bracket uses; off it `next` reads discovery's schedule ahead and `bracket` makes no request), fail closed on outage, and attribute the provider where core sets `source` (a surface never derives it from `degraded`): `next` and `match <id>` on the bundled competition only when the overlay served the match shown; off it on every answer read from the provider's schedule that is not `degraded`, with a match to show or not, and on a `degraded` `match <id>` that shows the provider's earlier record; `bracket` when the overlay or a standings table was served.
 
 | Surface | Entry point | Must |
 |---------|-------------|------|

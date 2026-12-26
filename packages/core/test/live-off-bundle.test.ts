@@ -84,7 +84,7 @@ describe('off-bundle (an adapter for eng.1)', () => {
   it('S2: a World Cup id is never the bundled fixture; only this competition\u2019s schedule ahead is read', async () => {
     const r = await getMatchById(adapter, WC_OPENER_ID, NOW);
     expect(r.match).toBeUndefined();
-    expect(r.source).toBeUndefined();
+    expect(r.source).toBe(adapter.name); // the schedule that was read
     // Discovery's month around NOW, nothing of June or July.
     expect(calls).toEqual(['window:2026-09-01-2026-09-30']);
   });
@@ -92,7 +92,7 @@ describe('off-bundle (an adapter for eng.1)', () => {
   it('S3: next never fetches the World Cup knockout window', async () => {
     const r = await getNextFixtureForTeam(adapter, 'MEX', NOW);
     expect(r.fixture).toBeUndefined();
-    expect(r.source).toBeUndefined();
+    expect(r.source).toBe(adapter.name); // the schedule that was read
     expect(calls).toEqual(['window:2026-09-01-2026-09-30']);
   });
 

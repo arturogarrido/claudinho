@@ -546,6 +546,13 @@ export async function getBracket(
 export interface MatchByIdResult {
   match?: Match;
   degraded: boolean;
+  /**
+   * The provider this answer credits. On the bundle: only when the overlay
+   * held the match shown. Off it: whenever the schedule was read from the
+   * provider (discovery), with a match to show or not; also beside
+   * `earlierRecord`, whose record the provider served. Absent when discovery
+   * failed.
+   */
   source?: string;
   /** Off the bundle a fixture list to look an id up in does not exist yet (audit A03). */
   unsupported?: true;
@@ -683,7 +690,12 @@ export interface NextFixtureResult {
   fixture?: Match;
   /** True when the live overlay fetch failed and only the static skeleton was used. */
   degraded: boolean;
-  /** The provider that served the live overlay (absent when degraded). */
+  /**
+   * The provider this answer credits (absent when degraded). On the bundle:
+   * only when the live overlay served the fixture shown. Off it: whenever the
+   * schedule was read from the provider (discovery), with a fixture to show or
+   * not; absent too when nothing was asked (a pin no team can be built from).
+   */
   source?: string;
   /** Off the bundle "next" is built on a schedule we do not have yet (audit A03). */
   unsupported?: true;
@@ -816,6 +828,8 @@ function stillToComplete(m: Match): boolean {
  *   5. a read that was not whole: the fixture with `partial`, or none with
  *      `partial` and no horizon (none READ is not none);
  *   6. a whole read and none: `horizon`, the span's days ahead.
+ * Every answer after step 1 that is not `degraded` rests on that read, so it
+ * credits the provider (`source`), with a fixture to show or not.
  */
 async function nextOffBundle(adapter: ProviderAdapter, asked: string, now: Date): Promise<NextFixtureResult> {
   const query = humanLabel(asked, 40);
@@ -823,8 +837,10 @@ async function nextOffBundle(adapter: ProviderAdapter, asked: string, now: Date)
   const discovery = await getScheduleAhead(adapter, now);
   if (discovery.degraded) return { degraded: true, ...named };
   const season = discovery.season ? { season: discovery.season } : {};
+  // What every answer read from the provider says, whatever it shows.
+  const read = { degraded: false, source: adapter.name, ...named, ...season };
   const between = betweenEditionsOf(adapter, discovery, discovery.fixtures, providerDayOf(adapter, now));
-  if (between) return { degraded: false, ...named, ...season, betweenEditions: between };
+  if (between) return { ...read, betweenEditions: between };
 
   const roster = await rosterFor(adapter);
   let resolution = resolveClub(query, roster, discovery.fixtures);
@@ -839,7 +855,7 @@ async function nextOffBundle(adapter: ProviderAdapter, asked: string, now: Date)
     );
   }
   if (resolution.outcome === 'ambiguous') {
-    return { degraded: false, ...named, ...season, candidates: resolution.candidates };
+    return { ...read, candidates: resolution.candidates };
   }
   if (resolution.outcome === 'unknown') {
     // "No such team" is claimed only from a WHOLE read: a refused record of an
@@ -847,14 +863,14 @@ async function nextOffBundle(adapter: ProviderAdapter, asked: string, now: Date)
     // list). Not whole: the partial empty body, as for a known club with
     // nothing read.
     if (discovery.complete !== true) {
-      return { degraded: false, ...named, ...season, ...partialOfRead({ complete: false, omitted: discovery.omitted }) };
+      return { ...read, ...partialOfRead({ complete: false, omitted: discovery.omitted }) };
     }
-    return { degraded: false, ...named, ...season, unknownTeam: true, rosterEvidence: 'table' };
+    return { ...read, unknownTeam: true, rosterEvidence: 'table' };
   }
   if (resolution.outcome === 'unresolved' && roster.tableAsked) {
     // Not knowing is not "no such team": the roster could not be read whole.
     // Nor is it an outage: the provider answered (its own verdict).
-    return { degraded: false, ...named, ...season, rosterIncomplete: true };
+    return { ...read, rosterIncomplete: true };
   }
   if (resolution.outcome === 'unresolved' && resolution.idless.length > 0) {
     // A club the read holds but cannot identify (no table, no id) is not "no
@@ -864,7 +880,7 @@ async function nextOffBundle(adapter: ProviderAdapter, asked: string, now: Date)
   if (resolution.outcome === 'unresolved' && !listsWhole) {
     // No table, and a list that could name the club was not read whole: "no
     // fixture within the span" would be said of a team nobody has identified.
-    return { degraded: false, ...named, ...season, rosterIncomplete: true };
+    return { ...read, rosterIncomplete: true };
   }
   const team = resolution.outcome === 'resolved' ? resolution.team : undefined;
   return teamAhead(adapter, discovery, team, { ...named, ...season });
@@ -875,8 +891,8 @@ async function nextOffBundle(adapter: ProviderAdapter, asked: string, now: Date)
  * its earliest fixture still to complete in discovery's span, selected by
  * `isTeam` (equal ids decide when both carry one); `partial` on a read that
  * was not whole (with the fixture if it was read, none READ otherwise);
- * `horizon` on a whole read with none. The one tail of `nextOffBundle` and
- * {@link nextFixtureForPin}.
+ * `horizon` on a whole read with none. The provider discovery read is credited
+ * on each of them. The one tail of `nextOffBundle` and {@link nextFixtureForPin}.
  */
 function teamAhead(
   adapter: ProviderAdapter,
@@ -890,10 +906,11 @@ function teamAhead(
   const whole = discovery.complete === true;
   return {
     degraded: false,
+    source: adapter.name,
     ...(said.query !== undefined ? { query: said.query } : {}),
     ...(team ? { team } : {}),
     ...(said.season !== undefined ? { season: said.season } : {}),
-    ...(fixture ? { fixture, source: adapter.name } : {}),
+    ...(fixture ? { fixture } : {}),
     ...(whole ? {} : partialOfRead({ complete: false, omitted: discovery.omitted })),
     ...(whole && !fixture ? { horizon: { days: SCHEDULE_AHEAD_DAYS } } : {}),
   };
@@ -907,11 +924,13 @@ function teamAhead(
  * requests, the same between-editions question first), and the fixture
  * selected by `isTeam` with the pin (an id on both decides: a side carrying
  * another club's id is never the pin's, whatever its labels). No roster is
- * read: the pin is the identity. `team` is the pin, on every answer; the
- * verdicts are `next`'s (`partial`, `betweenEditions`; never `unknownTeam` or
- * `rosterIncomplete`, which are about resolving a name). The team is built by
- * the one constructor (`sealTeam` with the competition's written kind). On the
- * bundle the nations carry no id: by code, exactly as `next <code>` answers.
+ * read: the pin is the identity. `team` is the pin, on every answer, and the
+ * provider is credited as `next <club>` credits it; a pin `sealTeam` refuses
+ * asks nothing and names neither. The verdicts are `next`'s (`partial`,
+ * `betweenEditions`; never `unknownTeam` or `rosterIncomplete`, which are
+ * about resolving a name). The team is built by the one constructor
+ * (`sealTeam` with the competition's written kind). On the bundle the nations
+ * carry no id: by code, exactly as `next <code>` answers.
  */
 export async function nextFixtureForPin(
   adapter: ProviderAdapter,
@@ -928,7 +947,7 @@ export async function nextFixtureForPin(
   if (discovery.degraded) return { degraded: true, team };
   const season = discovery.season ? { season: discovery.season } : {};
   const between = betweenEditionsOf(adapter, discovery, discovery.fixtures, providerDayOf(adapter, now));
-  if (between) return { degraded: false, team, ...season, betweenEditions: between };
+  if (between) return { degraded: false, source: adapter.name, team, ...season, betweenEditions: between };
   return teamAhead(adapter, discovery, team, season);
 }
 
@@ -1064,7 +1083,8 @@ export async function getMatchById(
 /**
  * `match <id>` off the bundled competition. The id is looked for in the
  * schedule ahead (discovery's span and requests), then refreshed from its own
- * day. Every transition:
+ * day. Every transition (each but the first credits the provider, `source`:
+ * the schedule was read from it, with a match to show or not):
  *   - discovery failed: `degraded`;
  *   - the id absent from a read that was not whole: `partial`, no window (not
  *     read is not "not found");
@@ -1073,25 +1093,27 @@ export async function getMatchById(
  *     match";
  *   - the id found: its provider day ±1, asked ACROSS seasons (nothing is
  *     merged and no slice kept: the one record is refreshed). That read
- *     failed: the month's record, attributed (the provider served it moments
- *     ago in this command), `degraded` (its state could not be refreshed).
- *     It holds the id: that record, attributed, with `partial` when the read
- *     was not whole. It does not: the month's record, attributed, `degraded`
- *     (the provider's latest whole word on those days did not hold it, so it
- *     is not presented as refreshed), with `partial` when not whole.
+ *     failed: the month's record (the provider served it moments ago in this
+ *     command), `degraded` (its state could not be refreshed). It holds the
+ *     id: that record, with `partial` when the read was not whole. It does
+ *     not: the month's record, `degraded` (the provider's latest whole word on
+ *     those days did not hold it, so it is not presented as refreshed), with
+ *     `partial` when not whole.
  */
 async function matchOffBundle(adapter: ProviderAdapter, id: string, now: Date): Promise<MatchByIdResult> {
   const discovery = await getScheduleAhead(adapter, now);
   if (discovery.degraded) return { degraded: true };
   const record = discovery.fixtures.find((m) => m.id === id);
   if (!record) {
+    // Absent from a schedule the provider served: it is credited all the same.
+    const read = { degraded: false, source: adapter.name };
     if (discovery.complete !== true) {
-      return { degraded: false, ...partialOfRead({ complete: false, omitted: discovery.omitted }) };
+      return { ...read, ...partialOfRead({ complete: false, omitted: discovery.omitted }) };
     }
     const between = betweenEditionsOf(adapter, discovery, discovery.fixtures, providerDayOf(adapter, now));
-    if (between) return { degraded: false, betweenEditions: between };
+    if (between) return { ...read, betweenEditions: between };
     const span = scheduleSpan(adapter, now);
-    return { degraded: false, window: { from: span.start, to: span.end } };
+    return { ...read, window: { from: span.start, to: span.end } };
   }
   const day = providerDayOf(adapter, new Date(record.kickoff));
   try {

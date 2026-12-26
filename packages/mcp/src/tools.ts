@@ -115,7 +115,7 @@ export interface ToolResult {
   data: unknown;
   /**
    * The end of `text` that a cut at a length keeps (see `toContent`): the
-   * attribution, when live data served the answer, and the non-affiliation
+   * attribution, when the answer names a provider, and the non-affiliation
    * disclaimer. Always a suffix of `text`. Required, so no tool can be written
    * without stating it: `disclaimed` returns it with the text it ends.
    *
@@ -684,9 +684,9 @@ function fmtOpts(args: CommonOpts, competition: string, now: Date): FmtOpts {
 }
 
 /**
- * A tool's text: the body, then its footer (the attribution, when live data
- * actually served the result, and the disclaimer). The footer is returned on
- * its own too, so a text cut at a length keeps it (`toContent`).
+ * A tool's text: the body, then its footer (the attribution, when the result
+ * names a provider, and the disclaimer). The footer is returned on its own too,
+ * so a text cut at a length keeps it (`toContent`).
  */
 function disclaimed(
   body: string,
@@ -875,19 +875,21 @@ async function matchAnswer(
   if (!match) {
     // A verdict first; then the span a whole read searched; an outage is
     // never "no such match". What qualifies the answer (a read that was not
-    // whole) is said before it.
+    // whole) is said before it. An id absent from a schedule the provider
+    // served credits it (core decides: `MatchByIdResult.source`).
     const msg =
       verdictNotice(found, args.lang) ??
       matchWindowSentence(found, args.id, args.lang) ??
       matchNoneReadSentence(found, args.id, args.lang) ??
       t(args.lang, degraded ? 'match.unreachable' : 'match.none', { id: args.id });
     return {
-      ...disclaimed(qualified(msg, found, args.lang), undefined, args.lang),
+      ...disclaimed(qualified(msg, found, args.lang), liveSource, args.lang),
       // "Not available for this competition" is not "no such id": the verdict
       // the text states is in the structured answer too, and so is an outage.
       data: {
         match: null,
         degraded,
+        source: liveSource ?? null,
         ...(found.window ? { window: found.window } : {}),
         ...verdictExtras(found),
       },
@@ -1195,7 +1197,7 @@ export async function toolGetNextFixture(args: { team?: string } & CommonOpts): 
  *
  * The text: a block per team, its mode line first, the soonest kickoff first,
  * those with no fixture last, equal ones in the file's order; then, once, the
- * provider when a block's fixture came from a live read, and the disclaimer.
+ * provider when an answer names one, with a fixture or not, and the disclaimer.
  *
  * The data: the main team's as it is answered alone, and `also`, one such
  * object per extra team in the FILE's order, whose `team` is always an object
@@ -1329,7 +1331,8 @@ async function nextAnswer(
       t(args.lang, degraded ? 'next.unreachable' : 'next.none', { team: label });
     return {
       // "None found" from a window that was not whole says so: it is not elimination.
-      ...disclaimed(qualified(`${heading}\n${msg}`, next, args.lang), undefined, args.lang),
+      // The provider it was read from is named, as `data.source` names it.
+      ...disclaimed(qualified(`${heading}\n${msg}`, next, args.lang), source, args.lang),
       data: { ...about, fixture: null, degraded, source: source ?? null, ...verdictExtras(next) },
     };
   }
