@@ -125,7 +125,7 @@ function feed(competition: string, opts: FeedOpts = {}) {
     urls.push(url);
     // The competition's own team list (`/teams`): whole, and empty: it adds nobody to what these tests state.
     const listed = /\/soccer\/([^/]+)\/teams(\?|$)/.exec(url);
-    if (listed) return json({ sports: [{ leagues: [{ slug: listed[1], teams: [] }] }] });
+    if (listed) return json({ sports: [{ slug: 'soccer', leagues: [{ slug: listed[1], teams: [] }] }] });
     if (url.includes('/standings')) {
       const s = opts.standings ?? PL_TABLE;
       return typeof s === 'function' ? (s as (u: string) => Response)(url) : json(s);

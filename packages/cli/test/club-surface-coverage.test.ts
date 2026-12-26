@@ -271,7 +271,7 @@ function feed(competition: string, events: Ev[], slug: string | null | undefined
     const url = String(input);
     // The competition's own team list (`/teams`): whole, and empty: it adds nobody to what these tests state.
     const listed = /\/soccer\/([^/]+)\/teams(\?|$)/.exec(url);
-    if (listed) return json({ sports: [{ leagues: [{ slug: listed[1], teams: [] }] }] });
+    if (listed) return json({ sports: [{ slug: 'soccer', leagues: [{ slug: listed[1], teams: [] }] }] });
     if (url.includes('/standings')) return json(standings);
     const asked = new URL(url).searchParams.get('dates') ?? '';
     if (asked.includes('-')) return json({ code: 400 }, 400);

@@ -54,7 +54,7 @@ function feed(competition: string, name: string, during?: () => void) {
     during?.();
     // The competition's own team list (`/teams`): whole, and empty: it adds nobody to what these tests state.
     const listed = /\/soccer\/([^/]+)\/teams(\?|$)/.exec(url);
-    if (listed) return json({ sports: [{ leagues: [{ slug: listed[1], teams: [] }] }] });
+    if (listed) return json({ sports: [{ slug: 'soccer', leagues: [{ slug: listed[1], teams: [] }] }] });
     if (url.includes('/standings')) {
       return json({ children: [{ name, standings: { entries: sides.map((team, i) => ({ team, stats: STATS.map((s) => ({ name: s, value: s === 'rank' ? i + 1 : 0 })) })) } }] });
     }

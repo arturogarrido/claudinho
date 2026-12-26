@@ -55,7 +55,7 @@ function feed(competition: string, opts: { events?: Ev[]; standings?: unknown; s
     urls.push(url);
     // The competition's own team list (`/teams`): whole, and empty unless a test states its teams.
     const listed = /\/soccer\/([^/]+)\/teams(\?|$)/.exec(url);
-    if (listed) return json({ sports: [{ leagues: [{ slug: listed[1], teams: (opts.listed ?? []).map((team) => ({ team })) }] }] });
+    if (listed) return json({ sports: [{ slug: 'soccer', leagues: [{ slug: listed[1], teams: (opts.listed ?? []).map((team) => ({ team })) }] }] });
     if (url.includes('/standings')) return json(opts.standings ?? PL_TABLE);
     const asked = new URL(url).searchParams.get('dates') ?? '';
     if (asked.includes('-')) return json({ code: 400 }, 400);

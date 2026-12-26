@@ -103,11 +103,11 @@ function feed(handler: Handler) {
     const url = String(input);
     urls.push(url);
     const res = await handler(url);
-    // A handler written for the other questions answers a scoreboard to everything: where it serves (not where it
-    // refuses, throttles or is down) a JSON object that holds no `sports`, the team list is a healthy one.
+    // A handler written for the other questions answers a scoreboard to everything: where it serves one (never where
+    // it refuses, throttles, is down or serves anything else) the team list is a healthy one.
     if (!isList(url) || !res.ok) return res;
     const body = await res.clone().text();
-    return !body.startsWith('{') || body.includes('"sports"') ? res : json(listOf(url));
+    return body.startsWith('{') && body.includes('"events"') ? json(listOf(url)) : res;
   }) as unknown as typeof fetch;
   return { fetchImpl, urls };
 }
@@ -135,7 +135,7 @@ function standingsOf(url: string) {
 }
 /** A competition's team list, as the provider answers it for the slug a URL asks about. */
 function listOf(url: string, teams: unknown[] = [{ team: { id: '359', abbreviation: 'ARS', displayName: 'Arsenal' } }]) {
-  return { sports: [{ leagues: [{ slug: /\/soccer\/([^/]+)\/teams/.exec(url)?.[1], teams }] }] };
+  return { sports: [{ slug: 'soccer', leagues: [{ slug: /\/soccer\/([^/]+)\/teams/.exec(url)?.[1], teams }] }] };
 }
 const isList = (url: string) => new URL(url).pathname.endsWith('/teams');
 const healthy: Handler = (url) => json(isList(url) ? listOf(url) : url.includes('/standings') ? standingsOf(url) : scoreboard(url));
@@ -215,7 +215,7 @@ describe('the team list question: what `next` and `follow --team` ask after a mi
   });
 
   it('a list the parser cannot read whole is red: no list, another competition’s, a team with no id', async () => {
-    for (const body of [() => ({ sports: [] }), () => ({ sports: [{ leagues: [{ slug: 'esp.1', teams: [] }] }] }), (url: string) => listOf(url, [{ team: { id: '1', displayName: 'One' } }, { team: { displayName: 'No id' } }])]) {
+    for (const body of [() => ({ sports: [] }), () => ({ sports: [{ slug: 'soccer', leagues: [{ slug: 'esp.1', teams: [] }] }] }), (url: string) => listOf(url, [{ team: { id: '1', displayName: 'One' } }, { team: { displayName: 'No id' } }])]) {
       const r = await run(withList((url) => json(body(url))));
       expect(row(r)?.verdict).toBe('changed');
       expect(r.red).toBe(true);
@@ -229,6 +229,23 @@ describe('the team list question: what `next` and `follow --team` ask after a mi
     const other = await run(withList((url) => (url.includes('season=') ? json({ sports: [] }) : json(listOf(url)))));
     expect(row(other)?.verdict).toBe('changed');
     expect(row(other)?.detail).toContain('the list of 2026');
+  });
+
+  it('a list with a team left out is red beside one that is down or throttled, and so is one with no list in it', async () => {
+    const partly = (url: string) => json(listOf(url, [{ team: { id: '1', abbreviation: 'ONE', displayName: 'One' } }, { team: { abbreviation: 'NOI', displayName: 'No id' } }]));
+    for (const beside of [503, 429]) {
+      const r = await run(withList((url) => (url.includes('season=') ? json({}, beside) : partly(url))));
+      expect(row(r)?.verdict, String(beside)).toBe('changed');
+      expect(row(r)?.detail).toContain('could not read every team');
+    }
+    expect(row(await run(withList(() => json({}))))?.verdict).toBe('changed');
+  });
+
+  it('core’s own account is asked too: every list whole, and an answer that says it is not, is red', async () => {
+    const doubting = { ...core, teamLists: async (...args: Parameters<typeof core.teamLists>) => ({ ...(await core.teamLists(...args)), complete: false }) };
+    const f = feed(withList((url) => json(listOf(url))));
+    const r = await runCanary({ core: doubting, competitions: ['eng.1'], fetchImpl: f.fetchImpl, now: NOW, pauseMs: 0 });
+    expect(row(r)?.verdict).toBe('changed');
   });
 
   it('a throttle on a list is a block, and ends the run', async () => {

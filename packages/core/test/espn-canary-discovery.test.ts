@@ -50,7 +50,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const feedWith = (month: (dates: string) => Response | undefined) => async (input: unknown) => {
   const url = String(input);
   if (url.includes('/standings')) return json(standings);
-  if (new URL(url).pathname.endsWith('/teams')) return json({ sports: [{ leagues: [{ slug: 'eng.1', teams: [] }] }] });
+  if (new URL(url).pathname.endsWith('/teams')) return json({ sports: [{ slug: 'soccer', leagues: [{ slug: 'eng.1', teams: [] }] }] });
   return month(asked(url)) ?? json({ leagues: [{ season: SEASON }], events: filed(url, [event('401878761')]) });
 };
 /** Oct 25: the span (Oct 24 to Nov 8) touches two months. */

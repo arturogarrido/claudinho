@@ -28,7 +28,7 @@ const STATS = ['gamesPlayed', 'wins', 'ties', 'losses', 'pointsFor', 'pointsAgai
 const NOW = new Date('2026-12-26T07:00:00.000Z');
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 type Side = { id?: string; abbreviation?: string; displayName: string };
-const list = (slug: string, teams: Side[]) => ({ sports: [{ leagues: [{ slug, teams: teams.map((team) => ({ team })) }] }] });
+const list = (slug: string, teams: Side[]) => ({ sports: [{ slug: 'soccer', leagues: [{ slug, teams: teams.map((team) => ({ team })) }] }] });
 const table = (sides: Side[]) => ({
   children: [{ name: 'Group A', standings: { entries: sides.map((team, i) => ({ team, stats: STATS.map((n) => ({ name: n, value: n === 'rank' ? i + 1 : 0 })) })) } }],
 });
@@ -94,14 +94,16 @@ describe('parseEspnTeams: the provider list becomes teams in the trust module', 
     const league = { slug: 'eng.1', teams: [{ team }] };
     for (const [why, raw] of Object.entries({
       'another competition': list('esp.1', [team]),
-      'no slug': { sports: [{ leagues: [{ teams: [{ team }] }] }] },
-      'a slug that is not a string': { sports: [{ leagues: [{ slug: ['eng.1'], teams: [{ team }] }] }] },
-      'two leagues': { sports: [{ leagues: [league, { slug: 'esp.1', teams: [] }] }] },
-      'two sports': { sports: [{ leagues: [league] }, { leagues: [] }] },
-      'no teams key': { sports: [{ leagues: [{ slug: 'eng.1' }] }] },
-      'teams not a list': { sports: [{ leagues: [{ slug: 'eng.1', teams: { 0: { team } } }] }] },
-      'leagues not a list': { sports: [{ leagues: { 0: league } }] },
-      'leagues that only look like a list': { sports: [{ leagues: { length: 1, 0: league } }] },
+      'another sport': { sports: [{ slug: 'basketball', leagues: [league] }] },
+      'no sport named': { sports: [{ leagues: [league] }] },
+      'no slug': { sports: [{ slug: 'soccer', leagues: [{ teams: [{ team }] }] }] },
+      'a slug that is not a string': { sports: [{ slug: 'soccer', leagues: [{ slug: ['eng.1'], teams: [{ team }] }] }] },
+      'two leagues': { sports: [{ slug: 'soccer', leagues: [league, { slug: 'esp.1', teams: [] }] }] },
+      'two sports': { sports: [{ slug: 'soccer', leagues: [league] }, { slug: 'soccer', leagues: [] }] },
+      'no teams key': { sports: [{ slug: 'soccer', leagues: [{ slug: 'eng.1' }] }] },
+      'teams not a list': { sports: [{ slug: 'soccer', leagues: [{ slug: 'eng.1', teams: { 0: { team } } }] }] },
+      'leagues not a list': { sports: [{ slug: 'soccer', leagues: { 0: league } }] },
+      'leagues that only look like a list': { sports: [{ slug: 'soccer', leagues: { length: 1, 0: league } }] },
       'an error body': { code: 404, message: 'Failed to get league' },
       null: null,
       text: 'no',
@@ -119,9 +121,15 @@ describe('parseEspnTeams: the provider list becomes teams in the trust module', 
       'no id': { team: { abbreviation: 'BBB', displayName: 'Team B' } },
       'an id outside the grammar': { team: { id: '2\u001b[31m', abbreviation: 'BBB', displayName: 'Team B' } },
       'no name': { team: { id: '2' } },
+      // The other parsers stand a code in for a missing name, and three letters of the name for a missing code. Here
+      // either would make a team nobody can find by its real one, in a list that still says it is whole.
+      'a code and no name of its own': { team: { id: '2', abbreviation: 'BBB' } },
+      'a name and no code of its own': { team: { id: '2', displayName: 'Team B' } },
+      'a code nothing readable is left of': { team: { id: '2', abbreviation: '\u200b', displayName: 'Team B' } },
+      'a name nothing readable is left of': { team: { id: '2', abbreviation: 'BBB', displayName: '\u200b' } },
       'the id again': { team: { id: '1', abbreviation: 'BBB', displayName: 'Team B' } },
     })) {
-      const r = parseEspnTeams({ sports: [{ leagues: [{ slug: 'eng.1', teams: [{ team: good }, bad] }] }] }, 'eng.1');
+      const r = parseEspnTeams({ sports: [{ slug: 'soccer', leagues: [{ slug: 'eng.1', teams: [{ team: good }, bad] }] }] }, 'eng.1');
       expect(r.items.map((t) => t.id), why).toEqual(['espn:1']);
       expect(r, why).toMatchObject({ total: 2, shown: 1, complete: false, readable: true });
     }
@@ -131,7 +139,7 @@ describe('parseEspnTeams: the provider list becomes teams in the trust module', 
     const teams: Array<{ team: unknown }> = Array.from({ length: MAX_LISTED_TEAMS }, (_, i) => ({ team: { id: String(i + 1), abbreviation: 'T', displayName: `Team ${i + 1}` } }));
     let reached = false;
     const past = { get team() { reached = true; return { id: '99999', displayName: 'Past' }; } };
-    const r = parseEspnTeams({ sports: [{ leagues: [{ slug: 'eng.1', teams: [...teams, past] }] }] }, 'eng.1');
+    const r = parseEspnTeams({ sports: [{ slug: 'soccer', leagues: [{ slug: 'eng.1', teams: [...teams, past] }] }] }, 'eng.1');
     expect(r).toMatchObject({ total: MAX_LISTED_TEAMS + 1, shown: MAX_LISTED_TEAMS, truncated: true, complete: false });
     expect(reached).toBe(false);
   });
@@ -218,9 +226,10 @@ describe('teamLists: which lists, and whether they were read whole', () => {
     expect(await teamLists(listing(async () => attachFetchMeta([ARSENAL], { complete: true })), { seasons: [] })).toEqual({ teams: [ARSENAL], complete: true });
   });
 
-  it('a team in both lists is the default list\'s copy', async () => {
-    const read = async (season?: number) => attachFetchMeta([season ? { ...ARSENAL, name: 'Arsenal FC' } : ARSENAL], { complete: true });
-    expect((await teamLists(listing(read), { seasons: [year(2026)] })).teams).toEqual([ARSENAL]);
+  it('a team in both lists is one entry; under another name it keeps both, the default list\'s first', async () => {
+    const read = (name: string) => async (season?: number) => attachFetchMeta([season ? { ...ARSENAL, name } : ARSENAL], { complete: true });
+    expect((await teamLists(listing(read('Arsenal')), { seasons: [year(2026)] })).teams).toEqual([ARSENAL]);
+    expect((await teamLists(listing(read('Arsenal FC')), { seasons: [year(2026)] })).teams).toEqual([ARSENAL, { ...ARSENAL, name: 'Arsenal FC' }]);
   });
 });
 
@@ -300,6 +309,28 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
     const r = await getNextFixtureForTeam(champions({ lists: { '': shared } }).adapter, 'CAR', NOW);
     expect(r.team).toBeUndefined();
     expect(r.candidates?.map((t) => t.name).sort()).toEqual(['Always Ready', 'Carabobo']);
+  });
+
+  it('a club two reads name differently is found by either name and either code, and is one club', async () => {
+    const north: Side = { id: '8', abbreviation: 'NTW', displayName: 'North Town' };
+    const newtown: Side = { id: '8', abbreviation: 'NEW', displayName: 'Newtown' };
+    const athletic: Side = { id: '9', abbreviation: 'NWA', displayName: 'Newtown Athletic' };
+    const united: Side = { id: '9', abbreviation: 'NEW', displayName: 'Newton United' };
+    const lists = (...second: Side[]) => ({ '': list('concacaf.champions', [north]), 2027: list('concacaf.champions', second) });
+    const first = { id: 'espn:8', name: 'North Town' };
+    // The exact name of 8 in the later list, not the one club whose name merely starts with it.
+    expect((await getNextFixtureForTeam(champions({ lists: lists(newtown, athletic) }).adapter, 'Newtown', NOW)).team).toMatchObject(first);
+    // The code two clubs have, one of them under its later code: never a pick; each club once.
+    expect((await getNextFixtureForTeam(champions({ lists: lists(newtown, united) }).adapter, 'NEW', NOW)).candidates?.map((t) => t.id)).toEqual(['espn:8', 'espn:9']);
+    // Both of its copies match: one club, not a choice between it and itself.
+    const both = lists({ ...newtown, displayName: 'North Town FC' });
+    expect((await getNextFixtureForTeam(champions({ lists: both }).adapter, 'north', NOW)).team).toMatchObject(first);
+    // The same between the table and a list, and between the table and the fixtures ahead.
+    const cubs = list('concacaf.nations.league', [{ ...CUBA, displayName: 'Republic of Cuba' }]);
+    expect((await getNextFixtureForTeam(nations({ lists: { '': cubs, 2026: cubs } }).adapter, 'Republic of Cuba', NOW)).team).toMatchObject({ id: 'espn:209', name: 'Cuba' });
+    const ahead = { id: '19', date: '2027-01-05T02:00Z', home: { ...CUBA, displayName: 'Republic of Cuba' }, away: HAITI };
+    const r = await getNextFixtureForTeam(nations({ events: [ahead] }).adapter, 'Republic of Cuba', NOW);
+    expect(r).toMatchObject({ team: { id: 'espn:209' }, fixture: { id: '19' } });
   });
 
   it('the table stays in the second look: a club of the table and one of the list with the same code are candidates', async () => {
