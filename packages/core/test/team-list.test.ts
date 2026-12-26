@@ -4,7 +4,7 @@
  * A cup with no table (the Concacaf Champions Cup) and a competition some teams enter late (the Concacaf Nations
  * League, whose table lacks Canada, Mexico, Panama and the United States) refused a team that is in it, because
  * `next <club>` and `follow --team` knew only the table and fourteen days of fixtures. The provider's team list
- * (`<slug>/teams`) is asked after such a miss, and only then: the default list, and the one of the latest season the
+ * (`<slug>/teams`) is asked when those do not settle the name, and only then: the default list, and the one of the latest season the
  * schedule read stated. It only ADDS teams; "no such team" needs it read whole.
  *
  * The three recorded lists are the provider's answers of Dec 25, 2026, trimmed to the fields that name a team.
@@ -327,7 +327,9 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
     // The same between the table and a list.
     const cubs = list('concacaf.nations.league', [{ ...CUBA, displayName: 'Republic of Cuba' }]);
     expect((await getNextFixtureForTeam(nations({ lists: { '': cubs, 2026: cubs } }).adapter, 'Republic of Cuba', NOW)).team).toMatchObject({ id: 'espn:209', name: 'Republic of Cuba' });
-    // A second code alone is a second label.
+    // A second code alone is a second label, and counts beside the other club that has it.
+    const shared = lists({ ...north, abbreviation: 'NEW' }, united);
+    expect((await getNextFixtureForTeam(champions({ lists: shared }).adapter, 'NEW', NOW)).candidates?.map((t) => t.id)).toEqual(['espn:8', 'espn:9']);
     const recoded = lists({ ...north, abbreviation: 'XYZ' });
     expect((await getNextFixtureForTeam(champions({ lists: recoded }).adapter, 'XYZ', NOW)).team).toMatchObject({ id: 'espn:8', name: 'North Town', code: 'XYZ' });
   });
@@ -371,6 +373,18 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
     const f = nations({ standings: table([CUBA, { id: '8001', abbreviation: 'CUB', displayName: 'Cubs' }]) });
     expect((await getNextFixtureForTeam(f.adapter, 'CUB', NOW)).candidates).toHaveLength(2);
     expect(f.listed()).toEqual([]);
+  });
+
+  it('a side with no id that the fixtures hold is given its id by a list, and keeps its fixture', async () => {
+    const ahead = { id: '20', date: '2027-01-05T02:00Z', home: { abbreviation: 'GDL', displayName: 'Guadalajara' }, away: { id: '8002', abbreviation: 'LAFC', displayName: 'LAFC' } };
+    const f = champions({ events: [ahead] });
+    expect(await getNextFixtureForTeam(f.adapter, 'Guadalajara', NOW)).toMatchObject({ team: { id: 'espn:219' }, fixture: { id: '20' }, degraded: false });
+    expect(f.listed()).toEqual(['', '2027']);
+  });
+
+  it('a club whose code is its name is asked by its name: an exact name needs nothing more, a list down or not', async () => {
+    const r = await getNextFixtureForTeam(champions({ lists: { '': CCC, 2027: () => json({}, 503) } }).adapter, 'LAFC', NOW);
+    expect(r).toMatchObject({ team: { id: 'espn:18966', name: 'LAFC' }, horizon: { days: 14 } });
   });
 
   it('no table, and the only side matching the name has no id: degraded, also when the lists are down', async () => {

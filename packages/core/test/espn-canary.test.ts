@@ -95,7 +95,8 @@ const scoreboard = (url: string, events = [event('401878761')]) => ({ leagues: [
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
 
-type Handler = (url: string) => Response | Promise<Response>;
+/** `ownLists`: the handler answers the team lists itself (`withList`), and what it serves there is never replaced. */
+type Handler = ((url: string) => Response | Promise<Response>) & { ownLists?: true };
 /** A fetch double that records what was asked. */
 function feed(handler: Handler) {
   const urls: string[] = [];
@@ -103,11 +104,10 @@ function feed(handler: Handler) {
     const url = String(input);
     urls.push(url);
     const res = await handler(url);
-    // A handler written for the other questions answers a scoreboard to everything: where it serves one (never where
-    // it refuses, throttles, is down or serves anything else) the team list is a healthy one.
-    if (!isList(url) || !res.ok) return res;
-    const body = await res.clone().text();
-    return body.startsWith('{') && body.includes('"events"') ? json(listOf(url)) : res;
+    // A handler written for the other questions answers a scoreboard to everything: where it serves a JSON object
+    // (never where it refuses, throttles or is down) the team list is a healthy one.
+    if (!isList(url) || handler.ownLists || !res.ok) return res;
+    return (await res.clone().text()).startsWith('{') ? json(listOf(url)) : res;
   }) as unknown as typeof fetch;
   return { fetchImpl, urls };
 }
@@ -197,7 +197,8 @@ describe('a healthy feed', () => {
 
 describe('the team list question: what `next` and `follow --team` ask after a miss, off the bundle', () => {
   const row = (r: { rows: Array<{ request: string; verdict: string; detail: string }> }) => r.rows.find((x) => x.request === 'teams');
-  const withList = (body: (url: string) => Response): Handler => (url) => (isList(url) ? body(url) : healthy(url));
+  const withList = (body: (url: string) => Response): Handler =>
+    Object.assign((url: string) => (isList(url) ? body(url) : healthy(url)), { ownLists: true as const });
 
   it('is never asked of the bundled competition, whose nations ship with the product', async () => {
     const r = await run(healthy, ['fifa.world']);
@@ -239,6 +240,31 @@ describe('the team list question: what `next` and `follow --team` ask after a mi
       expect(row(r)?.detail).toContain('could not read every team');
     }
     expect(row(await run(withList(() => json({}))))?.verdict).toBe('changed');
+    expect(row(await run(withList((url) => json(scoreboard(url)))))?.verdict).toBe('changed');
+  });
+
+  it('a throttle beside a list that is wrong still ends the run, whichever of the two is which', async () => {
+    for (const throttled of [true, false]) {
+      const r = await run(withList((url) => (url.includes('season=') === throttled ? json({}, 429) : json({ sports: [] }))), ['eng.1', 'esp.1']);
+      expect(row(r)?.verdict).toBe('changed');
+      expect(r.urls.some((u) => u.includes('/esp.1/'))).toBe(false);
+    }
+  });
+
+  it('across a season turn the list of the LATER season is asked too, and a bad one is red', async () => {
+    const turn: Handler = Object.assign(
+      (url: string) =>
+        isList(url)
+          ? json(url.includes('season=2027') ? { sports: [] } : listOf(url))
+          : asked(url) === '202611'
+            ? json({ leagues: [{ season: { ...SEASON, year: 2027 } }], events: [] })
+            : healthy(url),
+      { ownLists: true as const },
+    );
+    const f = feed(turn);
+    const r = await runCanary({ core, competitions: ['eng.1'], fetchImpl: f.fetchImpl, now: new Date('2026-10-25T12:00:00Z'), pauseMs: 0 });
+    expect(f.urls.filter(isList).map((u) => new URL(u).search).sort()).toEqual(['', '?season=2027']);
+    expect(row(r)?.verdict).toBe('changed');
   });
 
   it('core’s own account is asked too: every list whole, and an answer that says it is not, is red', async () => {

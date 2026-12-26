@@ -320,14 +320,14 @@ export function resolveClub(query: string, roster: Roster, schedule: readonly Ma
   const q = norm(raw);
   const byCode = raw ? pool.filter((t) => t.code.toLowerCase() === raw.toLowerCase()) : [];
   const byName = q ? pool.filter((t) => norm(t.name) === q) : [];
-  // Which pass found the hits: an exact code, an exact name, or the fuzzy pass.
-  const byExactName = byCode.length === 0 && byName.length > 0;
   let hits = byCode.length > 0 ? byCode : byName;
   if (hits.length === 0 && q.length >= 3) {
     const prefix = pool.filter((t) => norm(t.name).startsWith(q));
     const substr = pool.filter((t) => norm(t.name).includes(q) && !prefix.includes(t));
     hits = [...prefix, ...substr];
   }
+  // Whether a hit has the query as its whole name, found by its code first or not (LAFC's code is its name).
+  const byExactName = hits.some((t) => norm(t.name) === q);
   // One hit per club: the first of its copies that matched, unless a fixture's side with no id carries another's
   // labels. Such a side is the club's by its code and name alone (`isTeam`), so only that copy finds the fixture.
   const idless = sides.filter((s) => s.id === undefined);

@@ -48,8 +48,9 @@
 # 17 GETs, plus a roster retry where an enrichment fails, and up to 4 more (two team
 # lists, each time) should the table and the fixtures not hold Arsenal. Each request has the
 # adapter's 6-second timeout and a window waits once for its parts, so the seven
-# sequential commands (each at most two waits) bound the network wait at about
-# 90 seconds and the club render under two minutes in the worst case: an
+# sequential commands (each at most two waits, but `next Arsenal` up to four:
+# discovery, the table, its retry, the team lists) bound the network wait at
+# about 110 seconds and the club render under two minutes in the worst case: an
 # ESTIMATE from those stages, not a deadline the script enforces. The seeded
 # `prompt` asks nothing.
 #
