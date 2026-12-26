@@ -168,8 +168,9 @@ describe('every followed team in one answer', () => {
     // The qualifier is printed in its own block, before that block's body.
     const osasuna = r.text.slice(r.text.indexOf('LALIGA\n'));
     expect(osasuna).toMatch(/^LALIGA\n.*2 .*\n\n.*Osasuna/);
-    // No provider is named: no fixture was served.
-    expect(r.text).not.toContain('Live data');
+    // The provider answered for two of them: named once, by the answers it gave and not by the outage.
+    expect(count(r.text, 'Live data: ESPN')).toBe(1);
+    expect(r.data).toMatchObject({ source: null, also: [{ source: 'espn' }, { source: 'espn' }] });
   });
 
   it('no team pinned in the main competition: the others are answered, and the main keys say no team', async () => {
@@ -218,9 +219,9 @@ describe('every followed team in one answer', () => {
     expect(r.text).toContain('Datos en vivo: ESPN');
   });
 
-  it('the provider is named when an extra team’s fixture alone was served', async () => {
+  it('the provider is named when it answered for an extra team alone', async () => {
     put({ ...MAIN, also: ALSO });
-    const r = await ask([mx([]), epl(), esp([])]);
+    const r = await ask([mx('down'), epl(), esp('down')]);
     expect(r.data).toMatchObject({ fixture: null, source: null, also: [{ source: 'espn' }, { source: null }] });
     expect(count(r.text, 'Live data: ESPN')).toBe(1);
   });
