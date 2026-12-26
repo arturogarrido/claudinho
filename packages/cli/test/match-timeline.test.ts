@@ -210,8 +210,8 @@ describe('match <id> --json: lines, attribution, disclaimer on every answer', ()
     const { j } = await both(() => feed(), MATCH_ID, { lang: 'es' }, 'Datos en vivo: ESPN', DISCLAIMER_ES);
     expect((j.lines as string[]).some((r) => r.includes('Gol en contra'))).toBe(true);
   });
-  it('the window: the id not in the span (no attribution line in the text, so null)', async () => {
-    const { j } = await both(() => feed(), '999', {}, null, DISCLAIMER_EN);
+  it('the window: the id not in the span, in a schedule the provider served', async () => {
+    const { j } = await both(() => feed(), '999', {}, 'Live data: ESPN', DISCLAIMER_EN);
     expect(j.match).toBeNull();
     expect((j.lines as string[]).join('\n')).toContain('Not found between');
   });
@@ -227,7 +227,7 @@ describe('match <id> --json: lines, attribution, disclaimer on every answer', ()
   });
   it('a verdict: the edition is over (between editions)', async () => {
     const cup = () => feed({ competition: 'concacaf.champions', events: [], season: ENDED, standings: { name: 'Concacaf Champions Cup', season: { year: 2026 }, seasons: [{ year: 2016 }] } });
-    const { j } = await both(cup, '999', {}, null, DISCLAIMER_EN);
+    const { j } = await both(cup, '999', {}, 'Live data: ESPN', DISCLAIMER_EN);
     expect(j.betweenEditions).toBeDefined();
   });
 });
@@ -246,7 +246,7 @@ describe('match <id>: the timeline beside the other rows', () => {
   it('the none-read empty answer carries the three keys too', async () => {
     const broken = { ...finished, id: '43', status: { type: { name: 'STATUS_NEW', state: 'limbo' } } };
     const other = { ...finished, id: '44' };
-    const { j } = await both(() => feed({ events: [broken, other] }), MATCH_ID, {}, null, DISCLAIMER_EN);
+    const { j } = await both(() => feed({ events: [broken, other] }), MATCH_ID, {}, 'Live data: ESPN', DISCLAIMER_EN);
     expect(j.match).toBeNull();
     expect(j.partial).toBeDefined();
     expect((j.lines as string[]).join('\n')).toContain('was read');
