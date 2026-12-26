@@ -1,7 +1,7 @@
 export type CanaryVerdict = 'ok' | 'rejected' | 'changed' | 'blocked' | 'unreachable';
 export interface CanaryRow {
   competition: string;
-  request: 'live' | 'day' | 'window' | 'knockout' | 'discovery' | 'standings';
+  request: 'live' | 'day' | 'window' | 'knockout' | 'discovery' | 'standings' | 'teams';
   /** The first request the question took. */
   url: string;
   /** How many requests it took. */
