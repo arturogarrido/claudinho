@@ -47,12 +47,15 @@ const NO_TABLE = { name: 'Concacaf Champions Cup', season: { year: 2026 }, seaso
 const eastern = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
 const easternDay = (iso: string) => eastern.format(new Date(iso)).replace(/-/g, '');
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-function feed(competition: string, opts: { events?: Ev[]; standings?: unknown; season?: Season } = {}) {
+function feed(competition: string, opts: { events?: Ev[]; standings?: unknown; season?: Season; listed?: Array<{ id: string; abbreviation: string; displayName: string }> } = {}) {
   const urls: string[] = [];
   const events = opts.events ?? [];
   const fetchImpl = (async (input: unknown) => {
     const url = String(input);
     urls.push(url);
+    // The competition's own team list (`/teams`): whole, and empty unless a test states its teams.
+    const listed = /\/soccer\/([^/]+)\/teams(\?|$)/.exec(url);
+    if (listed) return json({ sports: [{ leagues: [{ slug: listed[1], teams: (opts.listed ?? []).map((team) => ({ team })) }] }] });
     if (url.includes('/standings')) return json(opts.standings ?? PL_TABLE);
     const asked = new URL(url).searchParams.get('dates') ?? '';
     if (asked.includes('-')) return json({ code: 400 }, 400);
@@ -174,6 +177,17 @@ describe('the pin', () => {
     const { adapter } = feed('eng.1', { events: [{ id: '43', date: '2026-10-13T14:00:00Z', home: { id: '350', abbr: 'NFO', name: 'Nottingham Forest' }, away: CHE }] });
     await cmdFollow('premier-league', { team: 'Nottingham Forest' }, ctxOf(adapter));
     expect(read()).toEqual({ version: 1, competition: 'eng.1', team: { id: 'espn:350', code: 'NFO', name: 'Nottingham Forest' } });
+  });
+
+  it('a team the table and the fixtures ahead lack is pinned from the competition\'s team list; a name the list lacks too writes nothing', async () => {
+    const listed = [{ id: '203', abbreviation: 'MEX', displayName: 'Mexico' }];
+    await cmdFollow('concacaf-nations-league', { team: 'Mexico' }, ctxOf(feed('concacaf.nations.league', { listed, standings: table('Group A', [ARS, CHE]) }).adapter));
+    expect(read()).toEqual({ version: 1, competition: 'concacaf.nations.league', team: { id: 'espn:203', code: 'MEX', name: 'Mexico' } });
+    const before = readFileSync(configFile, 'utf8');
+    await expect(cmdFollow('concacaf-nations-league', { team: 'Mexicoo' }, ctxOf(feed('concacaf.nations.league', { listed, standings: table('Group A', [ARS, CHE]) }).adapter))).rejects.toThrow(
+      "No team called Mexicoo in the competition's table, its team list or its fixtures over the next 14 days.",
+    );
+    expect(readFileSync(configFile, 'utf8')).toBe(before);
   });
 
   it('an ambiguous code (CAR in the table and CAR in the fixtures) writes nothing and names the candidates; an unknown team writes nothing and says what `next` says', async () => {

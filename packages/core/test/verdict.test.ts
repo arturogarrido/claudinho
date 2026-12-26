@@ -125,7 +125,7 @@ describe('a verdict REPLACES the body or QUALIFIES it, and the module says which
     // Review round 4: the sentence names its evidence. A table read whole is not the whole competition (a club
     // out in a qualifying round is in no table), so the claim is about the table and the span, not the competition.
     expect(verdictNotice({ unknownTeam: true, query: 'Everton', rosterEvidence: 'table' } as never, 'en')).toBe(
-      "No team called Everton in the competition's table or in its fixtures over the next 14 days.",
+      "No team called Everton in the competition's table, its team list or its fixtures over the next 14 days.",
     );
     // On the World Cup the evidence is the bundled roster of nations, and the sentence says that, not the span.
     const nation = verdictNotice({ unknownTeam: true, query: 'Italy', rosterEvidence: 'bundle' } as never, 'en') ?? '';

@@ -48,6 +48,9 @@ function feed(competition: string, opts: FeedOpts = {}) {
   const fetchImpl = (async (input: unknown) => {
     const url = String(input);
     urls.push(url);
+    // The competition's own team list (`/teams`): whole, and empty: it adds nobody to what these tests state.
+    const listed = /\/soccer\/([^/]+)\/teams(\?|$)/.exec(url);
+    if (listed) return json({ sports: [{ leagues: [{ slug: listed[1], teams: [] }] }] });
     if (url.includes('/standings')) return json(opts.standings ?? PL_TABLE);
     const asked = new URL(url).searchParams.get('dates') ?? '';
     const failure = opts.fail?.(asked);

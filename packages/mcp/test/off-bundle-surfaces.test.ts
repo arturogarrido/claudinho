@@ -44,13 +44,16 @@ const NO_TABLE = { name: 'Concacaf Champions Cup', season: { year: 2026 }, seaso
 const eastern = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
 const easternDay = (iso: string) => eastern.format(new Date(iso)).replace(/-/g, '');
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-interface FeedOpts { events?: Ev[]; season?: (dates: string) => Season | undefined; standings?: unknown; fail?: (dates: string) => Response | undefined }
+interface FeedOpts { events?: Ev[]; season?: (dates: string) => Season | undefined; standings?: unknown; fail?: (dates: string) => Response | undefined; listed?: Array<{ id: string; abbreviation: string; displayName: string }> }
 function feed(competition: string, opts: FeedOpts = {}) {
   const urls: string[] = [];
   const events = opts.events ?? [];
   const fetchImpl = (async (input: unknown) => {
     const url = String(input);
     urls.push(url);
+    // The competition's own team list (`/teams`): whole, and empty unless a test states its teams.
+    const listed = /\/soccer\/([^/]+)\/teams(\?|$)/.exec(url);
+    if (listed) return json({ sports: [{ leagues: [{ slug: listed[1], teams: (opts.listed ?? []).map((team) => ({ team })) }] }] });
     if (url.includes('/standings')) return json(opts.standings ?? PL_TABLE);
     const asked = new URL(url).searchParams.get('dates') ?? '';
     const failure = opts.fail?.(asked);
@@ -81,6 +84,15 @@ describe('get_next_fixture off the bundle (0.11 2.1c)', () => {
       expect(r.data, team).toMatchObject({ degraded: false, fixture: { id: '11' }, team: { id: 'espn:359', name: 'Arsenal' } });
       strict('get_next_fixture', r.data);
     }
+  });
+
+  it('a team only the competition\'s team list holds is known: the team and the horizon, never unknownTeam; the schema holds', async () => {
+    const listed = [{ id: '203', abbreviation: 'MEX', displayName: 'Mexico' }];
+    const r = await toolGetNextFixture({ team: 'Mexico', now: NOW, competition: 'concacaf.nations.league', adapter: feed('concacaf.nations.league', { listed, standings: table('Group A', [ARS, CHE]) }).adapter });
+    expect(r.data).toMatchObject({ degraded: false, team: { id: 'espn:203', name: 'Mexico' }, horizon: { days: 14 } });
+    expect((r.data as { unknownTeam?: boolean }).unknownTeam).toBeUndefined();
+    expect(r.text).toContain('Mexico');
+    strict('get_next_fixture', r.data);
   });
 
   it('the input takes a bounded label (a code or a name); the market tool keeps the code', () => {

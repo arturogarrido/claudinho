@@ -49,6 +49,9 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 function feed(competition: string, opts: { events?: Ev[]; season?: unknown; standings?: unknown } = {}) {
   const fetchImpl = (async (input: unknown) => {
     const url = String(input);
+    // The competition's own team list (`/teams`): whole, and empty: it adds nobody to what these tests state.
+    const listed = /\/soccer\/([^/]+)\/teams(\?|$)/.exec(url);
+    if (listed) return json({ sports: [{ leagues: [{ slug: listed[1], teams: [] }] }] });
     if (url.includes('/standings')) return json(opts.standings ?? NO_TABLE);
     const asked = new URL(url).searchParams.get('dates') ?? '';
     const inBucket = (e: Ev) =>
