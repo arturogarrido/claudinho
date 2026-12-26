@@ -334,14 +334,25 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
     expect((await getNextFixtureForTeam(champions({ lists: recoded }).adapter, 'XYZ', NOW)).team).toMatchObject({ id: 'espn:8', name: 'North Town', code: 'XYZ' });
   });
 
-  it('a club two lists name differently keeps the fixture whose side has no id, whichever of its names was asked', async () => {
+  it('a club two lists name differently keeps the fixture whose side has no id and the name asked, whatever another says', async () => {
     const side: Side = { abbreviation: 'NEW', displayName: 'Newtown' };
-    const ahead = { id: '19', date: '2027-01-05T02:00Z', home: side, away: { id: '3', abbreviation: 'LAFC', displayName: 'LAFC' } };
-    const lists = { '': list('concacaf.champions', [{ id: '8', abbreviation: 'NTW', displayName: 'North Town' }]), 2027: list('concacaf.champions', [{ id: '8', ...side }]) };
-    for (const query of ['Newtown', 'NEW', 'North Town', 'NTW', 'town']) {
-      const r = await getNextFixtureForTeam(champions({ events: [ahead], lists }).adapter, query, NOW);
-      expect(r, query).toMatchObject({ team: { id: 'espn:8', name: 'Newtown' }, fixture: { id: '19' } });
+    const old: Side = { abbreviation: 'NTW', displayName: 'North Town' };
+    const LAFC: Side = { id: '3', abbreviation: 'LAFC', displayName: 'LAFC' };
+    const ahead = { id: '19', date: '2027-01-05T02:00Z', home: side, away: LAFC };
+    const later = { id: '20', date: '2027-01-08T02:00Z', home: old, away: LAFC };
+    const postponed = { ...later, raw: { status: { type: { name: 'STATUS_POSTPONED', state: 'post' } } } };
+    const lists = { '': list('concacaf.champions', [{ id: '8', ...old }]), 2027: list('concacaf.champions', [{ id: '8', ...side }]) };
+    for (const events of [[ahead], [ahead, later], [ahead, postponed]]) {
+      for (const query of ['Newtown', 'NEW']) {
+        const r = await getNextFixtureForTeam(champions({ events, lists }).adapter, query, NOW);
+        expect(r, query).toMatchObject({ team: { id: 'espn:8', name: 'Newtown' }, fixture: { id: '19' } });
+      }
     }
+  });
+
+  it('two clubs with no id are two, not one', () => {
+    const roster = { teams: [{ code: 'NTA', name: 'North A' }, { code: 'NTB', name: 'North B' }], complete: false, tableAsked: true };
+    expect(resolveClub('north', roster, [])).toEqual({ outcome: 'ambiguous', candidates: roster.teams });
   });
 
   it('a fixture never renames a club whose id is known: the club that has the name is the one found', async () => {
@@ -382,9 +393,12 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
     expect(f.listed()).toEqual(['', '2027']);
   });
 
-  it('a club whose code is its name is asked by its name: an exact name needs nothing more, a list down or not', async () => {
+  it('a code is a code also where it is a name: with a list down it proves nothing, as with a table not read whole', async () => {
     const r = await getNextFixtureForTeam(champions({ lists: { '': CCC, 2027: () => json({}, 503) } }).adapter, 'LAFC', NOW);
-    expect(r).toMatchObject({ team: { id: 'espn:18966', name: 'LAFC' }, horizon: { days: 14 } });
+    expect(r).toMatchObject({ rosterIncomplete: true });
+    // Its code is one club's, its name another's: neither is picked.
+    const two = [{ id: 'x:1', code: 'LAFC', name: 'Los Angeles' }, { id: 'x:2', code: 'LA', name: 'LAFC' }];
+    expect(resolveClub('LAFC', { teams: two, complete: false, tableAsked: true }, []).outcome).toBe('unresolved');
   });
 
   it('no table, and the only side matching the name has no id: degraded, also when the lists are down', async () => {

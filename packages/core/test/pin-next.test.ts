@@ -24,7 +24,8 @@ const fixture = (over: Partial<Match> = {}): Match => ({
 const whole = (ms: Match[]) => attachFetchMeta(ms, { complete: true, omitted: 0, seasons: [] });
 
 describe('off the bundle', () => {
-  it('the pin\'s fixture by its id, whatever the labels, with no roster read', async () => {
+  it('the pin\'s fixture by its id, whatever the labels, with no roster read and no team list asked', async () => {
+    const fetchTeams = vi.fn(async () => whole([]) as never);
     const fetchStandings = vi.fn(async () => ({ children: [] }));
     const adapter: ProviderAdapter = {
       name: 'espn',
@@ -40,12 +41,14 @@ describe('off the bundle', () => {
         return whole([fixture()]);
       },
       fetchStandings: fetchStandings as unknown as ProviderAdapter['fetchStandings'],
+      fetchTeams,
     };
     const r = await nextFixtureForPin(adapter, { id: 'espn:359', code: 'ARS', name: 'Arsenal' }, NOW);
     expect(r.fixture?.id).toBe('800000001');
     expect(r.team).toMatchObject({ id: 'espn:359' });
     expect(r.degraded).toBe(false);
     expect(fetchStandings).not.toHaveBeenCalled();
+    expect(fetchTeams).not.toHaveBeenCalled();
   });
 
   it('a side carrying another club\'s id is never the pin\'s fixture, whatever its code and name', async () => {
