@@ -222,6 +222,22 @@ describe('the team list question: what `next` and `follow --team` ask after a mi
     }
   });
 
+  it('a bad list beside one that could not be seen is still red, and the row names the list', async () => {
+    const r = await run(withList((url) => (url.includes('season=') ? json({}, 503) : json({ sports: [] }))));
+    expect(row(r)?.verdict).toBe('changed');
+    expect(row(r)?.detail).toContain('the default list');
+    const other = await run(withList((url) => (url.includes('season=') ? json({ sports: [] }) : json(listOf(url)))));
+    expect(row(other)?.verdict).toBe('changed');
+    expect(row(other)?.detail).toContain('the list of 2026');
+  });
+
+  it('a throttle on a list is a block, and ends the run', async () => {
+    const r = await run(withList(() => json({}, 429)), ['eng.1', 'esp.1']);
+    expect(row(r)?.verdict).toBe('blocked');
+    expect(r.rows.slice(6).every((x) => x.verdict === 'blocked' && x.requests === 0)).toBe(true);
+    expect(r.urls.some((u) => u.includes('/esp.1/'))).toBe(false);
+  });
+
   it('a list with no team yet is a whole answer, and the row says how many each request held', async () => {
     const r = await run(withList((url) => json(url.includes('season=') ? listOf(url, []) : listOf(url))));
     expect(row(r)).toMatchObject({ verdict: 'ok', detail: '1 team(s) in the default list, 0 in the list of 2026' });

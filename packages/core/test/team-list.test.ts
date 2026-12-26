@@ -12,7 +12,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { EspnAdapter } from '../src/adapters/espn';
-import { fetchMeta } from '../src/adapters/meta';
+import { attachFetchMeta, fetchMeta } from '../src/adapters/meta';
 import { getNextFixtureForTeam, getScheduleAhead } from '../src/live';
 import { resolveClub, teamLists } from '../src/teams';
 import { MAX_LISTED_TEAMS, parseEspnTeams } from '../src/trust/espn';
@@ -101,6 +101,7 @@ describe('parseEspnTeams: the provider list becomes teams in the trust module', 
       'no teams key': { sports: [{ leagues: [{ slug: 'eng.1' }] }] },
       'teams not a list': { sports: [{ leagues: [{ slug: 'eng.1', teams: { 0: { team } } }] }] },
       'leagues not a list': { sports: [{ leagues: { 0: league } }] },
+      'leagues that only look like a list': { sports: [{ leagues: { length: 1, 0: league } }] },
       'an error body': { code: 404, message: 'Failed to get league' },
       null: null,
       text: 'no',
@@ -141,8 +142,11 @@ describe('EspnAdapter.fetchTeams', () => {
     const f = champions();
     const teams = await f.adapter.fetchTeams();
     expect(teams).toHaveLength(27);
-    expect(fetchMeta(teams)?.complete).toBe(true);
-    expect(await f.adapter.fetchTeams(2027)).toHaveLength(22);
+    // No season: the provider labels every answer with its current one, whatever was asked.
+    expect(fetchMeta(teams)).toEqual({ complete: true });
+    const next = await f.adapter.fetchTeams(2027);
+    expect(next).toHaveLength(22);
+    expect(fetchMeta(next)).toEqual({ complete: true });
     expect(f.urls).toEqual([
       'https://site.api.espn.com/apis/site/v2/sports/soccer/concacaf.champions/teams',
       'https://site.api.espn.com/apis/site/v2/sports/soccer/concacaf.champions/teams?season=2027',
@@ -183,6 +187,40 @@ describe('teamLists: which lists, and whether they were read whole', () => {
     expect(r.complete).toBe(false);
     expect(r.teams).toHaveLength(27);
     expect(await teamLists({ name: 'x', competition: 'eng.1' } as never, { seasons: [] })).toEqual({ teams: [], complete: false });
+  });
+
+  /** An adapter whose lists are written by the test: by season, `undefined` the default. */
+  const listing = (read: (season?: number) => Promise<unknown[]>) => ({ name: 'x', competition: 'eng.1', fetchTeams: read }) as never;
+  const year = (y: number) => ({ year: y }) as never;
+  const ARSENAL = { code: 'ARS', name: 'Arsenal', id: 'x:1' };
+
+  it('the latest season is the greatest year, whatever the order it was stated in', async () => {
+    const asked: Array<number | undefined> = [];
+    await teamLists(listing(async (season) => { asked.push(season); return []; }), { seasons: [year(2027), year(2026)] });
+    expect(asked).toEqual([undefined, 2027]);
+  });
+
+  it('the two are sent together: the second is asked before the first has answered', async () => {
+    const asked: Array<number | undefined> = [];
+    let release = () => {};
+    const held = new Promise<unknown[]>((resolve) => { release = () => resolve([]); });
+    const reading = teamLists(listing((season) => { asked.push(season); return held; }), { seasons: [year(2026)] });
+    await Promise.resolve();
+    expect(asked).toEqual([undefined, 2026]);
+    release();
+    await reading;
+  });
+
+  it('a list that does not say it is whole is not; nor is one with a team that has no id, which is left out', async () => {
+    expect(await teamLists(listing(async () => [ARSENAL]), { seasons: [] })).toEqual({ teams: [ARSENAL], complete: false });
+    const idless = attachFetchMeta([ARSENAL, { code: 'CHE', name: 'Chelsea' }], { complete: true });
+    expect(await teamLists(listing(async () => idless), { seasons: [] })).toEqual({ teams: [ARSENAL], complete: false });
+    expect(await teamLists(listing(async () => attachFetchMeta([ARSENAL], { complete: true })), { seasons: [] })).toEqual({ teams: [ARSENAL], complete: true });
+  });
+
+  it('a team in both lists is the default list\'s copy', async () => {
+    const read = async (season?: number) => attachFetchMeta([season ? { ...ARSENAL, name: 'Arsenal FC' } : ARSENAL], { complete: true });
+    expect((await teamLists(listing(read), { seasons: [year(2026)] })).teams).toEqual([ARSENAL]);
   });
 });
 
@@ -262,6 +300,27 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
     const r = await getNextFixtureForTeam(champions({ lists: { '': shared } }).adapter, 'CAR', NOW);
     expect(r.team).toBeUndefined();
     expect(r.candidates?.map((t) => t.name).sort()).toEqual(['Always Ready', 'Carabobo']);
+  });
+
+  it('the table stays in the second look: a club of the table and one of the list with the same code are candidates', async () => {
+    const rowWithNoId: Side = { abbreviation: 'HAI', displayName: 'Haiti' };
+    const cubs = list('concacaf.nations.league', [{ id: '8001', abbreviation: 'CUB', displayName: 'Cubs' }]);
+    const r = await getNextFixtureForTeam(nations({ standings: table([CUBA, rowWithNoId]), lists: { '': cubs, 2026: cubs } }).adapter, 'CUB', NOW);
+    expect(r.candidates?.map((t) => t.name).sort()).toEqual(['Cuba', 'Cubs']);
+  });
+
+  it('a name the table holds twice is ambiguous already: no list is asked', async () => {
+    const f = nations({ standings: table([CUBA, { id: '8001', abbreviation: 'CUB', displayName: 'Cubs' }]) });
+    expect((await getNextFixtureForTeam(f.adapter, 'CUB', NOW)).candidates).toHaveLength(2);
+    expect(f.listed()).toEqual([]);
+  });
+
+  it('no table, and the only side matching the name has no id: degraded, also when the lists are down', async () => {
+    const ahead = { id: '18', date: '2027-01-05T02:00Z', home: { abbreviation: 'OLI', displayName: 'Olimpia' }, away: { id: '8002', abbreviation: 'LAFC', displayName: 'LAFC' } };
+    const down = () => json({}, 503);
+    const r = await getNextFixtureForTeam(champions({ events: [ahead], lists: { '': down, 2027: down } }).adapter, 'Olimpia', NOW);
+    expect(r.degraded).toBe(true);
+    expect(r.rosterIncomplete).toBeUndefined();
   });
 
   it('a schedule not read whole: a listed team is known, with the partial sentence; a name nowhere is not "no such team"', async () => {
