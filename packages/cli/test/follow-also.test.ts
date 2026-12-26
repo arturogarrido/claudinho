@@ -606,7 +606,7 @@ describe('follow --list', () => {
     const said = await printed(() => cmdFollow(undefined, { list: true }, ctxOf()));
     expect(said.at(-2)).toMatch(/^ {2}› esp\.copa_del_rey +· experimental$/);
     expect(said.at(-1)).toMatch(/^ {2}\+ esp\.super_cup +· experimental$/);
-    // An extra team in the followed competition itself (a file written by hand).
+    // An extra team in the followed competition itself (a file written by hand): the config reader drops it.
     put({ version: 1, competition: 'esp.copa_del_rey', also: [raw('esp.copa_del_rey')] });
     const both = await printed(() => cmdFollow(undefined, { list: true }, ctxOf()));
     expect(both.filter((l) => l.includes('esp.copa_del_rey'))).toEqual([both.at(-1)]);
@@ -619,6 +619,7 @@ describe('follow --list', () => {
     const said = await printed(() => cmdFollow(undefined, { list: true }, ctxOf()));
     const columns = new Set(said.slice(1).filter((l) => l.includes(' · ')).map((l) => l.indexOf(' · ')));
     expect([...columns]).toEqual([4 + long.length]);
+    expect(said.at(-1)).toBe(`  › ${long} · experimental`);
   });
 
   it('under CLAUDINHO_TEAM, readable or not, no extra team is in effect: the list is as it was', async () => {

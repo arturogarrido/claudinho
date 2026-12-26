@@ -3008,7 +3008,6 @@ function followOff(ctx: Ctx, saved: { path: string; read: UserConfigRead }): voi
  * entries are `also` in the JSON. Otherwise nothing names them. A competition
  * the table does not hold has a row of its own after the table's (its slug,
  * said to be experimental): the current one first, then the extra entries'.
- * One that is both has one row, marked `›`.
  */
 function followList(ctx: Ctx, path: string, config: UserConfig | undefined): void {
   const { cfg, t } = ctx;
@@ -3020,10 +3019,11 @@ function followList(ctx: Ctx, path: string, config: UserConfig | undefined): voi
     return;
   }
   const c = painterFor(cfg);
-  // The rows of the competitions the table does not hold (raw slugs): the current one, then the extra entries'.
+  // The rows of the competitions the table does not hold (raw slugs): the current one, then the extra entries',
+  // whose competition is never the current one (the config reader drops such an entry).
   const outside = [
     ...(current === undefined ? [] : [{ mark: '›', slug: current }]),
-    ...extras.filter((e) => e.competition !== current).map((e) => ({ mark: '+', slug: e.competition })),
+    ...extras.map((e) => ({ mark: '+', slug: e.competition })),
   ].filter(({ slug }) => entryOf(slug) === undefined);
   const labels = [...listed.competitions.map((e) => e.alias), ...outside.map((o) => o.slug)];
   const width = Math.max(...labels.map((label) => label.length));
