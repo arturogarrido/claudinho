@@ -95,14 +95,19 @@ const scoreboard = (url: string, events = [event('401878761')]) => ({ leagues: [
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
 
-type Handler = (url: string) => Response | Promise<Response>;
+/** `ownLists`: the handler answers the team lists itself (`withList`), and what it serves there is never replaced. */
+type Handler = ((url: string) => Response | Promise<Response>) & { ownLists?: true };
 /** A fetch double that records what was asked. */
 function feed(handler: Handler) {
   const urls: string[] = [];
   const fetchImpl = (async (input: unknown) => {
     const url = String(input);
     urls.push(url);
-    return handler(url);
+    const res = await handler(url);
+    // A handler written for the other questions answers a scoreboard to everything: where it serves a JSON object
+    // (never where it refuses, throttles or is down) the team list is a healthy one.
+    if (!isList(url) || handler.ownLists || !res.ok) return res;
+    return (await res.clone().text()).startsWith('{') ? json(listOf(url)) : res;
   }) as unknown as typeof fetch;
   return { fetchImpl, urls };
 }
@@ -128,7 +133,12 @@ function standingsOf(url: string) {
   if (shape === 'none') return { name: 'Concacaf Champions Cup', season: { year: 2026 }, seasons: [{ year: 2016 }] };
   return shape === 'league' ? standings() : groupStandings();
 }
-const healthy: Handler = (url) => json(url.includes('/standings') ? standingsOf(url) : scoreboard(url));
+/** A competition's team list, as the provider answers it for the slug a URL asks about. */
+function listOf(url: string, teams: unknown[] = [{ team: { id: '359', abbreviation: 'ARS', displayName: 'Arsenal' } }]) {
+  return { sports: [{ slug: 'soccer', leagues: [{ slug: /\/soccer\/([^/]+)\/teams/.exec(url)?.[1], teams }] }] };
+}
+const isList = (url: string) => new URL(url).pathname.endsWith('/teams');
+const healthy: Handler = (url) => json(isList(url) ? listOf(url) : url.includes('/standings') ? standingsOf(url) : scoreboard(url));
 
 const run = (handler: Handler, competitions = ['eng.1']) => {
   const f = feed(handler);
@@ -141,27 +151,29 @@ const verdicts = (r: { rows: Array<{ request: string; verdict: string }> }) =>
   Object.fromEntries(r.rows.map((row) => [row.request, row.verdict]));
 
 describe('a healthy feed', () => {
-  it('asks the five questions the product asks off the bundle, per competition, and is green', async () => {
+  it('asks the six questions the product asks off the bundle, per competition, and is green', async () => {
     const r = await run(healthy, ['eng.1', 'uefa.nations']);
     expect(r.red).toBe(false);
-    expect(r.rows).toHaveLength(10);
+    expect(r.rows).toHaveLength(12);
     expect(r.rows.map((row) => `${row.competition}:${row.request}:${row.verdict}`)).toEqual([
       'eng.1:live:ok',
       'eng.1:day:ok',
       'eng.1:window:ok',
       'eng.1:discovery:ok',
       'eng.1:standings:ok',
+      'eng.1:teams:ok',
       'uefa.nations:live:ok',
       'uefa.nations:day:ok',
       'uefa.nations:window:ok',
       'uefa.nations:discovery:ok',
       'uefa.nations:standings:ok',
+      'uefa.nations:teams:ok',
     ]);
   });
 
   it('uses the adapter’s own request shapes, for the competition it was given', async () => {
     const r = await run(healthy);
-    expect(r.urls).toHaveLength(7);
+    expect(r.urls).toHaveLength(9);
     for (const u of r.urls) expect(u).toContain('/soccer/eng.1/');
     // bare bucket · one day · a three-day window, a day at a time · discovery's month · the standings endpoint
     expect(r.urls.filter((u) => u.includes('/scoreboard') && !u.includes('dates='))).toHaveLength(1);
@@ -170,14 +182,108 @@ describe('a healthy feed', () => {
     expect(r.urls.filter((u) => /dates=20261011(&|$)/.test(u))).toHaveLength(1);
     expect(r.urls.filter((u) => /dates=202610(&|$)/.test(u))).toHaveLength(1); // the span Oct 9 to 24 touches one month
     expect(r.urls.filter((u) => u.includes('/standings'))).toHaveLength(1);
+    // The team list, the default one and that of the season discovery's months stated.
+    expect(r.urls.filter(isList).map((u) => new URL(u).search).sort()).toEqual(['', '?season=2026']);
     // The form the provider refuses is never asked.
     expect(r.urls.some((u) => /dates=\d+-\d+/.test(u))).toBe(false);
-    expect(r.rows.map((row) => row.requests)).toEqual([1, 1, 3, 1, 1]);
+    expect(r.rows.map((row) => row.requests)).toEqual([1, 1, 3, 1, 1, 2]);
   });
 
   it('a competition with no fixtures in the window is still green', async () => {
     const r = await run((url) => json(url.includes('/standings') ? standings() : { leagues: [{ season: SEASON }], events: [] }));
     expect(r.red).toBe(false);
+  });
+});
+
+describe('the team list question: what `next` and `follow --team` ask after a miss, off the bundle', () => {
+  const row = (r: { rows: Array<{ request: string; verdict: string; detail: string }> }) => r.rows.find((x) => x.request === 'teams');
+  const withList = (body: (url: string) => Response): Handler =>
+    Object.assign((url: string) => (isList(url) ? body(url) : healthy(url)), { ownLists: true as const });
+
+  it('is never asked of the bundled competition, whose nations ship with the product', async () => {
+    const r = await run(healthy, ['fifa.world']);
+    expect(row(r)).toBeUndefined();
+    expect(r.urls.filter(isList)).toEqual([]);
+  });
+
+  it('a refused form is red, on either request; an outage is neutral', async () => {
+    const refused = await run(withList((url) => (url.includes('season=') ? json({ code: 400 }, 400) : json(listOf(url)))));
+    expect(row(refused)?.verdict).toBe('rejected');
+    expect(refused.red).toBe(true);
+    const down = await run(withList(() => json({}, 503)));
+    expect(row(down)?.verdict).toBe('unreachable');
+    expect(down.red).toBe(false);
+  });
+
+  it('a list the parser cannot read whole is red: no list, another competition’s, a team with no id', async () => {
+    for (const body of [() => ({ sports: [] }), () => ({ sports: [{ slug: 'soccer', leagues: [{ slug: 'esp.1', teams: [] }] }] }), (url: string) => listOf(url, [{ team: { id: '1', displayName: 'One' } }, { team: { displayName: 'No id' } }])]) {
+      const r = await run(withList((url) => json(body(url))));
+      expect(row(r)?.verdict).toBe('changed');
+      expect(r.red).toBe(true);
+    }
+  });
+
+  it('a bad list beside one that could not be seen is still red, and the row names the list', async () => {
+    const r = await run(withList((url) => (url.includes('season=') ? json({}, 503) : json({ sports: [] }))));
+    expect(row(r)?.verdict).toBe('changed');
+    expect(row(r)?.detail).toContain('the default list');
+    const other = await run(withList((url) => (url.includes('season=') ? json({ sports: [] }) : json(listOf(url)))));
+    expect(row(other)?.verdict).toBe('changed');
+    expect(row(other)?.detail).toContain('the list of 2026');
+  });
+
+  it('a list with a team left out is red beside one that is down or throttled, and so is one with no list in it', async () => {
+    const partly = (url: string) => json(listOf(url, [{ team: { id: '1', abbreviation: 'ONE', displayName: 'One' } }, { team: { abbreviation: 'NOI', displayName: 'No id' } }]));
+    for (const beside of [503, 429]) {
+      const r = await run(withList((url) => (url.includes('season=') ? json({}, beside) : partly(url))));
+      expect(row(r)?.verdict, String(beside)).toBe('changed');
+      expect(row(r)?.detail).toContain('could not read every team');
+    }
+    expect(row(await run(withList(() => json({}))))?.verdict).toBe('changed');
+    expect(row(await run(withList((url) => json(scoreboard(url)))))?.verdict).toBe('changed');
+  });
+
+  it('a throttle beside a list that is wrong still ends the run, whichever of the two is which', async () => {
+    for (const throttled of [true, false]) {
+      const r = await run(withList((url) => (url.includes('season=') === throttled ? json({}, 429) : json({ sports: [] }))), ['eng.1', 'esp.1']);
+      expect(row(r)?.verdict).toBe('changed');
+      expect(r.urls.some((u) => u.includes('/esp.1/'))).toBe(false);
+    }
+  });
+
+  it('across a season turn the list of the LATER season is asked too, and a bad one is red', async () => {
+    const turn: Handler = Object.assign(
+      (url: string) =>
+        isList(url)
+          ? json(url.includes('season=2027') ? { sports: [] } : listOf(url))
+          : asked(url) === '202611'
+            ? json({ leagues: [{ season: { ...SEASON, year: 2027 } }], events: [] })
+            : healthy(url),
+      { ownLists: true as const },
+    );
+    const f = feed(turn);
+    const r = await runCanary({ core, competitions: ['eng.1'], fetchImpl: f.fetchImpl, now: new Date('2026-10-25T12:00:00Z'), pauseMs: 0 });
+    expect(f.urls.filter(isList).map((u) => new URL(u).search).sort()).toEqual(['', '?season=2027']);
+    expect(row(r)?.verdict).toBe('changed');
+  });
+
+  it('core’s own account is asked too: every list whole, and an answer that says it is not, is red', async () => {
+    const doubting = { ...core, teamLists: async (...args: Parameters<typeof core.teamLists>) => ({ ...(await core.teamLists(...args)), complete: false }) };
+    const f = feed(withList((url) => json(listOf(url))));
+    const r = await runCanary({ core: doubting, competitions: ['eng.1'], fetchImpl: f.fetchImpl, now: NOW, pauseMs: 0 });
+    expect(row(r)?.verdict).toBe('changed');
+  });
+
+  it('a throttle on a list is a block, and ends the run', async () => {
+    const r = await run(withList(() => json({}, 429)), ['eng.1', 'esp.1']);
+    expect(row(r)?.verdict).toBe('blocked');
+    expect(r.rows.slice(6).every((x) => x.verdict === 'blocked' && x.requests === 0)).toBe(true);
+    expect(r.urls.some((u) => u.includes('/esp.1/'))).toBe(false);
+  });
+
+  it('a list with no team yet is a whole answer, and the row says how many each request held', async () => {
+    const r = await run(withList((url) => json(url.includes('season=') ? listOf(url, []) : listOf(url))));
+    expect(row(r)).toMatchObject({ verdict: 'ok', detail: '1 team(s) in the default list, 0 in the list of 2026' });
   });
 });
 
@@ -203,6 +309,7 @@ describe('discovery’s question: the schedule ahead, a month at a time, off the
       'eng.1:window',
       'eng.1:discovery',
       'eng.1:standings',
+      'eng.1:teams',
     ]);
     expect(CANARY_QUESTIONS.map((q) => q.request)).toContain('discovery');
   });
@@ -320,7 +427,7 @@ describe('the provider refuses a request form', () => {
   it('is red, and says which request and why', async () => {
     const r = await run(DAY_REJECTED);
     expect(r.red).toBe(true);
-    expect(verdicts(r)).toEqual({ live: 'ok', day: 'rejected', window: 'rejected', discovery: 'ok', standings: 'ok' });
+    expect(verdicts(r)).toEqual({ live: 'ok', day: 'rejected', window: 'rejected', discovery: 'ok', standings: 'ok', teams: 'ok' });
     const row = r.rows.find((x) => x.request === 'day');
     expect(row?.detail).toContain('400');
     expect(row?.detail).toContain('Failed to get events endpoint.');
@@ -384,7 +491,7 @@ describe('the provider refuses a request form', () => {
   it('a window is judged on every request it takes, not on the first', async () => {
     // The first day answers; the third is refused.
     const third = await run((url) => (/dates=20261011(&|$)/.test(url) ? REFUSED() : healthy(url)));
-    expect(verdicts(third)).toEqual({ live: 'ok', day: 'ok', window: 'rejected', discovery: 'ok', standings: 'ok' });
+    expect(verdicts(third)).toEqual({ live: 'ok', day: 'ok', window: 'rejected', discovery: 'ok', standings: 'ok', teams: 'ok' });
     expect(third.rows.find((x) => x.request === 'window')?.detail).toMatch(/20261011, 1 of 3 requests/);
     // The first day answers; the second is not JSON.
     const second = await run((url) =>
@@ -540,9 +647,9 @@ describe('found in review: a throttle is the provider speaking to the runner, no
     for (const status of [403, 429]) {
       const r = await run(() => json({}, status, { 'retry-after': '300' }), ['eng.1', 'esp.1', 'ita.1']);
       expect(r.urls, `status ${status}`).toHaveLength(1);
-      // Three competitions asked, five rows each (the request forms off the bundle; the first blocked, the rest not
+      // Three competitions asked, six rows each (the request forms off the bundle; the first blocked, the rest not
       // asked): a count of this run, not of the table.
-      expect(r.rows).toHaveLength(3 * 5);
+      expect(r.rows).toHaveLength(3 * 6);
       expect(new Set(r.rows.map((row) => row.verdict))).toEqual(new Set(['blocked']));
       expect(r.rows.at(-1)?.detail).toMatch(/not asked/);
       expect(r.red).toBe(false);
@@ -551,23 +658,24 @@ describe('found in review: a throttle is the provider speaking to the runner, no
 
   it('a throttle in the middle of the run keeps what was learned before it', async () => {
     const r = await run((url) => (url.includes('/esp.1/') ? json({}, 429) : healthy(url)), ['eng.1', 'esp.1', 'ita.1']);
-    expect(r.rows.slice(0, 5).map((row) => row.verdict)).toEqual(['ok', 'ok', 'ok', 'ok', 'ok']);
-    expect(r.rows.slice(5).every((row) => row.verdict === 'blocked')).toBe(true);
-    expect(r.urls).toHaveLength(8); // seven for the first competition, one for the second
+    expect(r.rows.slice(0, 6).map((row) => row.verdict)).toEqual(['ok', 'ok', 'ok', 'ok', 'ok', 'ok']);
+    expect(r.rows.slice(6).every((row) => row.verdict === 'blocked')).toBe(true);
+    expect(r.urls).toHaveLength(10); // nine for the first competition, one for the second
   });
 });
 
 describe('a window takes several requests: each is judged, and the provider is believed on the first "stop"', () => {
   it('a throttle on a later part of a window is a block, and ends the run', async () => {
     const r = await run((url) => (/dates=20261011(&|$)/.test(url) ? json({}, 429) : healthy(url)), ['eng.1', 'esp.1']);
-    expect(r.rows.slice(0, 5).map((row) => `${row.request}:${row.verdict}`)).toEqual([
+    expect(r.rows.slice(0, 6).map((row) => `${row.request}:${row.verdict}`)).toEqual([
       'live:ok',
       'day:ok',
       'window:blocked',
       'discovery:blocked',
       'standings:blocked',
+      'teams:blocked',
     ]);
-    expect(r.rows.slice(5).every((row) => row.verdict === 'blocked' && row.requests === 0)).toBe(true);
+    expect(r.rows.slice(6).every((row) => row.verdict === 'blocked' && row.requests === 0)).toBe(true);
     // Its three parts had gone together; nothing after them is asked.
     expect(r.urls).toHaveLength(5);
     expect(r.red).toBe(false);
@@ -757,8 +865,8 @@ describe('found in review: a part that could not be seen does not hide a part th
 
     it('asks the provider nothing more to do so', async () => {
       const r = await run(withOct9(on9({ id: '' }), json({}, 503)));
-      // live, day, the window's three, discovery's month, standings: the same seven as a healthy run.
-      expect(r.urls).toHaveLength(7);
+      // live, day, the window's three, discovery's month, standings, the two team lists: the same nine as a healthy run.
+      expect(r.urls).toHaveLength(9);
     });
   });
 
@@ -781,7 +889,7 @@ describe('found in review: the default scoreboard is checked like the dated ones
     const r = await run(
       onDefault([event('1'), event('2', { status: { type: { name: 'STATUS_SOMETHING_NEW', state: 'limbo' } } })]),
     );
-    expect(verdicts(r)).toEqual({ live: 'changed', day: 'ok', window: 'ok', discovery: 'ok', standings: 'ok' });
+    expect(verdicts(r)).toEqual({ live: 'changed', day: 'ok', window: 'ok', discovery: 'ok', standings: 'ok', teams: 'ok' });
   });
 
   it('a scheduled event there whose team has no id is red', async () => {
@@ -1180,7 +1288,7 @@ describe('found in review: it asks every request form the adapter has, with the 
 
   it('a competition with no bundled bracket is not asked for one (it is asked discovery’s month instead)', async () => {
     const r = await run(healthy);
-    expect(r.rows.map((row) => row.request)).toEqual(['live', 'day', 'window', 'discovery', 'standings']);
+    expect(r.rows.map((row) => row.request)).toEqual(['live', 'day', 'window', 'discovery', 'standings', 'teams']);
   });
 
   it('a provider that serves days and refuses a month is red', async () => {
@@ -1213,7 +1321,7 @@ describe('found in review: it asks every request form the adapter has, with the 
 describe('found in review: a run that could not see says so', () => {
   it('blocked and unreachable rows are a warning for the person, not a green silence', async () => {
     const blocked = await run(() => json({}, 429), ['eng.1', 'esp.1']);
-    expect(canaryWarnings(blocked)).toEqual(['10 of 10 questions were not answered (10 blocked, 0 unreachable): the canary saw nothing of those']);
+    expect(canaryWarnings(blocked)).toEqual(['12 of 12 questions were not answered (12 blocked, 0 unreachable): the canary saw nothing of those']);
     const fine = await run(healthy);
     expect(canaryWarnings(fine)).toEqual([]);
   });
@@ -1232,7 +1340,7 @@ describe('found in review (round 2): an error body cannot hold the run', () => {
         ? new Response(body, { status: 400, headers: { 'content-length': String(Buffer.byteLength(body)) } })
         : healthy(url),
     );
-    expect(verdicts(r)).toEqual({ live: 'ok', day: 'ok', window: 'rejected', discovery: 'ok', standings: 'ok' });
+    expect(verdicts(r)).toEqual({ live: 'ok', day: 'ok', window: 'rejected', discovery: 'ok', standings: 'ok', teams: 'ok' });
   });
 
   it('a large throttle body, with no declared length: one request, the run stops', { timeout: 2000 }, async () => {
@@ -1245,7 +1353,7 @@ describe('found in review (round 2): an error body cannot hold the run', () => {
     const stalled = () => new Response(new ReadableStream<Uint8Array>({ pull() {} }), { status: 400 });
     const f = feed((url) => (/dates=20261011(&|$)/.test(url) ? stalled() : healthy(url)));
     const r = await runCanary({ core, competitions: ['eng.1'], fetchImpl: f.fetchImpl, now: NOW, pauseMs: 0, bodyDeadlineMs: 20 });
-    expect(verdicts(r)).toEqual({ live: 'ok', day: 'ok', window: 'rejected', discovery: 'ok', standings: 'ok' });
+    expect(verdicts(r)).toEqual({ live: 'ok', day: 'ok', window: 'rejected', discovery: 'ok', standings: 'ok', teams: 'ok' });
   });
 });
 
@@ -1319,7 +1427,7 @@ describe('what it watches and how it reports', () => {
     expect(text).toMatch(/eng\.1\s+day\s+REJECTED/);
     expect(text).toMatch(/eng\.1\s+window\s+REJECTED/);
     expect(text).toMatch(/2 red/);
-    expect(text).toMatch(/3 ok/); // live, discovery (a month, not a day), standings
+    expect(text).toMatch(/4 ok/); // live, discovery (a month, not a day), standings, the team lists
   });
 
   it('scripts are checked out with LF on every platform', () => {
@@ -1465,7 +1573,7 @@ describe('the canary takes its competitions and their cadences from the table it
     const r = await runCanary({ core: withFake(), fetchImpl: f.fetchImpl, now: NOW, pauseMs: 0 });
     const asked = [...new Set(r.rows.map((row) => row.competition))];
     expect(asked).toEqual([...core.SUPPORTED.map((e) => e.slug), 'fra.1']);
-    expect(r.rows.filter((row) => row.competition === 'fra.1').map((row) => row.request)).toEqual(['live', 'day', 'window', 'discovery', 'standings']);
+    expect(r.rows.filter((row) => row.competition === 'fra.1').map((row) => row.request)).toEqual(['live', 'day', 'window', 'discovery', 'standings', 'teams']);
   });
 
   it('the cadence is the row\'s: the added row turns by two', async () => {

@@ -1,0 +1,405 @@
+{
+ "sports": [
+  {
+   "id": "600",
+   "leagues": [
+    {
+     "abbreviation": "Concacaf Champions Cup",
+     "id": "5699",
+     "name": "Concacaf Champions Cup",
+     "season": {
+      "displayName": "2026",
+      "year": 2026
+     },
+     "shortName": "Concacaf Champions Cup",
+     "slug": "concacaf.champions",
+     "teams": [
+      {
+       "team": {
+        "id": "2057",
+        "uid": "s:600~t:2057",
+        "slug": "crc.alajuelense",
+        "abbreviation": "ALA",
+        "displayName": "Alajuelense",
+        "shortDisplayName": "Alajuelense",
+        "name": "Alajuelense",
+        "location": "Alajuelense",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "227",
+        "uid": "s:600~t:227",
+        "slug": "mex.america",
+        "abbreviation": "AME",
+        "displayName": "América",
+        "shortDisplayName": "América",
+        "name": "América",
+        "location": "América",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "131584",
+        "uid": "s:600~t:131584",
+        "slug": "atlottawa",
+        "abbreviation": "OTT",
+        "displayName": "Atlético Ottawa",
+        "shortDisplayName": "Atl Ottawa",
+        "name": "Atlético Ottawa",
+        "location": "Atlético Ottawa",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "7239",
+        "uid": "s:600~t:7239",
+        "slug": "crc.cartagines",
+        "abbreviation": "CAR",
+        "displayName": "Cartaginés",
+        "shortDisplayName": "Cartaginés",
+        "name": "Cartaginés",
+        "location": "Cartaginés",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "884",
+        "uid": "s:600~t:884",
+        "slug": "hon.olimpia",
+        "abbreviation": "OLI",
+        "displayName": "Club Deportivo Olimpia",
+        "shortDisplayName": "Olimpia",
+        "name": "Club Deportivo Olimpia",
+        "location": "Club Deportivo Olimpia",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "218",
+        "uid": "s:600~t:218",
+        "slug": "mex.cruz_azul",
+        "abbreviation": "CAZ",
+        "displayName": "Cruz Azul",
+        "shortDisplayName": "Cruz Azul",
+        "name": "Cruz Azul",
+        "location": "Cruz Azul",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "131585",
+        "uid": "s:600~t:131585",
+        "slug": "defforce",
+        "abbreviation": "DEF",
+        "displayName": "Defense Force FC",
+        "shortDisplayName": "Defense Force",
+        "name": "Defense Force FC",
+        "location": "Defense Force FC",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "18267",
+        "uid": "s:600~t:18267",
+        "slug": "fc_cincinnati",
+        "abbreviation": "CIN",
+        "displayName": "FC Cincinnati",
+        "shortDisplayName": "Cincinnati",
+        "name": "FC Cincinnati",
+        "location": "FC Cincinnati",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "20026",
+        "uid": "s:600~t:20026",
+        "slug": "forge_fc",
+        "abbreviation": "FOR",
+        "displayName": "Forge FC",
+        "shortDisplayName": "Forge",
+        "name": "Forge FC",
+        "location": "Forge FC",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "20232",
+        "uid": "s:600~t:20232",
+        "slug": "usa.inter_miami",
+        "abbreviation": "MIA",
+        "displayName": "Inter Miami CF",
+        "shortDisplayName": "Miami",
+        "name": "Inter Miami CF",
+        "location": "Inter Miami CF",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "187",
+        "uid": "s:600~t:187",
+        "slug": "usa.los_angeles",
+        "abbreviation": "LA",
+        "displayName": "LA Galaxy",
+        "shortDisplayName": "LA Galaxy",
+        "name": "LA Galaxy",
+        "location": "LA Galaxy",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "18966",
+        "uid": "s:600~t:18966",
+        "slug": "usa.lafc",
+        "abbreviation": "LAFC",
+        "displayName": "LAFC",
+        "shortDisplayName": "LAFC",
+        "name": "LAFC",
+        "location": "LAFC",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "220",
+        "uid": "s:600~t:220",
+        "slug": "mex.monterrey",
+        "abbreviation": "MTY",
+        "displayName": "Monterrey",
+        "shortDisplayName": "Monterrey",
+        "name": "Monterrey",
+        "location": "Monterrey",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "131587",
+        "uid": "s:600~t:131587",
+        "slug": "mtpleasant",
+        "abbreviation": "MPFA",
+        "displayName": "Mount Pleasant FA",
+        "shortDisplayName": "Mount Pleasant",
+        "name": "Mount Pleasant FA",
+        "location": "Mount Pleasant FA",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "18986",
+        "uid": "s:600~t:18986",
+        "slug": "nashville_sc",
+        "abbreviation": "NSH",
+        "displayName": "Nashville SC",
+        "shortDisplayName": "Nashville",
+        "name": "Nashville SC",
+        "location": "Nashville SC",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "10739",
+        "uid": "s:600~t:10739",
+        "slug": "usa.philadelphia",
+        "abbreviation": "PHI",
+        "displayName": "Philadelphia Union",
+        "shortDisplayName": "Philadelphia",
+        "name": "Philadelphia Union",
+        "location": "Philadelphia Union",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "233",
+        "uid": "s:600~t:233",
+        "slug": "mex.unam",
+        "abbreviation": "UNAM",
+        "displayName": "Pumas UNAM",
+        "shortDisplayName": "UNAM",
+        "name": "Pumas UNAM",
+        "location": "Pumas UNAM",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "7245",
+        "uid": "s:600~t:7245",
+        "slug": "hon.real_espana",
+        "abbreviation": "ESP",
+        "displayName": "Real España",
+        "shortDisplayName": "Real España",
+        "name": "Real España",
+        "location": "Real España",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "22529",
+        "uid": "s:600~t:22529",
+        "slug": "san_diego_fc",
+        "abbreviation": "SD",
+        "displayName": "San Diego FC",
+        "shortDisplayName": "San Diego",
+        "name": "San Diego FC",
+        "location": "San Diego FC",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "9726",
+        "uid": "s:600~t:9726",
+        "slug": "usa.seattle",
+        "abbreviation": "SEA",
+        "displayName": "Seattle Sounders FC",
+        "shortDisplayName": "Seattle",
+        "name": "Seattle Sounders FC",
+        "location": "Seattle Sounders FC",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "21522",
+        "uid": "s:600~t:21522",
+        "slug": "sanmiguel",
+        "abbreviation": "SSM",
+        "displayName": "Sporting San Miguelito",
+        "shortDisplayName": "San Miguelito",
+        "name": "Sporting San Miguelito",
+        "location": "Sporting San Miguelito",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "232",
+        "uid": "s:600~t:232",
+        "slug": "mex.un_leon",
+        "abbreviation": "UANL",
+        "displayName": "Tigres UANL",
+        "shortDisplayName": "Tigres",
+        "name": "Tigres UANL",
+        "location": "Tigres UANL",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "223",
+        "uid": "s:600~t:223",
+        "slug": "mex.toluca",
+        "abbreviation": "TOL",
+        "displayName": "Toluca",
+        "shortDisplayName": "Toluca",
+        "name": "Toluca",
+        "location": "Toluca",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "131586",
+        "uid": "s:600~t:131586",
+        "slug": "om-fc",
+        "abbreviation": "O&M",
+        "displayName": "Universidad O&M",
+        "shortDisplayName": "O&M FC",
+        "name": "Universidad O&M",
+        "location": "Universidad O&M",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "131583",
+        "uid": "s:600~t:131583",
+        "slug": "van-fc",
+        "abbreviation": "VFC",
+        "displayName": "Vancouver FC",
+        "shortDisplayName": "Vancouver FC",
+        "name": "Vancouver FC",
+        "location": "Vancouver FC",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "9727",
+        "uid": "s:600~t:9727",
+        "slug": "usa.vancouver",
+        "abbreviation": "VAN",
+        "displayName": "Vancouver Whitecaps",
+        "shortDisplayName": "Vancouver",
+        "name": "Vancouver Whitecaps",
+        "location": "Vancouver Whitecaps",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "7259",
+        "uid": "s:600~t:7259",
+        "slug": "gua.xelaju",
+        "abbreviation": "XEL",
+        "displayName": "Xelajú MC",
+        "shortDisplayName": "Xelajú MC",
+        "name": "Xelajú MC",
+        "location": "Xelajú MC",
+        "isActive": true,
+        "isAllStar": false
+       }
+      }
+     ],
+     "uid": "s:600~l:5699",
+     "year": 2026
+    }
+   ],
+   "name": "Soccer",
+   "slug": "soccer",
+   "uid": "s:600"
+  }
+ ]
+}

@@ -56,6 +56,13 @@
  *              two seasons (no season is required of the whole), but only as
  *              a turn, by the window's rule: one step up, within the cadence
  *   standings  the tables
+ *   teams      the competition's team list, asked only off the bundle: what
+ *              `next <club>` and `follow --team` request for a club the
+ *              table and the fixtures ahead do not settle. Core's `teamLists`
+ *              chooses the requests from what the discovery question returned:
+ *              the default list, and the list of the latest season discovery
+ *              stated (the default alone when it stated none or had no
+ *              answer). Every list must be read whole; an empty one is whole
  * A test fails when the adapter gains a fetch method this list does not ask.
  *
  * Verdicts
@@ -71,11 +78,11 @@
  * says so in a warning.
  *
  * Work, worst case: the table's rows × 6 requests (1 + 1 + 3 + 1 for live,
- * day, window and standings), plus up to 2 more for each row off the bundle
- * (discovery's two months), plus 2 for the bundled one's knockout span; each
- * bounded by the adapter's timeout and byte limit, and growing by 8 with each
- * row added to the table. Questions are asked one at a time with a pause between them; the
- * requests of one question go together, so a throttle inside a window is seen
+ * day, window and standings), plus up to 4 more for each row off the bundle
+ * (discovery's two months, two team lists), plus 2 for the bundled one's
+ * knockout span; each bounded by the adapter's timeout and byte limit, and
+ * growing by 10 with each row added to the table. Questions are asked one at a
+ * time with a pause between them; the requests of one question go together, so a throttle inside a window is seen
  * after up to three requests, and ends the run.
  *
  *   pnpm -r build && node scripts/espn-canary.mjs
@@ -161,6 +168,7 @@ export const CANARY_QUESTIONS = Object.freeze([
   { request: 'knockout', method: 'fetchWindow', bundleOnly: true },
   { request: 'discovery', method: 'fetchWindow', offBundleOnly: true },
   { request: 'standings', method: 'fetchStandings' },
+  { request: 'teams', method: 'fetchTeams', offBundleOnly: true },
 ]);
 
 const RED = new Set(['rejected', 'changed']);
@@ -459,6 +467,59 @@ async function judgeDiscovery(core, competition, parts, result, which, span) {
   return { verdict: 'ok', detail: `${fixtures} fixture(s) in the span ${span.start} to ${span.end}${seasons}` };
 }
 
+/** The season a team-list request asked for; empty for the default list. */
+function listSeasonOf(url) {
+  try {
+    return new URL(url).searchParams.get('season') ?? '';
+  } catch {
+    return '';
+  }
+}
+
+/** A team list as a row names it. */
+const listNamed = (url) => (listSeasonOf(url) ? `the list of ${listSeasonOf(url)}` : 'the default list');
+
+/**
+ * The team lists that were served, each asked again of an adapter given only
+ * that response, so the verdict on each is the product's own and names the
+ * list: the first one the adapter refuses or could not read whole (`problem`),
+ * else how many teams each held, in the order asked.
+ */
+async function servedLists(core, competition, served, which) {
+  const held = [];
+  for (const part of served) {
+    const season = listSeasonOf(part.url);
+    let teams;
+    let failure;
+    try {
+      teams = await replayAdapter(core, competition, [part]).fetchTeams(season ? Number(season) : undefined);
+    } catch (e) {
+      failure = e;
+    }
+    if (!Array.isArray(teams)) {
+      return { problem: `the adapter refused what was served (${failure?.message ?? 'no reason given'})${which(part)}` };
+    }
+    if (core.fetchMeta(teams)?.complete !== true) {
+      return { problem: `the adapter could not read every team (${teams.length} read)${which(part)}` };
+    }
+    held.push({ url: part.url, teams: teams.length });
+  }
+  return { held };
+}
+
+/** The team-list row when every request was served: each list by itself, then core's account of them together. */
+async function judgeTeams(core, competition, parts, result, which) {
+  const { problem, held } = await servedLists(core, competition, parts, which);
+  if (problem) return { verdict: 'changed', detail: problem };
+  if (result?.complete !== true) {
+    return { verdict: 'changed', detail: 'every list was read, and core still says they are not whole' };
+  }
+  return {
+    verdict: 'ok',
+    detail: held.map(({ url, teams }, i) => `${teams} ${i === 0 ? 'team(s) ' : ''}in ${listNamed(url)}`).join(', '),
+  };
+}
+
 /** A served scoreboard response with no `events` list, or nothing. */
 function envelopeProblem(parts) {
   for (const part of parts) {
@@ -687,6 +748,8 @@ export async function runCanary({
     const bundled = core.bundleApplies(competition);
     // The span the bracket, `next` and the countdown read: the bundle's own.
     const span = bundled ? core.knockoutWindow() : null;
+    /** What the discovery question returned: core takes the season of the second team list from it. */
+    let ahead = {};
     /** The questions, as asked of an adapter: the real one, or one replaying what was served. */
     const askOf = (a) => ({
       live: () => a.fetchLive(),
@@ -700,6 +763,8 @@ export async function runCanary({
       // as the months' answer: each month is judged by its own window.
       discovery: () => core.getScheduleAhead(a, now),
       standings: () => a.fetchStandings(),
+      // Core's own call: it chooses the lists, as `next <club>` asks them.
+      teams: () => core.teamLists(a, ahead),
     });
     const calls = askOf(adapter);
     for (const { request, bundleOnly, offBundleOnly } of CANARY_QUESTIONS) {
@@ -718,6 +783,7 @@ export async function runCanary({
       } catch (e) {
         failure = e;
       }
+      if (request === 'discovery' && result) ahead = result;
       // Every response the question took is read and judged. An error body
       // abandoned at the deadline stays open behind its reader until the
       // process exits; nothing waits on it, and no verdict depends on it.
@@ -733,12 +799,12 @@ export async function runCanary({
       const unseen = firstOf(parts, NOT_SEEN);
       // A request is named past one request, and always for discovery: its
       // requests are calendar months, and the month is where the finding is.
-      const which = (part) =>
-        parts.length > 1
-          ? ` (${datesOf(part.url) || 'no dates'}, 1 of ${parts.length} requests)`
-          : request === 'discovery'
-            ? ` (${datesOf(part.url) || 'no dates'})`
-            : '';
+      // A team list is named by the list it is.
+      const which = (part) => {
+        const asked = request === 'teams' ? listNamed(part.url) : datesOf(part.url) || 'no dates';
+        if (parts.length > 1) return ` (${asked}, 1 of ${parts.length} requests)`;
+        return request === 'discovery' ? ` (${asked})` : '';
+      };
       const beside = unseen ? `; another request was ${unseen.verdict} (${unseen.detail})` : '';
       let verdict;
       let detail;
@@ -756,12 +822,15 @@ export async function runCanary({
         const served = parts.filter((part) => part.verdict === 'ok');
         // Discovery's served months are judged one at a time, each by its own
         // window (which names the month): never by asking discovery again.
+        // A served team list is judged by itself too: it is no scoreboard.
         const seen =
           request === 'standings' || served.length === 0
             ? undefined
             : request === 'discovery'
               ? (await discoveryMonths(core, competition, served, which)).problem
-              : await servedProblem(core, competition, askOf, request, served);
+              : request === 'teams'
+                ? (await servedLists(core, competition, served, which)).problem
+                : await servedProblem(core, competition, askOf, request, served);
         verdict = seen ? 'changed' : unseen.verdict;
         detail = seen ? `${seen}${beside}` : `${unseen.detail}${which(unseen)}`;
       } else if (request === 'standings') {
@@ -770,6 +839,8 @@ export async function runCanary({
         // `result` is discovery's own object, not a scoreboard answer: the
         // months are judged by their own windows, then its account of the whole.
         ({ verdict, detail } = await judgeDiscovery(core, competition, parts, result, which, core.scheduleSpan(adapter, now)));
+      } else if (request === 'teams') {
+        ({ verdict, detail } = await judgeTeams(core, competition, parts, result, which));
       } else if (!Array.isArray(result)) {
         // Served, but the adapter could not turn it into fixtures at all.
         verdict = 'changed';

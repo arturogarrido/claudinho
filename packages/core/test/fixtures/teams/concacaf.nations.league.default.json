@@ -1,0 +1,601 @@
+{
+ "sports": [
+  {
+   "id": "600",
+   "leagues": [
+    {
+     "abbreviation": "Concacaf Nations League",
+     "id": "19267",
+     "name": "Concacaf Nations League",
+     "season": {
+      "displayName": "2026",
+      "year": 2026
+     },
+     "shortName": "Concacaf Nations League",
+     "slug": "concacaf.nations.league",
+     "teams": [
+      {
+       "team": {
+        "id": "8942",
+        "uid": "s:600~t:8942",
+        "slug": "aia",
+        "abbreviation": "AIA",
+        "displayName": "Anguilla",
+        "shortDisplayName": "Anguilla",
+        "name": "Anguilla",
+        "location": "Anguilla",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "2638",
+        "uid": "s:600~t:2638",
+        "slug": "atg",
+        "abbreviation": "ATG",
+        "displayName": "Antigua and Barbuda",
+        "shortDisplayName": "Antigua Barbuda",
+        "name": "Antigua and Barbuda",
+        "location": "Antigua and Barbuda",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "2642",
+        "uid": "s:600~t:2642",
+        "slug": "aru",
+        "abbreviation": "ARU",
+        "displayName": "Aruba",
+        "shortDisplayName": "Aruba",
+        "name": "Aruba",
+        "location": "Aruba",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "2640",
+        "uid": "s:600~t:2640",
+        "slug": "bah",
+        "abbreviation": "BAH",
+        "displayName": "Bahamas",
+        "shortDisplayName": "Bahamas",
+        "name": "Bahamas",
+        "location": "Bahamas",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "2637",
+        "uid": "s:600~t:2637",
+        "slug": "brb",
+        "abbreviation": "BRB",
+        "displayName": "Barbados",
+        "shortDisplayName": "Barbados",
+        "name": "Barbados",
+        "location": "Barbados",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "2641",
+        "uid": "s:600~t:2641",
+        "slug": "blz",
+        "abbreviation": "BLZ",
+        "displayName": "Belize",
+        "shortDisplayName": "Belize",
+        "name": "Belize",
+        "location": "Belize",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "2643",
+        "uid": "s:600~t:2643",
+        "slug": "ber",
+        "abbreviation": "BER",
+        "displayName": "Bermuda",
+        "shortDisplayName": "Bermuda",
+        "name": "Bermuda",
+        "location": "Bermuda",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "19314",
+        "uid": "s:600~t:19314",
+        "slug": "boe",
+        "abbreviation": "BOE",
+        "displayName": "Bonaire",
+        "shortDisplayName": "Bonaire",
+        "name": "Bonaire",
+        "location": "Bonaire",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "2644",
+        "uid": "s:600~t:2644",
+        "slug": "bvr",
+        "abbreviation": "BVI",
+        "displayName": "British Virgin Islands",
+        "shortDisplayName": "Br Virgin Isl",
+        "name": "British Virgin Islands",
+        "location": "British Virgin Islands",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "206",
+        "uid": "s:600~t:206",
+        "slug": "can",
+        "abbreviation": "CAN",
+        "displayName": "Canada",
+        "shortDisplayName": "Canada",
+        "name": "Canada",
+        "location": "Canada",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "2646",
+        "uid": "s:600~t:2646",
+        "slug": "cay",
+        "abbreviation": "CAY",
+        "displayName": "Cayman Islands",
+        "shortDisplayName": "Cayman Isl",
+        "name": "Cayman Islands",
+        "location": "Cayman Islands",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "214",
+        "uid": "s:600~t:214",
+        "slug": "crc",
+        "abbreviation": "CRC",
+        "displayName": "Costa Rica",
+        "shortDisplayName": "Costa Rica",
+        "name": "Costa Rica",
+        "location": "Costa Rica",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "2647",
+        "uid": "s:600~t:2647",
+        "slug": "cub",
+        "abbreviation": "CUB",
+        "displayName": "Cuba",
+        "shortDisplayName": "Cuba",
+        "name": "Cuba",
+        "location": "Cuba",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "11678",
+        "uid": "s:600~t:11678",
+        "slug": "fifa.curacao",
+        "abbreviation": "CUW",
+        "displayName": "Curaçao",
+        "shortDisplayName": "Curaçao",
+        "name": "Curaçao",
+        "location": "Curaçao",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "13582",
+        "uid": "s:600~t:13582",
+        "slug": "dma",
+        "abbreviation": "DMA",
+        "displayName": "Dominica",
+        "shortDisplayName": "Dominica",
+        "name": "Dominica",
+        "location": "Dominica",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "2649",
+        "uid": "s:600~t:2649",
+        "slug": "dom",
+        "abbreviation": "DOM",
+        "displayName": "Dominican Republic",
+        "shortDisplayName": "Dominican Rep",
+        "name": "Dominican Republic",
+        "location": "Dominican Republic",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "2650",
+        "uid": "s:600~t:2650",
+        "slug": "slv",
+        "abbreviation": "SLV",
+        "displayName": "El Salvador",
+        "shortDisplayName": "El Salvador",
+        "name": "El Salvador",
+        "location": "El Salvador",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "10532",
+        "uid": "s:600~t:10532",
+        "slug": "fgu",
+        "abbreviation": "GUF",
+        "displayName": "French Guiana",
+        "shortDisplayName": "French Guiana",
+        "name": "French Guiana",
+        "location": "French Guiana",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "2651",
+        "uid": "s:600~t:2651",
+        "slug": "grn",
+        "abbreviation": "GRN",
+        "displayName": "Grenada",
+        "shortDisplayName": "Grenada",
+        "name": "Grenada",
+        "location": "Grenada",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "7657",
+        "uid": "s:600~t:7657",
+        "slug": "gdl",
+        "abbreviation": "GDL",
+        "displayName": "Guadeloupe",
+        "shortDisplayName": "Guadeloupe",
+        "name": "Guadeloupe",
+        "location": "Guadeloupe",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "2652",
+        "uid": "s:600~t:2652",
+        "slug": "gua",
+        "abbreviation": "GUA",
+        "displayName": "Guatemala",
+        "shortDisplayName": "Guatemala",
+        "name": "Guatemala",
+        "location": "Guatemala",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "2653",
+        "uid": "s:600~t:2653",
+        "slug": "guy",
+        "abbreviation": "GUY",
+        "displayName": "Guyana",
+        "shortDisplayName": "Guyana",
+        "name": "Guyana",
+        "location": "Guyana",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "2654",
+        "uid": "s:600~t:2654",
+        "slug": "hai",
+        "abbreviation": "HAI",
+        "displayName": "Haiti",
+        "shortDisplayName": "Haiti",
+        "name": "Haiti",
+        "location": "Haiti",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "215",
+        "uid": "s:600~t:215",
+        "slug": "hon",
+        "abbreviation": "HON",
+        "displayName": "Honduras",
+        "shortDisplayName": "Honduras",
+        "name": "Honduras",
+        "location": "Honduras",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "1038",
+        "uid": "s:600~t:1038",
+        "slug": "jam",
+        "abbreviation": "JAM",
+        "displayName": "Jamaica",
+        "shortDisplayName": "Jamaica",
+        "name": "Jamaica",
+        "location": "Jamaica",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "2728",
+        "uid": "s:600~t:2728",
+        "slug": "marq",
+        "abbreviation": "MTQ",
+        "displayName": "Martinique",
+        "shortDisplayName": "Martinique",
+        "name": "Martinique",
+        "location": "Martinique",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "203",
+        "uid": "s:600~t:203",
+        "slug": "mex",
+        "abbreviation": "MEX",
+        "displayName": "Mexico",
+        "shortDisplayName": "Mexico",
+        "name": "Mexico",
+        "location": "Mexico",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "2655",
+        "uid": "s:600~t:2655",
+        "slug": "msr",
+        "abbreviation": "MSR",
+        "displayName": "Montserrat",
+        "shortDisplayName": "Montserrat",
+        "name": "Montserrat",
+        "location": "Montserrat",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "2658",
+        "uid": "s:600~t:2658",
+        "slug": "nca",
+        "abbreviation": "NCA",
+        "displayName": "Nicaragua",
+        "shortDisplayName": "Nicaragua",
+        "name": "Nicaragua",
+        "location": "Nicaragua",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "2659",
+        "uid": "s:600~t:2659",
+        "slug": "pan",
+        "abbreviation": "PAN",
+        "displayName": "Panama",
+        "shortDisplayName": "Panama",
+        "name": "Panama",
+        "location": "Panama",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "11766",
+        "uid": "s:600~t:11766",
+        "slug": "ita.puerto_rico",
+        "abbreviation": "PUR",
+        "displayName": "Puerto Rico",
+        "shortDisplayName": "Puerto Rico",
+        "name": "Puerto Rico",
+        "location": "Puerto Rico",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "18243",
+        "uid": "s:600~t:18243",
+        "slug": "sma",
+        "abbreviation": "SMA",
+        "displayName": "Sint Maarten",
+        "shortDisplayName": "Sint Maarten",
+        "name": "Sint Maarten",
+        "location": "Sint Maarten",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "2662",
+        "uid": "s:600~t:2662",
+        "slug": "skn",
+        "abbreviation": "SKN",
+        "displayName": "St. Kitts and Nevis",
+        "shortDisplayName": "St Kitts & Nevis",
+        "name": "St. Kitts and Nevis",
+        "location": "St. Kitts and Nevis",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "2661",
+        "uid": "s:600~t:2661",
+        "slug": "lca",
+        "abbreviation": "LCA",
+        "displayName": "St. Lucia",
+        "shortDisplayName": "St Lucia",
+        "name": "St. Lucia",
+        "location": "St. Lucia",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "10596",
+        "uid": "s:600~t:10596",
+        "slug": "stm",
+        "abbreviation": "SMN",
+        "displayName": "St. Martin",
+        "shortDisplayName": "St. Martin",
+        "name": "St. Martin",
+        "location": "St. Martin",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "13584",
+        "uid": "s:600~t:13584",
+        "slug": "vin",
+        "abbreviation": "VIN",
+        "displayName": "St. Vincent and the Grenadines",
+        "shortDisplayName": "St. Vincent ",
+        "name": "St. Vincent and the Grenadines",
+        "location": "St. Vincent and the Grenadines",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "2664",
+        "uid": "s:600~t:2664",
+        "slug": "sur",
+        "abbreviation": "SUR",
+        "displayName": "Suriname",
+        "shortDisplayName": "Suriname",
+        "name": "Suriname",
+        "location": "Suriname",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "2627",
+        "uid": "s:600~t:2627",
+        "slug": "tri",
+        "abbreviation": "TRI",
+        "displayName": "Trinidad and Tobago",
+        "shortDisplayName": "Trin & Tob",
+        "name": "Trinidad and Tobago",
+        "location": "Trinidad and Tobago",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "2665",
+        "uid": "s:600~t:2665",
+        "slug": "tca",
+        "abbreviation": "TCA",
+        "displayName": "Turks and Caicos Islands",
+        "shortDisplayName": "Turks and Caicos",
+        "name": "Turks and Caicos Islands",
+        "location": "Turks and Caicos Islands",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "2645",
+        "uid": "s:600~t:2645",
+        "slug": "vir",
+        "abbreviation": "USVI",
+        "displayName": "US Virgin Islands",
+        "shortDisplayName": "US Virgin Isl",
+        "name": "US Virgin Islands",
+        "location": "US Virgin Islands",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "660",
+        "uid": "s:600~t:660",
+        "slug": "usa",
+        "abbreviation": "USA",
+        "displayName": "United States",
+        "shortDisplayName": "USA",
+        "name": "United States",
+        "location": "United States",
+        "isActive": true,
+        "isAllStar": false
+       }
+      }
+     ],
+     "uid": "s:600~l:19267",
+     "year": 2026
+    }
+   ],
+   "name": "Soccer",
+   "slug": "soccer",
+   "uid": "s:600"
+  }
+ ]
+}

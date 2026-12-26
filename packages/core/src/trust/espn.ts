@@ -34,9 +34,10 @@ import {
   MAX_GOALS,
   MAX_MATCH_EVENTS,
   MAX_MINUTE,
-  STAGE_LABEL_COLUMNS,
   sealMatch,
   sealTeam,
+  STAGE_LABEL_COLUMNS,
+  statedCode,
 } from './match';
 import { sealSeason } from './season';
 import {
@@ -57,6 +58,8 @@ const PROVIDER = 'espn';
 // ---- cardinality budgets, applied BEFORE any per-item work ----
 /** Events read from one scoreboard payload — we ask for `limit=300`. */
 export const MAX_EVENTS = 300;
+/** Teams read from one competition's team list (the longest measured holds 54). */
+export const MAX_LISTED_TEAMS = 128;
 /**
  * Children of a standings payload that are inspected. The largest competition
  * has 14. A payload with more is refused whole: a child nobody inspected could
@@ -147,11 +150,14 @@ export interface MapContext {
   competition?: string;
 }
 
+/** The names a team object states, in preference order. */
+function statedNames(t: RawTeam | undefined): string[] {
+  return [t?.displayName, t?.name, t?.location, t?.shortDisplayName].map((v) => humanLabel(v)).filter((v) => v !== '');
+}
+
 /** Every identifying string a team object might carry, in preference order. */
 function teamNames(t: RawTeam | undefined): string[] {
-  return [t?.displayName, t?.name, t?.location, t?.shortDisplayName, t?.abbreviation]
-    .map((v) => humanLabel(v))
-    .filter((v) => v !== '');
+  return [...statedNames(t), humanLabel(t?.abbreviation)].filter((v) => v !== '');
 }
 
 /**
@@ -678,6 +684,66 @@ export function parseEspnEvents(raw: unknown, ctx: MapContext = {}): EspnEventLi
     complete: readable && omitted === 0,
     readable,
     omitted,
+  };
+}
+
+// ---- the competition's team list ----
+/**
+ * A parsed team list. `readable` is false when the ENVELOPE could not be read,
+ * or is another competition's: nothing is known about who is in this one.
+ */
+export interface EspnTeamList extends BoundedList<Team> {
+  readonly readable: boolean;
+}
+
+/** The one element of a list that holds exactly one; nothing for any other value. */
+function onlyOne(list: unknown): Record<string, unknown> | undefined {
+  if (!Array.isArray(list) || list.length !== 1) return undefined;
+  const one: unknown = list[0];
+  return one !== null && typeof one === 'object' ? (one as Record<string, unknown>) : undefined;
+}
+
+/**
+ * A `<slug>/teams` payload → the teams of `competition`, each with its id.
+ *
+ * The envelope is one sport, `soccer`, holding one league, and that league's
+ * `slug` must BE the competition asked for: a list says which competition it is
+ * of, and another's would make its clubs known here. Anything else is refused
+ * whole.
+ * `teams: []` is a whole, empty answer (a season whose list is not written yet).
+ *
+ * The list exists to identify a team, so a record with no id, under an id
+ * already taken (two records claiming one team), or without a readable name AND
+ * a readable code of its own is left out, and the list is then not whole. The
+ * other parsers stand one in for the other (`toTeam`), to print a match; here a
+ * made-up label would hide the team under its real one in a "whole" list.
+ */
+export function parseEspnTeams(raw: unknown, competition: string): EspnTeamList {
+  const sport = onlyOne((raw as { sports?: unknown } | null | undefined)?.sports);
+  const league = onlyOne(sport?.leagues);
+  const all = league?.teams;
+  if (sport?.slug !== 'soccer' || league?.slug !== competition || !Array.isArray(all)) {
+    return { items: [], total: 0, shown: 0, truncated: false, complete: false, readable: false };
+  }
+  const kind = teamKind(competition);
+  const considered = takeBounded<{ team?: RawTeam } | null>(all, MAX_LISTED_TEAMS);
+  const items: Team[] = [];
+  const seenIds = new Set<string>();
+  for (const record of considered) {
+    if (statedNames(record?.team).length === 0 || statedCode(record?.team?.abbreviation) === '') continue;
+    const team = toTeam(record?.team, kind);
+    if (team?.id === undefined || seenIds.has(team.id)) continue;
+    seenIds.add(team.id);
+    items.push(team);
+  }
+  return {
+    items,
+    total: all.length,
+    shown: items.length,
+    truncated: all.length > considered.length,
+    // Every record sent became a team: none refused, none beyond the bound.
+    complete: items.length === all.length,
+    readable: true,
   };
 }
 

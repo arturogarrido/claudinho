@@ -30,11 +30,10 @@
  *                          table: `capability` says which, for the sentence);
  *       `unknownTeam`      the roster the competition has holds no team by
  *                          that name (`query` names it): the bundled nations
- *                          on the World Cup, elsewhere the table read whole
- *                          and the fixtures over discovery's span. The
- *                          sentence names that evidence (`rosterEvidence`),
- *                          not the competition: a club out in a qualifying
- *                          round is in no table;
+ *                          on the World Cup, elsewhere the table and the
+ *                          team list, both read whole, and the fixtures over
+ *                          discovery's span. The sentence names that evidence
+ *                          (`rosterEvidence`), not the competition;
  *       `rosterIncomplete` the roster could not be read whole, and the name
  *                          was not one that could be answered without it
  *                          (`query` names it); not an outage;
@@ -93,25 +92,26 @@ export interface VerdictSource {
    */
   readonly capability?: 'standings';
   /**
-   * The competition's table, read WHOLE, and its fixtures over discovery's
-   * span hold no team by the name asked for. A claim about that evidence, not
-   * the competition (a club out in a qualifying round is in no table). Never
-   * stated from a roster that is not whole (a refused row, a missing table, a
-   * row with no id): that is not knowing (`rosterIncomplete`).
+   * The competition's table and its team list, both read WHOLE, and its
+   * fixtures over discovery's span hold no team by the name asked for. A claim
+   * about that evidence, not the competition. Never stated from a roster that
+   * is not whole (a refused row, a missing table, a row with no id, a list that
+   * was not read whole): that is not knowing (`rosterIncomplete`).
    */
   readonly unknownTeam?: boolean;
   /**
    * The evidence an `unknownTeam` rests on, which its sentence names: the
-   * competition's table read whole and its fixtures over discovery's span
-   * (`table`), or the bundled roster of the World Cup's nations (`bundle`).
-   * Forwarded with the key; not a verdict of its own.
+   * competition's table and team list read whole and its fixtures over
+   * discovery's span (`table`), or the bundled roster of the World Cup's
+   * nations (`bundle`). Forwarded with the key; not a verdict of its own.
    */
   readonly rosterEvidence?: 'table' | 'bundle';
   /**
    * The competition's roster was asked for and could not be read whole (a
-   * table missing or partial, a row with no id, no answer), and the name could
-   * not be answered without it: no club matched, or only by a code or a fuzzy
-   * name the unread rest may share. Not "no such team", and not an outage.
+   * table or a team list missing or partial, a row with no id, no answer), and
+   * the name could not be answered without it: no club matched, or only by a
+   * code or a fuzzy name the unread rest may share. Not "no such team", and
+   * not an outage.
    */
   readonly rosterIncomplete?: boolean;
   /**
@@ -269,8 +269,8 @@ export function verdictNotice(result: VerdictSource, lang?: string): string | un
     // The name as asked; a result that does not say it still gets a sentence.
     const team = typeof result.query === 'string' ? result.query : '';
     // It names its evidence, not the competition: on the World Cup the
-    // bundled nations; elsewhere the table read whole and the fixtures of
-    // discovery's span (a club out in a qualifying round is in no table).
+    // bundled nations; elsewhere the table and the team list read whole and
+    // the fixtures of discovery's span.
     const sentence =
       result.rosterEvidence === 'bundle'
         ? t(lang, 'team.unknownNation', { team })

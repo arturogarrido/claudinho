@@ -3,7 +3,8 @@
  * arrived in a feed payload or was read back from our own cache file.
  *
  * A season is METADATA of a result. It is never part of what a request selects
- * (a request selects a competition), and nothing may assume one before a
+ * (a request selects a competition; the one exception is the team list, asked
+ * for a season the provider just stated, whose answer proves none), and nothing may assume one before a
  * provider has said it: the statusline, which reads only the cache, cannot know
  * that a newer season exists and must not claim to.
  */

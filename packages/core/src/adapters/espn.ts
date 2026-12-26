@@ -17,9 +17,10 @@ import {
   parseEspnEvent,
   parseEspnEvents,
   parseEspnStandings,
+  parseEspnTeams,
 } from '../trust/espn';
 import { agreedSeason, parseEspnSeason } from '../trust/season';
-import type { Match, SeasonInfo } from '../types';
+import type { Match, SeasonInfo, Team } from '../types';
 import { readJsonBounded, ResponseTooLargeError } from './http';
 import { attachFetchMeta, fetchMeta } from './meta';
 import type { FetchWindowOptions, ProviderAdapter, ProviderCapabilities } from './types';
@@ -104,8 +105,10 @@ function competitionOfBase(baseUrl: string): string {
  * black-holes. The requests of one window are sent together, so a window waits
  * one of these, not one per part; a command that chains two reads (`bracket`:
  * the knockout span, then standings; `markets next`: the span, then its
- * candidate's days) can wait two before degraded output. Callers with
- * different budgets (tests, the future gateway) still override via `timeoutMs`.
+ * candidate's days) can wait two before degraded output, and `next <club>` off
+ * the bundle three (the schedule ahead, standings, then, for a name they do
+ * not settle, the team lists, sent together). Callers with different budgets (tests,
+ * the future gateway) still override via `timeoutMs`.
  */
 const DEFAULT_TIMEOUT_MS = 6000;
 
@@ -262,7 +265,7 @@ export function parseStandings(data: unknown, competition?: string): GroupStandi
  * the refusal of a list that was not empty (see `ProviderError.noReadableRecord`).
  */
 function usableProviderItems<T>(
-  kind: 'scoreboard' | 'standings',
+  kind: 'scoreboard' | 'standings' | 'teams',
   parsed: { readonly items: readonly T[]; readonly total: number; readonly complete: boolean },
   hasUsableRecord = parsed.items.length > 0,
   season?: SeasonInfo,
@@ -674,6 +677,25 @@ export class EspnAdapter implements ProviderAdapter {
    */
   async fetchStandings(): Promise<GroupStandings[]> {
     return this.sharedStandings();
+  }
+
+  /**
+   * The competition's team list: the provider's default one, or the one it
+   * keeps for `season` (a year). Asked only after a team could not be
+   * resolved from the table and the fixtures ahead, so it is not cached. Throws on fetch
+   * failure, on an envelope that is not this competition's list, and on a list
+   * that is not empty and holds no readable team; a list some of whose records
+   * were left out says it is not `complete`.
+   *
+   * The metadata states no season. The provider labels EVERY answer with its
+   * current season, also when another was asked for, so the answer never proves
+   * which season it is, and nothing may state one.
+   */
+  async fetchTeams(season?: number): Promise<Team[]> {
+    const url = new URL(`${this.base}/teams`);
+    if (season !== undefined) url.searchParams.set('season', String(season));
+    const parsed = parseEspnTeams(await this.get(url.toString()), this.competition);
+    return attachFetchMeta(usableProviderItems<Team>('teams', parsed), { complete: parsed.complete });
   }
 
   /**

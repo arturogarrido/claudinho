@@ -36,7 +36,8 @@ export interface Team {
 
 /**
  * What a provider reported about the season ONE response belongs to. Metadata
- * of that response, never an input: a request selects a competition, and the
+ * of that response, never an input (the team list's request excepted, see
+ * `ProviderAdapter.fetchTeams`): a request selects a competition, and the
  * provider says which season it answered for.
  */
 export interface SeasonInfo {
