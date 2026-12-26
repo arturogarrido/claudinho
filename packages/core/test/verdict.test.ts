@@ -158,6 +158,9 @@ describe('a verdict REPLACES the body or QUALIFIES it, and the module says which
     expect(verdictNotice({ unknownTeam: true, rosterIncomplete: true } as never, 'en')).toMatch(/^No team called/);
     for (const lang of ['es', 'pt', 'fr']) {
       expect(verdictNotice({ rosterIncomplete: true } as never, lang), lang).not.toMatch(/roster could not/i);
+      // The table or the team list was not read whole: the sentence names the teams, never one of the two reads.
+      expect(verdictNotice({ rosterIncomplete: true, query: 'Barcelona' } as never, lang), lang).toMatch(/Barcelona/);
+      expect(verdictNotice({ rosterIncomplete: true } as never, lang), lang).not.toMatch(/\blist[ae]\b/i);
       expect(verdictNotice({ inapplicable: true }, lang), lang).not.toBe('This competition has no bracket.');
       expect(verdictNotice(between, lang), lang).not.toMatch(/^Between editions/);
       expect(verdictNotice(between, lang), lang).toContain('2026 Concacaf Champions Cup');
