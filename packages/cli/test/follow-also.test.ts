@@ -581,6 +581,47 @@ describe('follow --list', () => {
     expect(said.at(-1)).toMatch(/^ {2}\+ esp\.copa_del_rey +· experimental$/);
   });
 
+  it('a followed competition outside the table is marked › on a row of its own, after the others, whichever way it was chosen', async () => {
+    const RAW = 'esp.copa_del_rey';
+    const marked = (said: string[]) => said.filter((l) => /^ {2}› /.test(l));
+    const last = /^ {2}› esp\.copa_del_rey +· experimental$/;
+    put({ version: 1, competition: RAW });
+    const saved = await printed(() => cmdFollow(undefined, { list: true }, ctxOf()));
+    expect(marked(saved)).toEqual([saved.at(-1)]);
+    expect(saved.at(-1)).toMatch(last);
+    // Under the environment's choice and the flag's, over a saved one the table holds: the same row, and no other mark.
+    put(PL_ARS);
+    process.env.CLAUDINHO_COMPETITION = RAW;
+    expect(await printed(() => cmdFollow(undefined, { list: true }, ctxOf()))).toEqual(saved);
+    delete process.env.CLAUDINHO_COMPETITION;
+    expect(await printed(() => cmdFollow(undefined, { list: true }, ctxOf(undefined, { competition: RAW })))).toEqual(saved);
+    // A chosen one the table holds has its mark there, and no row is added.
+    expect(await printed(() => cmdFollow(undefined, { list: true }, ctxOf()))).toHaveLength(saved.length - 1);
+  });
+
+  it('beside extra ones: the followed raw competition first, once, and never marked + too', async () => {
+    const team = { id: 'espn:83', code: 'BAR', name: 'Barcelona' };
+    const raw = (competition: string) => ({ competition, team });
+    put({ version: 1, competition: 'esp.copa_del_rey', also: [raw('esp.super_cup'), CL_ARS] });
+    const said = await printed(() => cmdFollow(undefined, { list: true }, ctxOf()));
+    expect(said.at(-2)).toMatch(/^ {2}› esp\.copa_del_rey +· experimental$/);
+    expect(said.at(-1)).toMatch(/^ {2}\+ esp\.super_cup +· experimental$/);
+    // An extra team in the followed competition itself (a file written by hand): the config reader drops it.
+    put({ version: 1, competition: 'esp.copa_del_rey', also: [raw('esp.copa_del_rey')] });
+    const both = await printed(() => cmdFollow(undefined, { list: true }, ctxOf()));
+    expect(both.filter((l) => l.includes('esp.copa_del_rey'))).toEqual([both.at(-1)]);
+    expect(both.at(-1)).toMatch(/^ {2}› /);
+  });
+
+  it('a raw slug longer than every alias widens the column of every row', async () => {
+    const long = `esp.${'copa_'.repeat(8)}rey`;
+    put({ version: 1, competition: long });
+    const said = await printed(() => cmdFollow(undefined, { list: true }, ctxOf()));
+    const columns = new Set(said.slice(1).filter((l) => l.includes(' · ')).map((l) => l.indexOf(' · ')));
+    expect([...columns]).toEqual([4 + long.length]);
+    expect(said.at(-1)).toBe(`  › ${long} · experimental`);
+  });
+
   it('under CLAUDINHO_TEAM, readable or not, no extra team is in effect: the list is as it was', async () => {
     put(PL_ARS);
     const plain = await printed(() => cmdFollow(undefined, { list: true }, ctxOf()));

@@ -3002,12 +3002,12 @@ function followOff(ctx: Ctx, saved: { path: string; read: UserConfigRead }): voi
 /**
  * `follow --list`: the supported competitions as `list_competitions` lists
  * them (core `listCompetitions`), one row each (alias · name · nations or
- * clubs · what it offers), the current one marked `›`. While the saved teams
- * are in effect (core `savedTeamsInEffect`), the extra entries' rows are
- * marked `+`, an entry whose competition the table does not hold has a row of
- * its own after the table's (its slug, said to be experimental), the title
- * says what `+` is, and the entries are `also` in the JSON. Otherwise the list
- * is what it is with no extra entry: nothing names them.
+ * clubs · what it offers), the current one marked `›`, whichever way it was
+ * chosen. While the saved teams are in effect (core `savedTeamsInEffect`), the
+ * extra entries' rows are marked `+`, the title says what `+` is, and the
+ * entries are `also` in the JSON. Otherwise nothing names them. A competition
+ * the table does not hold has a row of its own after the table's (its slug,
+ * said to be experimental): the current one first, then the extra entries'.
  */
 function followList(ctx: Ctx, path: string, config: UserConfig | undefined): void {
   const { cfg, t } = ctx;
@@ -3019,9 +3019,14 @@ function followList(ctx: Ctx, path: string, config: UserConfig | undefined): voi
     return;
   }
   const c = painterFor(cfg);
-  // The extra entries the table holds no row for (a raw slug).
-  const outside = extras.map((e) => e.competition).filter((slug) => entryOf(slug) === undefined);
-  const width = Math.max(...[...listed.competitions.map((e) => e.alias), ...outside].map((label) => label.length));
+  // The rows of the competitions the table does not hold (raw slugs): the current one, then the extra entries',
+  // whose competition is never the current one (the config reader drops such an entry).
+  const outside = [
+    ...(current === undefined ? [] : [{ mark: '›', slug: current }]),
+    ...extras.map((e) => ({ mark: '+', slug: e.competition })),
+  ].filter(({ slug }) => entryOf(slug) === undefined);
+  const labels = [...listed.competitions.map((e) => e.alias), ...outside.map((o) => o.slug)];
+  const width = Math.max(...labels.map((label) => label.length));
   out();
   out(c.dim(`  ${t(extras.length > 0 ? 'follow.list.titleAlso' : 'follow.list.title')}`));
   for (const e of listed.competitions) {
@@ -3040,9 +3045,9 @@ function followList(ctx: Ctx, path: string, config: UserConfig | undefined): voi
     const name = short.length > 0 ? `${e.name} (${short.join(', ')})` : e.name;
     out(`  ${mark} ${e.alias.padEnd(width)} · ${name} · ${teams} · ${c.dim(parts.join('; '))}`);
   }
-  // As the mode line names one: the slug, then that it is experimental.
-  for (const slug of outside) {
-    out(`  + ${slug.padEnd(width)}${modeLine(selectedCompetition(slug, 'saved'), cfg.lang).slice(slug.length)}`);
+  // As the mode line names a saved one: the slug, then that it is experimental, never where the choice came from.
+  for (const { mark, slug } of outside) {
+    out(`  ${mark} ${slug.padEnd(width)}${modeLine(selectedCompetition(slug, 'saved'), cfg.lang).slice(slug.length)}`);
   }
   out();
 }

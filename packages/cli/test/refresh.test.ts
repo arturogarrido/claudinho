@@ -495,22 +495,30 @@ describe('runRefresh — the persisted backoff is the provider\'s ABSOLUTE deadl
   afterEach(() => vi.unstubAllGlobals());
 
   it('a slow 429 response does not have its latency subtracted from Retry-After', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => {
-        await new Promise((r) => setTimeout(r, 1200)); // the response itself took 1.2 s
-        return {
-          ok: false,
-          status: 429,
-          statusText: 'Too Many Requests',
-          headers: { get: (k: string) => (k.toLowerCase() === 'retry-after' ? '900' : null) },
-        };
-      }),
-    );
-    await runRefresh({ now: DURING, source: 'espn', jitterMs: 0 });
-    const until = Date.parse(readState('espn', 'fifa.world')?.backoffUntil ?? '');
-    // Lower bound only (load can only make the elapsed time longer): the deadline
-    // is receipt + 900 s, and receipt was at least 1.2 s after the refresh began.
-    expect(until - DURING.getTime()).toBeGreaterThanOrEqual(900_000 + 1200);
+    // The clock and the response's own timer are one, driven by the test: a real timer may end a millisecond early
+    // by the wall clock, and then the deadline is that millisecond short.
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: DURING });
+    try {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => {
+          await new Promise((r) => setTimeout(r, 1200)); // the response itself took 1.2 s
+          return {
+            ok: false,
+            status: 429,
+            statusText: 'Too Many Requests',
+            headers: { get: (k: string) => (k.toLowerCase() === 'retry-after' ? '900' : null) },
+          };
+        }),
+      );
+      const refreshed = runRefresh({ now: DURING, source: 'espn', jitterMs: 0 });
+      await vi.advanceTimersByTimeAsync(1200);
+      await refreshed;
+      const until = Date.parse(readState('espn', 'fifa.world')?.backoffUntil ?? '');
+      // The deadline is receipt + 900 s, and the response was received 1.2 s after the refresh began.
+      expect(until - DURING.getTime()).toBe(900_000 + 1200);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
