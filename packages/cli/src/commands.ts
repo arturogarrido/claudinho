@@ -1086,9 +1086,10 @@ interface NextBlock {
 /**
  * The text of `next`, about one team or several: each answer under its header
  * and its competition's mode line, as every answer with a header prints it;
- * then, once, the provider when an answer names one (an answer names it only
- * for a fixture a live read served: a static group fixture carries no source)
- * and the disclaimer. How it ends is the caller's.
+ * then, once, the provider when an answer names one (core decides which do:
+ * off the bundle every answer read from the provider, with a fixture or not; on
+ * it only one whose fixture a live read served) and the disclaimer. How it
+ * ends is the caller's.
  */
 function printNext(blocks: readonly NextBlock[], { cfg, t }: Ctx, now: Date): void {
   const c = painterFor(cfg);
@@ -1860,8 +1861,9 @@ export async function cmdMatch(id: string, ctx: Ctx): Promise<void> {
 
   if (cfg.json) {
     // The body only (the leading blank, the footer and the star nudge left
-    // out), the blank rows left trailing trimmed; its attribution line (null
-    // where the text prints none) and its disclaimer line, on every answer.
+    // out), the blank rows left trailing trimmed; its attribution line, with a
+    // match or not (null where the text prints none: the answer names no
+    // provider), and its disclaimer line, on every answer.
     const rows = [...answer.rows];
     while (rows.length && rowText(rows[rows.length - 1]!) === '') rows.pop();
     emitJson({
@@ -1937,8 +1939,9 @@ function paintRow(row: MatchRow, c: Painter): string {
  * The rows of a `match <id>` answer as parts, unpainted: ONE builder for the
  * text (painted by {@link paintRow}) and `--json`'s `rows` and `lines`, so the
  * two cannot differ. `rows` is every row between the answer's leading blank
- * row and its footer; `attribution` the provider's line (`''` where the text
- * prints none: an answer with no match), `disclaimer` the localized line.
+ * row and its footer; `attribution` the provider's line, on an answer with a
+ * match and with none alike (`''` where the answer names no provider),
+ * `disclaimer` the localized line.
  */
 function matchAnswerRows(
   found: Awaited<ReturnType<typeof getMatchById>>,
@@ -1954,7 +1957,7 @@ function matchAnswerRows(
   const blank = (role: MatchRowRole = 'blank') => rows.push({ role, parts: [] });
   // The footer and the mode line through their one rule each, unpainted (the text paints them).
   const plain = painterFor({ ...cfg, color: false });
-  const footer = { disclaimer: disclaimer(t, plain) };
+  const footer = { attribution: dataSource(liveSource, cfg.lang, plain), disclaimer: disclaimer(t, plain) };
   const mode: MatchPart = { text: modeRow(cfg, plain), style: 'dim' };
   // What qualifies the answer (a read that was not whole) is said before it.
   const qualifiers = verdictQualifiers(found, cfg.lang);
@@ -1976,7 +1979,7 @@ function matchAnswerRows(
       style: 'dim',
     });
     blank('text');
-    return { rows, attribution: '', ...footer };
+    return { rows, ...footer };
   }
   for (const q of qualifiers) row('qualifier', { text: '  ' + q, style: 'dim' });
   // The day's rule over the one record shown: on a read that was not whole, a
@@ -2028,7 +2031,7 @@ function matchAnswerRows(
   // so. Off the bundled competition there is no static fixture: it is the
   // provider's own earlier record, whose state could not be refreshed.
   if (degraded) row('note', { text: '  ' + t(found.earlierRecord ? 'feed.earlierRecord' : 'feed.degraded'), style: 'dim' });
-  return { rows, attribution: dataSource(liveSource, cfg.lang, plain), ...footer };
+  return { rows, ...footer };
 }
 
 // Market copy is English-only in v1 (the approved legal copy bank); the base
