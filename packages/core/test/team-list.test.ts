@@ -399,14 +399,48 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
     // Its code is one club's, its name another's: neither is picked.
     const two = [{ id: 'x:1', code: 'LAFC', name: 'Los Angeles' }, { id: 'x:2', code: 'LA', name: 'LAFC' }];
     expect(resolveClub('LAFC', { teams: two, complete: false, tableAsked: true }, []).outcome).toBe('unresolved');
+    // Read whole, the club with that CODE is the answer, not the one with that name.
+    const whole = list('concacaf.champions', [{ id: '1', abbreviation: 'LAFC', displayName: 'Los Angeles' }, { id: '2', abbreviation: 'LA', displayName: 'LAFC' }]);
+    const won = await getNextFixtureForTeam(champions({ lists: { '': whole, 2027: whole } }).adapter, 'LAFC', NOW);
+    expect(won).toMatchObject({ team: { id: 'espn:1', name: 'Los Angeles' }, horizon: { days: 14 } });
+  });
+
+  it('the same code and name under two ids, one in each list, are two clubs: neither is picked', async () => {
+    const lists = {
+      '': list('concacaf.champions', [{ id: '219', abbreviation: 'GDL', displayName: 'Guadalajara' }]),
+      2027: list('concacaf.champions', [{ id: '333', abbreviation: 'GDL', displayName: 'Guadalajara' }]),
+    };
+    for (const query of ['Guadalajara', 'GDL']) {
+      const r = await getNextFixtureForTeam(champions({ lists }).adapter, query, NOW);
+      expect(r.candidates?.map((c) => c.id), query).toEqual(['espn:219', 'espn:333']);
+      expect(r.team, query).toBeUndefined();
+    }
   });
 
   it('no table, and the only side matching the name has no id: degraded, also when the lists are down', async () => {
     const ahead = { id: '18', date: '2027-01-05T02:00Z', home: { abbreviation: 'OLI', displayName: 'Olimpia' }, away: { id: '8002', abbreviation: 'LAFC', displayName: 'LAFC' } };
     const down = () => json({}, 503);
-    const r = await getNextFixtureForTeam(champions({ events: [ahead], lists: { '': down, 2027: down } }).adapter, 'Olimpia', NOW);
-    expect(r.degraded).toBe(true);
-    expect(r.rosterIncomplete).toBeUndefined();
+    for (const query of ['Olimpia', 'OLI', 'Olim']) {
+      const r = await getNextFixtureForTeam(champions({ events: [ahead], lists: { '': down, 2027: down } }).adapter, query, NOW);
+      expect(r.degraded, query).toBe(true);
+      expect(r.rosterIncomplete, query).toBeUndefined();
+    }
+  });
+
+  it('two sides with no id are two clubs, and one such club in two fixtures is one', async () => {
+    const LAFC: Side = { id: '8002', abbreviation: 'LAFC', displayName: 'LAFC' };
+    const first = { id: '18', date: '2027-01-05T02:00Z', home: { abbreviation: 'HTW', displayName: 'Home Town' }, away: LAFC };
+    const second = { id: '19', date: '2027-01-06T02:00Z', home: { abbreviation: 'AWT', displayName: 'Away Town' }, away: LAFC };
+    const events = [first, second, { ...first, id: '21', date: '2027-01-07T02:00Z' }];
+    // Held and not identified: `degraded` with no table, `rosterIncomplete` with one; never "no such team", "no
+    // fixture", or the club seen twice as two candidates.
+    for (const query of ['Away Town', 'AWT', 'Home Town', 'HTW']) {
+      for (const [f, said] of [[champions({ events }), { degraded: true }], [nations({ events }), { degraded: false, rosterIncomplete: true }]] as const) {
+        const r = await getNextFixtureForTeam(f.adapter, query, NOW);
+        expect(r, query).toMatchObject(said);
+        expect([r.unknownTeam, r.horizon, r.candidates], query).toEqual([undefined, undefined, undefined]);
+      }
+    }
   });
 
   it('a schedule not read whole: a listed team is known, with the partial sentence; a name nowhere is not "no such team"', async () => {
