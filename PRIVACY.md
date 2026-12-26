@@ -30,7 +30,8 @@ nothing you do is sent to us, because there is nothing on our side to send it to
 To show live results, Claudinho makes outbound HTTPS requests to public, third-party
 sports-data services:
 
-- **ESPN** public scoreboard and standings endpoints: live scores, fixtures, and standings.
+- **ESPN** public scoreboard, standings and team-list endpoints: live scores, fixtures, standings, and
+  the names of a competition's teams.
 - **Polymarket** public Gamma API: read-only, informational-only prediction-market signals.
   Fetched when you or your agent asks for them (`claudinho markets`, `get_market_signal`) and, unless
   `CLAUDINHO_MARKETS` is `off`, for the short line `today` and `match` add, on the CLI and in the MCP
@@ -38,7 +39,7 @@ sports-data services:
   included, also fetched them, under the same setting, for the share card they could make.
 
 Claudinho itself adds **no accounts, authentication, profile, or prompt data** to these
-requests: they are anonymous reads of public endpoints (a date and competition for scores;
+requests: they are anonymous reads of public endpoints (a date and competition for scores, a competition and a season for a list of its teams;
 a public event slug for market data). Each request carries two headers Claudinho sets, and
 neither says anything about you: `Accept: application/json`, and a `User-Agent` naming the
 product and its repository. To both providers that is `claudinho/<version>

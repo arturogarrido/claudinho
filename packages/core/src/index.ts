@@ -81,10 +81,12 @@ export {
   nationArg,
   resolveClub,
   rosterFor,
+  teamLists,
   worldCupTeamId,
   type ClubResolution,
   type Roster,
   type TeamInfo,
+  type TeamLists,
   type TeamLookup,
 } from './teams';
 

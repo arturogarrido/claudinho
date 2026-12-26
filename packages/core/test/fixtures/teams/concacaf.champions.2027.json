@@ -1,0 +1,335 @@
+{
+ "sports": [
+  {
+   "id": "600",
+   "leagues": [
+    {
+     "abbreviation": "Concacaf Champions Cup",
+     "id": "5699",
+     "name": "Concacaf Champions Cup",
+     "season": {
+      "displayName": "2026",
+      "year": 2026
+     },
+     "shortName": "Concacaf Champions Cup",
+     "slug": "concacaf.champions",
+     "teams": [
+      {
+       "team": {
+        "id": "227",
+        "uid": "s:600~t:227",
+        "slug": "mex.america",
+        "abbreviation": "AME",
+        "displayName": "América",
+        "shortDisplayName": "América",
+        "name": "América",
+        "location": "América",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "131584",
+        "uid": "s:600~t:131584",
+        "slug": "atlottawa",
+        "abbreviation": "OTT",
+        "displayName": "Atlético Ottawa",
+        "shortDisplayName": "Atl Ottawa",
+        "name": "Atlético Ottawa",
+        "location": "Atlético Ottawa",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "7239",
+        "uid": "s:600~t:7239",
+        "slug": "crc.cartagines",
+        "abbreviation": "CAR",
+        "displayName": "Cartaginés",
+        "shortDisplayName": "Cartaginés",
+        "name": "Cartaginés",
+        "location": "Cartaginés",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "134316",
+        "uid": "s:600~t:134316",
+        "slug": "cavalry",
+        "abbreviation": "CAV",
+        "displayName": "Cavalry",
+        "shortDisplayName": "Cavalry",
+        "name": "Cavalry",
+        "location": "Cavalry",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "7249",
+        "uid": "s:600~t:7249",
+        "slug": "hon.marathon",
+        "abbreviation": "MAR",
+        "displayName": "Club Deportivo Marathón",
+        "shortDisplayName": "Marathón",
+        "name": "Club Deportivo Marathón",
+        "location": "Club Deportivo Marathón",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "884",
+        "uid": "s:600~t:884",
+        "slug": "hon.olimpia",
+        "abbreviation": "OLI",
+        "displayName": "Club Deportivo Olimpia",
+        "shortDisplayName": "Olimpia",
+        "name": "Club Deportivo Olimpia",
+        "location": "Club Deportivo Olimpia",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "185",
+        "uid": "s:600~t:185",
+        "slug": "usa.dallas",
+        "abbreviation": "DAL",
+        "displayName": "FC Dallas",
+        "shortDisplayName": "Dallas",
+        "name": "FC Dallas",
+        "location": "FC Dallas",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "7242",
+        "uid": "s:600~t:7242",
+        "slug": "hon.cd_motagua",
+        "abbreviation": "MOT",
+        "displayName": "FC Motagua",
+        "shortDisplayName": "Motagua",
+        "name": "FC Motagua",
+        "location": "FC Motagua",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "20026",
+        "uid": "s:600~t:20026",
+        "slug": "forge_fc",
+        "abbreviation": "FOR",
+        "displayName": "Forge FC",
+        "shortDisplayName": "Forge",
+        "name": "Forge FC",
+        "location": "Forge FC",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "219",
+        "uid": "s:600~t:219",
+        "slug": "mex.guadalajara",
+        "abbreviation": "GDL",
+        "displayName": "Guadalajara",
+        "shortDisplayName": "Guadalajara",
+        "name": "Guadalajara",
+        "location": "Guadalajara",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "20232",
+        "uid": "s:600~t:20232",
+        "slug": "usa.inter_miami",
+        "abbreviation": "MIA",
+        "displayName": "Inter Miami CF",
+        "shortDisplayName": "Miami",
+        "name": "Inter Miami CF",
+        "location": "Inter Miami CF",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "228",
+        "uid": "s:600~t:228",
+        "slug": "mex.leon",
+        "abbreviation": "LEO",
+        "displayName": "León",
+        "shortDisplayName": "León",
+        "name": "León",
+        "location": "León",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "220",
+        "uid": "s:600~t:220",
+        "slug": "mex.monterrey",
+        "abbreviation": "MTY",
+        "displayName": "Monterrey",
+        "shortDisplayName": "Monterrey",
+        "name": "Monterrey",
+        "location": "Monterrey",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "18986",
+        "uid": "s:600~t:18986",
+        "slug": "nashville_sc",
+        "abbreviation": "NSH",
+        "displayName": "Nashville SC",
+        "shortDisplayName": "Nashville",
+        "name": "Nashville SC",
+        "location": "Nashville SC",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "189",
+        "uid": "s:600~t:189",
+        "slug": "usa.new_england",
+        "abbreviation": "NE",
+        "displayName": "New England Revolution",
+        "shortDisplayName": "New England",
+        "name": "New England Revolution",
+        "location": "New England Revolution",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "234",
+        "uid": "s:600~t:234",
+        "slug": "mex.pachuca",
+        "abbreviation": "PAC",
+        "displayName": "Pachuca",
+        "shortDisplayName": "Pachuca",
+        "name": "Pachuca",
+        "location": "Pachuca",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "8671",
+        "uid": "s:600~t:8671",
+        "slug": "team.portmore-utd",
+        "abbreviation": "PORT",
+        "displayName": "Portmore Utd",
+        "shortDisplayName": "Portmore Utd",
+        "name": "Portmore Utd",
+        "location": "Portmore Utd",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "233",
+        "uid": "s:600~t:233",
+        "slug": "mex.unam",
+        "abbreviation": "UNAM",
+        "displayName": "Pumas UNAM",
+        "shortDisplayName": "UNAM",
+        "name": "Pumas UNAM",
+        "location": "Pumas UNAM",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "858",
+        "uid": "s:600~t:858",
+        "slug": "crc.saprissa",
+        "abbreviation": "SAP",
+        "displayName": "Saprissa",
+        "shortDisplayName": "Saprissa",
+        "name": "Saprissa",
+        "location": "Saprissa",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "21812",
+        "uid": "s:600~t:21812",
+        "slug": "st._louis_city_sc",
+        "abbreviation": "STL",
+        "displayName": "St. Louis CITY SC",
+        "shortDisplayName": "St. Louis",
+        "name": "St. Louis CITY SC",
+        "location": "St. Louis CITY SC",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "232",
+        "uid": "s:600~t:232",
+        "slug": "mex.un_leon",
+        "abbreviation": "UANL",
+        "displayName": "Tigres UANL",
+        "shortDisplayName": "Tigres",
+        "name": "Tigres UANL",
+        "location": "Tigres UANL",
+        "isActive": true,
+        "isAllStar": false
+       }
+      },
+      {
+       "team": {
+        "id": "21762",
+        "uid": "s:600~t:21762",
+        "slug": "violette_ac",
+        "abbreviation": "VIO",
+        "displayName": "Violette AC",
+        "shortDisplayName": "Violette",
+        "name": "Violette AC",
+        "location": "Violette AC",
+        "isActive": true,
+        "isAllStar": false
+       }
+      }
+     ],
+     "uid": "s:600~l:5699",
+     "year": 2026
+    }
+   ],
+   "name": "Soccer",
+   "slug": "soccer",
+   "uid": "s:600"
+  }
+ ]
+}

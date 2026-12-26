@@ -80,7 +80,7 @@ describe('my_team prompt', () => {
       expect(text).toMatch(/error naming the competitions/);
       expect(text).toMatch(/competition (the answer|it) names/);
       // An unknownTeam VERDICT (not an error) is relayed as it is, then the ask; the sentence is gated on the answer and
-      // glosses nothing (off the World Cup the verdict is about the table read whole and the next 14 days: a club out
+      // glosses nothing (off the World Cup the verdict is about the table, the team list and the next 14 days, read whole: a club out
       // in a qualifying round is in no table yet played in the competition).
       expect(text).toMatch(/If it answers unknownTeam, relay that answer as it is/);
       expect(text).not.toMatch(/the team is not in this competition/);

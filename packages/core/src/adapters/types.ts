@@ -1,5 +1,5 @@
 import type { GroupStandings } from '../standings';
-import type { Match } from '../types';
+import type { Match, Team } from '../types';
 
 /** Capabilities a provider advertises so callers can pick a strategy. */
 export interface ProviderCapabilities {
@@ -96,6 +96,16 @@ export interface ProviderAdapter {
    * — never a wrong, partial table computed from a narrow live window.
    */
   fetchStandings?(): Promise<GroupStandings[]>;
+
+  /**
+   * Optional: the teams the provider lists for this competition, its default
+   * list or the one of the season asked (a year). Every team carries an id; a
+   * record without one is left out, and the result's metadata then says it is
+   * not `complete`. A list ADDS known teams beside the table and the fixtures.
+   * It never proves which season it is of: the provider labels every answer
+   * with its current season, whatever was asked, so nothing may state one.
+   */
+  fetchTeams?(season?: number): Promise<Team[]>;
 
   /** Optional push subscription (websocket/SSE providers). Returns an unsubscribe fn. */
   subscribe?(onBatch: (matches: Match[]) => void): () => void;

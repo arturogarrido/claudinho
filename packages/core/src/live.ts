@@ -25,7 +25,7 @@ import { loadBracketTopology } from './bracket/topology';
 import type { BracketResult, BracketView } from './bracket/types';
 
 import { bracketCapability, bundleApplies, standingsShapeOf, teamKind } from './competition';
-import { resolveClub, rosterFor } from './teams';
+import { resolveClub, rosterFor, teamLists } from './teams';
 import { takeBounded } from './trust/bounded';
 import { agreedSeason } from './trust/season';
 import { isTeam, sealTeam } from './trust/match';
@@ -698,17 +698,17 @@ export interface NextFixtureResult {
   candidates?: Team[];
   /**
    * The roster the competition has holds no team by that name (a replacement
-   * verdict): off the bundle the table read whole and a whole read of the
-   * span; on the World Cup the bundled nations (`nationArg`).
+   * verdict): off the bundle the table and the team lists read whole and a
+   * whole read of the span; on the World Cup the bundled nations (`nationArg`).
    */
   unknownTeam?: true;
   /** What `unknownTeam` rests on, which its sentence names (see `VerdictSource.rosterEvidence`). */
   rosterEvidence?: 'table' | 'bundle';
   /**
    * Off the bundle: the roster was asked for and could not be read whole (a
-   * table missing or partial, a row with no id, or no answer), and the query
-   * matched no club, or only by a code or a fuzzy name that the unread rest
-   * may share. A replacement verdict, not an outage: the provider answered.
+   * table missing or partial, a row with no id, a team list missing or partial,
+   * or no answer), and the query matched no club, or only by a code or a fuzzy
+   * name that the unread rest may share. A replacement verdict, not an outage: the provider answered.
    */
   rosterIncomplete?: true;
   /**
@@ -798,12 +798,17 @@ function stillToComplete(m: Match): boolean {
  *   2. between editions, asked of that read BEFORE any club is resolved: a
  *      fixture of ANY club still to be played means it is not;
  *   3. the roster (`rosterFor`, after discovery: the adapter's shared
- *      standings read serves both) and the resolution (`resolveClub`):
+ *      standings read serves both) and the resolution (`resolveClub`). Only
+ *      when that is `unknown` or `unresolved`, the provider's team lists
+ *      (`teamLists`: one or two requests) and the resolution ONCE more, over
+ *      the table's teams, then the lists', then the fixtures': a team can be in
+ *      the competition and in neither its table nor its fixtures ahead. Then:
  *      `ambiguous` is the candidates and no fixture; `unknown` is a
- *      replacement verdict; `unresolved` with a table asked for (not read
- *      whole, or a row with no id) is the `rosterIncomplete` verdict, and with
- *      no table it is `degraded` when the query matched a club the read cannot
- *      identify, else a club the read decides about, like a known one;
+ *      replacement verdict; `unresolved` with a table asked for (the table or
+ *      a list not read whole, or a row with no id) is the `rosterIncomplete`
+ *      verdict, and with no table it is `degraded` when the query matched a
+ *      club the read cannot identify, `rosterIncomplete` when a list was not
+ *      read whole, else a club the read decides about, like a known one;
  *   4. the fixture: the club's earliest by kickoff that is not finished,
  *      cancelled or postponed (in play included, with its score), selected by
  *      `isTeam` with the resolved team (equal ids decide when both carry one;
@@ -822,15 +827,25 @@ async function nextOffBundle(adapter: ProviderAdapter, asked: string, now: Date)
   if (between) return { degraded: false, ...named, ...season, betweenEditions: between };
 
   const roster = await rosterFor(adapter);
-  const resolution = resolveClub(query, roster, discovery.fixtures);
+  let resolution = resolveClub(query, roster, discovery.fixtures);
+  let listsWhole = true;
+  if (resolution.outcome === 'unknown' || resolution.outcome === 'unresolved') {
+    const lists = await teamLists(adapter, discovery);
+    listsWhole = lists.complete;
+    resolution = resolveClub(
+      query,
+      { ...roster, teams: [...roster.teams, ...lists.teams], complete: roster.complete && listsWhole, listsWhole },
+      discovery.fixtures,
+    );
+  }
   if (resolution.outcome === 'ambiguous') {
     return { degraded: false, ...named, ...season, candidates: resolution.candidates };
   }
   if (resolution.outcome === 'unknown') {
     // "No such team" is claimed only from a WHOLE read: a refused record of an
-    // incomplete one may be the club's fixture (a club in no table, out in a
-    // qualifying round). Not whole: the partial empty body, as for a known
-    // club with nothing read.
+    // incomplete one may be the club's fixture (a club in no table and on no
+    // list). Not whole: the partial empty body, as for a known club with
+    // nothing read.
     if (discovery.complete !== true) {
       return { degraded: false, ...named, ...season, ...partialOfRead({ complete: false, omitted: discovery.omitted }) };
     }
@@ -845,6 +860,11 @@ async function nextOffBundle(adapter: ProviderAdapter, asked: string, now: Date)
     // A club the read holds but cannot identify (no table, no id) is not "no
     // fixture within the span".
     return { degraded: true, ...named, ...season };
+  }
+  if (resolution.outcome === 'unresolved' && !listsWhole) {
+    // No table, and a list that could name the club was not read whole: "no
+    // fixture within the span" would be said of a team nobody has identified.
+    return { degraded: false, ...named, ...season, rosterIncomplete: true };
   }
   const team = resolution.outcome === 'resolved' ? resolution.team : undefined;
   return teamAhead(adapter, discovery, team, { ...named, ...season });
@@ -1106,6 +1126,13 @@ export interface ScheduleAheadResult {
    */
   season?: SeasonInfo;
   /**
+   * Every distinct season the months' responses stated, by year, in month
+   * order (as `FetchMeta.seasons`): empty when none stated one, two across a
+   * season turn, where `season` is absent. Stated on every answer that is not
+   * `degraded`. What `teamLists` takes the latest season from.
+   */
+  seasons?: readonly SeasonInfo[];
+  /**
    * False when the provider sent records this result does not hold (one it
    * could not read, a month whose list held no readable record, one fixture in
    * both months), or when the adapter says nothing about its answer. A fixture
@@ -1261,11 +1288,16 @@ export async function getScheduleAhead(
     first && seasons.every((s) => s?.year === first.year)
       ? agreedSeason(seasons.filter((s): s is SeasonInfo => s !== undefined))
       : undefined;
+  const distinct: SeasonInfo[] = [];
+  for (const stated of seasons) {
+    if (stated && !distinct.some((s) => s.year === stated.year)) distinct.push(stated);
+  }
   fixtures.sort(byKickoff);
   return {
     fixtures,
     degraded: false,
     ...(season ? { season } : {}),
+    seasons: distinct,
     complete,
     ...(complete ? {} : { mentioned: [...read], ...(omitted !== undefined && omitted > 0 ? { omitted } : {}) }),
   };

@@ -56,14 +56,14 @@ only field by field (a value that fails its grammar is no saved choice, never a 
 
 | Host | Purpose | Notes |
 |---|---|---|
-| `site.api.espn.com` | live scores, fixtures, standings | attributed in output as `Live data: ESPN` |
+| `site.api.espn.com` | live scores, fixtures, standings, a competition's team list | attributed as `Live data: ESPN` in an answer that shows a match or a table; one that only names a team, or says none was found, carries no credit |
 | `gamma-api.polymarket.com` | read-only prediction-market signals | `CLAUDINHO_MARKETS=off` turns off the line in `today` and `match` (CLI and MCP); `claudinho markets` and `get_market_signal` still ask; host allow-listed in code |
 
 Requests are anonymous GETs, with no account and no credentials. Claudinho sets two headers,
 `Accept` and a product `User-Agent` (the Node.js runtime adds its standard ones, such as `host`,
 `accept-language` and `accept-encoding`): `claudinho/<version> (+https://github.com/arturogarrido/claudinho)`,
 the version being the requesting package's, to both hosts. The requests do carry the parameters a
-lookup needs: the requested date, and the competition slug (from `--competition`,
+lookup needs: the requested date, for a team list the season the provider just stated, and the competition slug (from `--competition`,
 `CLAUDINHO_COMPETITION`, an MCP tool's `competition` argument, or the saved choice in
 `config.json`, which selects the ESPN competition path; an alias resolves to its slug offline, and a value that is neither an alias
 nor a lower-case dotted slug (letters, digits and underscores) is refused before any request). They use `redirect: 'error'` (no redirect following) and an
@@ -161,7 +161,8 @@ a claim we cannot make.
   array contract. A malformed, duplicate, or truncated ESPN record is omitted while readable
   siblings keep their provider attribution; one odd record must not blank a matchday or standings
   table. A transport/JSON failure, an unreadable envelope, or a non-empty provider list with no
-  usable records still throws and reaches the domain's degraded fallback. One stated exception,
+  usable records still throws and reaches the domain's degraded fallback (a team list, asked after
+  the table and the fixtures, is the exception: a name that needs the list is then not settled, and the lookup says so). One stated exception,
   in standings: a payload that holds tables the parser did not inspect (more than 64 children,
   or a child carrying a `children` value other than an empty list) is refused whole, because a table nobody inspected could
   claim a key that was accepted; and a key that two tables claim is shown for neither. Parser-local
