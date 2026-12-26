@@ -3,10 +3,10 @@
  * (core's `answers-credit.test.ts` holds which answers those are): the text's footer and `data.source`, in the
  * request's language. An outage names nobody.
  */
-import { EspnAdapter } from '@claudinho/core';
+import { DISCLAIMER, EspnAdapter } from '@claudinho/core';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod/v3';
-import { OUTPUT_SCHEMAS } from '../src/server';
+import { OUTPUT_SCHEMAS, toContent } from '../src/server';
 import { toolGetMatch, toolGetNextFixture } from '../src/tools';
 
 const NOW = new Date('2026-10-10T15:00:00.000Z');
@@ -99,6 +99,17 @@ describe('an answer with no match names the provider it was read from', () => {
     const { adapter } = feed({ events: [LIV_CHE] });
     expect((await toolGetNextFixture({ team: 'Arsenal', competition: 'eng.1', lang: 'es', adapter, now: NOW })).text).toContain('Datos en vivo: ESPN');
     expect((await toolGetMatch({ id: '999', competition: 'eng.1', lang: 'fr', adapter, now: NOW })).text).toContain('Données en direct : ESPN');
+  });
+
+  it.each(MATCH)('a text cut at its length keeps the line: %s', async (_, serves) => {
+    // Padding stands for a body long enough to be cut: which footer the cut keeps is the tool's own to say.
+    const r = await toolGetMatch({ id: '999', competition: serves.competition ?? 'eng.1', adapter: feed(serves).adapter, now: NOW });
+    const body = r.text.slice(0, r.text.length - (r.footer ?? '').length);
+    const cut = toContent({ ...r, text: `${body}${' '.repeat(35_000)}${r.footer}` }).content[0]?.text ?? '';
+    expect(cut).toContain('(truncated)');
+    expect(cut).toContain(LINE);
+    expect(cut).toContain(DISCLAIMER);
+    expect(r.data).toMatchObject({ source: 'espn' });
   });
 
   it('an outage names nobody', async () => {

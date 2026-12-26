@@ -56,7 +56,7 @@ only field by field (a value that fails its grammar is no saved choice, never a 
 
 | Host | Purpose | Notes |
 |---|---|---|
-| `site.api.espn.com` | live scores, fixtures, standings, a competition's team list | attributed as `Live data: ESPN` in an answer read from it, with a match to show or not; the World Cup's `next` and `match` carry no such credit when they show no match it served, nor do the market answers and the reply of `claudinho follow`, which only names a team |
+| `site.api.espn.com` | live scores, fixtures, standings, a competition's team list | answers about matches and tables credit it as `Live data: ESPN` when they rest on what it served; the market answers and the reply of `claudinho follow` do not carry that line |
 | `gamma-api.polymarket.com` | read-only prediction-market signals | `CLAUDINHO_MARKETS=off` turns off the line in `today` and `match` (CLI and MCP); `claudinho markets` and `get_market_signal` still ask; host allow-listed in code |
 
 Requests are anonymous GETs, with no account and no credentials. Claudinho sets two headers,
