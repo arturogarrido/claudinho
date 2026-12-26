@@ -317,34 +317,47 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
     const athletic: Side = { id: '9', abbreviation: 'NWA', displayName: 'Newtown Athletic' };
     const united: Side = { id: '9', abbreviation: 'NEW', displayName: 'Newton United' };
     const lists = (...second: Side[]) => ({ '': list('concacaf.champions', [north]), 2027: list('concacaf.champions', second) });
-    const first = { id: 'espn:8', name: 'North Town' };
     // The exact name of 8 in the later list, not the one club whose name merely starts with it.
-    expect((await getNextFixtureForTeam(champions({ lists: lists(newtown, athletic) }).adapter, 'Newtown', NOW)).team).toMatchObject(first);
+    expect((await getNextFixtureForTeam(champions({ lists: lists(newtown, athletic) }).adapter, 'Newtown', NOW)).team).toMatchObject({ id: 'espn:8', name: 'Newtown' });
     // The code two clubs have, one of them under its later code: never a pick; each club once.
     expect((await getNextFixtureForTeam(champions({ lists: lists(newtown, united) }).adapter, 'NEW', NOW)).candidates?.map((t) => t.id)).toEqual(['espn:8', 'espn:9']);
     // Both of its copies match: one club, not a choice between it and itself.
     const both = lists({ ...newtown, displayName: 'North Town FC' });
-    expect((await getNextFixtureForTeam(champions({ lists: both }).adapter, 'north', NOW)).team).toMatchObject(first);
-    // The same between the table and a list, and between the table and the fixtures ahead.
+    expect((await getNextFixtureForTeam(champions({ lists: both }).adapter, 'north', NOW)).team).toMatchObject({ id: 'espn:8', name: 'North Town' });
+    // The same between the table and a list.
     const cubs = list('concacaf.nations.league', [{ ...CUBA, displayName: 'Republic of Cuba' }]);
-    expect((await getNextFixtureForTeam(nations({ lists: { '': cubs, 2026: cubs } }).adapter, 'Republic of Cuba', NOW)).team).toMatchObject({ id: 'espn:209', name: 'Cuba' });
-    const ahead = { id: '19', date: '2027-01-05T02:00Z', home: { ...CUBA, displayName: 'Republic of Cuba' }, away: HAITI };
-    const r = await getNextFixtureForTeam(nations({ events: [ahead] }).adapter, 'Republic of Cuba', NOW);
-    expect(r).toMatchObject({ team: { id: 'espn:209' }, fixture: { id: '19' } });
-    // The name only a fixture gives a club is still its own: a list's club that merely starts with it does not win.
-    const longer = list('concacaf.nations.league', [CUBA, { id: '9', abbreviation: 'RCF', displayName: 'Republic of Cuba FC' }]);
-    const guarded = nations({ events: [ahead], standings: table([HAITI, CUBA]), lists: { '': longer, 2026: longer } });
-    expect((await getNextFixtureForTeam(guarded.adapter, 'Republic of Cuba', NOW)).team?.id).toBe('espn:209');
+    expect((await getNextFixtureForTeam(nations({ lists: { '': cubs, 2026: cubs } }).adapter, 'Republic of Cuba', NOW)).team).toMatchObject({ id: 'espn:209', name: 'Republic of Cuba' });
+    // A second code alone is a second label.
+    const recoded = lists({ ...north, abbreviation: 'XYZ' });
+    expect((await getNextFixtureForTeam(champions({ lists: recoded }).adapter, 'XYZ', NOW)).team).toMatchObject({ id: 'espn:8', name: 'North Town', code: 'XYZ' });
   });
 
-  it('a name only a fixture gives a club: whole it is that club; a part of it counts beside the others that share it', () => {
-    const cuba = { id: 'espn:209', code: 'CUB', name: 'Cuba' };
-    const longer = { id: 'espn:9', code: 'RCF', name: 'Republic of Cuba FC' };
-    const roster = { teams: [cuba, longer], complete: true, tableAsked: true };
-    const schedule = [{ home: { ...cuba, code: 'RCU', name: 'Republic of Cuba' }, away: { id: 'espn:3', code: 'HAI', name: 'Haiti' } }] as never;
-    expect(resolveClub('Republic of Cuba', roster, schedule)).toEqual({ outcome: 'resolved', team: cuba });
-    expect(resolveClub('RCU', roster, schedule)).toEqual({ outcome: 'resolved', team: cuba });
-    expect(resolveClub('Republic', roster, schedule)).toEqual({ outcome: 'ambiguous', candidates: expect.arrayContaining([cuba, longer]) });
+  it('a club two lists name differently keeps the fixture whose side has no id, whichever of its names was asked', async () => {
+    const side: Side = { abbreviation: 'NEW', displayName: 'Newtown' };
+    const ahead = { id: '19', date: '2027-01-05T02:00Z', home: side, away: { id: '3', abbreviation: 'LAFC', displayName: 'LAFC' } };
+    const lists = { '': list('concacaf.champions', [{ id: '8', abbreviation: 'NTW', displayName: 'North Town' }]), 2027: list('concacaf.champions', [{ id: '8', ...side }]) };
+    for (const query of ['Newtown', 'NEW', 'North Town', 'NTW', 'town']) {
+      const r = await getNextFixtureForTeam(champions({ events: [ahead], lists }).adapter, query, NOW);
+      expect(r, query).toMatchObject({ team: { id: 'espn:8', name: 'Newtown' }, fixture: { id: '19' } });
+    }
+  });
+
+  it('a fixture never renames a club whose id is known: the club that has the name is the one found', async () => {
+    const mislabelled = { id: '19', date: '2027-01-05T02:00Z', home: { ...CUBA, abbreviation: 'GAM', displayName: 'Gamma Town' }, away: HAITI };
+    const gamma = list('concacaf.nations.league', [CUBA, HAITI, { id: '77', abbreviation: 'GAM', displayName: 'Gamma Town' }]);
+    for (const query of ['Gamma Town', 'GAM', 'Gamma']) {
+      const f = nations({ events: [mislabelled], lists: { '': gamma, 2026: gamma } });
+      expect((await getNextFixtureForTeam(f.adapter, query, NOW)).team?.id, query).toBe('espn:77');
+      // And with no such club in the lists either, nobody has it.
+      expect((await getNextFixtureForTeam(nations({ events: [mislabelled] }).adapter, query, NOW)).unknownTeam, query).toBe(true);
+    }
+    // The same when the first to give the id its name is a fixture.
+    const side = (id: string, code: string, name: string) => ({ id: `espn:${id}`, code, name });
+    const schedule = [
+      { home: side('5', 'ALP', 'Alpha'), away: side('6', 'BET', 'Beta') },
+      { home: side('5', 'GAM', 'Gamma'), away: side('7', 'GAM', 'Gamma') },
+    ] as never;
+    expect(resolveClub('Gamma', { teams: [], complete: false, tableAsked: false }, schedule)).toEqual({ outcome: 'resolved', team: side('7', 'GAM', 'Gamma') });
   });
 
   it('the table stays in the second look: a club of the table and one of the list with the same code are candidates', async () => {

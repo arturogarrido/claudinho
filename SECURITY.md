@@ -161,8 +161,8 @@ a claim we cannot make.
   array contract. A malformed, duplicate, or truncated ESPN record is omitted while readable
   siblings keep their provider attribution; one odd record must not blank a matchday or standings
   table. A transport/JSON failure, an unreadable envelope, or a non-empty provider list with no
-  usable records still throws and reaches the domain's degraded fallback (for a team list, asked after
-  the table and the fixtures were, the lookup says the roster could not be read whole instead). One stated exception,
+  usable records still throws and reaches the domain's degraded fallback (a team list, asked after
+  the table and the fixtures, is the exception: a name that needs the list is then not settled, and the lookup says so). One stated exception,
   in standings: a payload that holds tables the parser did not inspect (more than 64 children,
   or a child carrying a `children` value other than an empty list) is refused whole, because a table nobody inspected could
   claim a key that was accepted; and a key that two tables claim is shown for neither. Parser-local

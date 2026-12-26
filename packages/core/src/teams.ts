@@ -286,10 +286,10 @@ export type ClubResolution =
  * only and one team per code: a real club is `O&M`, and two Libertadores clubs
  * are both `CAR`). A club the table and the lists name differently is matched
  * under each of its names and codes, and is ONE hit by its id, answered as the
- * first copy: a name dropped before the match would be another club's to win.
- * A fixture's own labels for a known id are asked only when no club has the
- * query as its exact code or name: a side can carry the wrong club's id. A team
- * with no id is a candidate only while no team with an id has its code and name
+ * copy that matched: a name dropped before the match would be another club's to
+ * win.
+ * A fixture adds a club, and never renames one whose id is known: a side can
+ * carry the wrong club's id. A team with no id is a candidate only while no team with an id has its code and name
  * (`sameTeam` as written: the same code and name are the same team), and it can
  * never be the answer: identity needs an id. Precedence as {@link lookupTeam}, with no alias table for clubs:
  * exact code (any case), exact name (normalized), then the name by prefix or
@@ -306,12 +306,10 @@ export function resolveClub(query: string, roster: Roster, schedule: readonly Ma
     if (!candidates.some((c) => sameLabels(c, team))) candidates.push(team);
   };
   for (const team of roster.teams) add(team);
-  // A fixture that labels a known id otherwise: another name of that club, or a side carrying the wrong club's id.
-  const otherwise: Team[] = [];
-  for (const side of schedule.flatMap((m) => [m.home, m.away])) {
-    const known = side.id !== undefined && candidates.some((c) => c.id === side.id);
-    if (!known) add(side);
-    else if (!candidates.some((c) => sameLabels(c, side))) otherwise.push(side);
+  // A fixture only adds a club: it never renames one whose id is known, since a side can carry the wrong club's id.
+  const sides = schedule.flatMap((m) => [m.home, m.away]);
+  for (const side of sides) {
+    if (side.id === undefined || !candidates.some((c) => c.id === side.id)) add(side);
   }
   // A team with no id stands only where no team WITH an id has its code and name.
   const pool = candidates.filter(
@@ -320,25 +318,22 @@ export function resolveClub(query: string, roster: Roster, schedule: readonly Ma
 
   const raw = query.trim();
   const q = norm(raw);
-  const codes = (from: Team[]) => (raw ? from.filter((t) => t.code.toLowerCase() === raw.toLowerCase()) : []);
-  const names = (from: Team[]) => (q ? from.filter((t) => norm(t.name) === q) : []);
-  let byCode = codes(pool);
-  let byName = names(pool);
-  if (byCode.length === 0 && byName.length === 0) {
-    byCode = codes(otherwise);
-    byName = names(otherwise);
-  }
+  const byCode = raw ? pool.filter((t) => t.code.toLowerCase() === raw.toLowerCase()) : [];
+  const byName = q ? pool.filter((t) => norm(t.name) === q) : [];
   // Which pass found the hits: an exact code, an exact name, or the fuzzy pass.
   const byExactName = byCode.length === 0 && byName.length > 0;
   let hits = byCode.length > 0 ? byCode : byName;
   if (hits.length === 0 && q.length >= 3) {
-    const all = [...pool, ...otherwise];
-    const prefix = all.filter((t) => norm(t.name).startsWith(q));
-    const substr = all.filter((t) => norm(t.name).includes(q) && !prefix.includes(t));
+    const prefix = pool.filter((t) => norm(t.name).startsWith(q));
+    const substr = pool.filter((t) => norm(t.name).includes(q) && !prefix.includes(t));
     hits = [...prefix, ...substr];
   }
-  // One hit per club, whichever of its copies matched.
-  hits = [...new Set(hits.map((t) => (t.id === undefined ? t : (candidates.find((c) => c.id === t.id) as Team))))];
+  // One hit per club: the first of its copies that matched, unless a fixture's side with no id carries another's
+  // labels. Such a side is the club's by its code and name alone (`isTeam`), so only that copy finds the fixture.
+  const idless = sides.filter((s) => s.id === undefined);
+  hits = hits
+    .filter((t, i) => t.id === undefined || hits.findIndex((o) => o.id === t.id) === i)
+    .map((t) => candidates.find((c) => t.id !== undefined && c.id === t.id && idless.some((s) => s.code === c.code && s.name === c.name)) ?? t);
   if (hits.length > 1) return { outcome: 'ambiguous', candidates: hits };
   const hit = hits[0];
   // A code is shared by real clubs (two Libertadores clubs are both `CAR`),

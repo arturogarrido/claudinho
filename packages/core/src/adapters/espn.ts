@@ -106,8 +106,8 @@ function competitionOfBase(baseUrl: string): string {
  * one of these, not one per part; a command that chains two reads (`bracket`:
  * the knockout span, then standings; `markets next`: the span, then its
  * candidate's days) can wait two before degraded output, and `next <club>` off
- * the bundle three (the schedule ahead, standings, then, for a club neither
- * holds, the team lists, sent together). Callers with different budgets (tests,
+ * the bundle three (the schedule ahead, standings, then, for a name they do
+ * not settle, the team lists, sent together). Callers with different budgets (tests,
  * the future gateway) still override via `timeoutMs`.
  */
 const DEFAULT_TIMEOUT_MS = 6000;
