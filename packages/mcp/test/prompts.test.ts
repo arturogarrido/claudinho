@@ -130,6 +130,38 @@ describe('my_team prompt', () => {
     });
   });
 
+  it('stops at an answer that settled no team: the candidates are asked about, a roster not read whole is relayed', async () => {
+    await withClient(async (client) => {
+      // Both are answers about the NAME (the argument's, or CLAUDINHO_TEAM's), so both forms of the prompt say them. Left
+      // out, the steps after the fixture would read a standing for a team nobody identified.
+      for (const args of [{ team: 'Real' }, undefined]) {
+        const text = promptText(await client.getPrompt({ name: 'my_team', arguments: args }));
+        expect(text).toContain('If it answers candidates, several teams match the name: list them, ask me which one and stop; never pick one yourself.');
+        expect(text).toContain(
+          'If it answers rosterIncomplete, relay that answer as it is (it is not an outage, and it does not say the team is not there); if the name was a code or part of a name, ask me for the full name; either way, stop.',
+        );
+        for (const key of ['candidates', 'rosterIncomplete']) {
+          expect(text.indexOf(`If it answers ${key}`), `${key} is settled before the steps on the fixture`).toBeLessThan(
+            text.indexOf('Always state'),
+          );
+        }
+      }
+    });
+  });
+
+  it('never picks a row of the table for a name that fits none, or several teams', async () => {
+    await withClient(async (client) => {
+      // An answer can carry only the name as asked, with nothing resolved: an outage, a read that was not whole, a
+      // competition between editions, a cup with no table. "Real" then fits three rows of the LALIGA table.
+      for (const args of [{ team: 'Real' }, undefined]) {
+        const text = promptText(await client.getPrompt({ name: 'my_team', arguments: args }));
+        const rule = "When the answer's team fits no row, or the rows of more than one team, say so, name the teams it fits and never pick one.";
+        expect(text).toContain(rule);
+        expect(text.indexOf(rule), 'a rule about the rows, so after the call that reads them').toBeGreaterThan(text.indexOf('call get_standings'));
+      }
+    });
+  });
+
   it('bounds the team label before it reaches the prompt, as the tools do', async () => {
     await withClient(async (client) => {
       const r = await client.getPrompt({ name: 'my_team', arguments: { team: 'a'.repeat(41) } }).then(
