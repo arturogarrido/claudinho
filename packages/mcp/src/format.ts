@@ -9,6 +9,7 @@ import {
   FAN_PROJECT,
   formatKickoff,
   kickoffLabel,
+  kickoffPassed,
   joinSegments,
   matchFlair,
   matchFlairs,
@@ -75,7 +76,7 @@ export interface FmtOpts {
 
 /** The flair options of these format options (core's flair rules take them). */
 function flairOptsOf(opts: FmtOpts): FlairOpts {
-  return { level: opts.flavor, locale: opts.locale, kind: opts.teamKind, pin: opts.pin };
+  return { level: opts.flavor, locale: opts.locale, kind: opts.teamKind, pin: opts.pin, now: opts.now };
 }
 
 /**
@@ -98,7 +99,8 @@ export function matchLine(m: Match, opts: FmtOpts, flair: Flair = matchFlair(m, 
     const kickoff = opts.farDate
       ? kickoffLabel(m.kickoff, { tz: opts.tz, locale: opts.locale, now: opts.now })
       : formatKickoff(m.kickoff, opts);
-    tail = `${kickoff} (${countdownPhrase(lang, m.kickoff, opts.now)})`;
+    // Nothing relative to now for a match that can no longer be on (core `kickoffPassed`).
+    tail = kickoffPassed(m, opts.now) ? kickoff : `${kickoff} (${countdownPhrase(lang, m.kickoff, opts.now)})`;
   } else if (m.status === 'LIVE') {
     tail = m.minute ? `${t(lang, 'status.live')} ${m.minute}'` : t(lang, 'status.live');
   } else {

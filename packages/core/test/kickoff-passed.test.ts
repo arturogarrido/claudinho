@@ -7,7 +7,7 @@
  * time and stays.
  */
 import { describe, expect, it } from 'vitest';
-import { FLAVOR_BANKS, isTournamentWindowOver, kickoffPassed, matchFlair, matchFlairs, type Match, type MatchStatus, type Stage } from '../src';
+import { FLAVOR_BANKS, isTournamentWindowOver, kickoffPassed, matchFlair, matchFlairs, type Match, type Stage } from '../src';
 
 const KICKOFF = Date.parse('2026-10-10T14:00:00.000Z');
 const MIN = 60_000;
@@ -46,7 +46,7 @@ describe('kickoffPassed: a record still scheduled whose live window has gone by'
   });
 
   it('is asked of a scheduled record only, and a kickoff nobody can read has not passed', () => {
-    for (const status of ['LIVE', 'HT', 'FT', 'POSTPONED', 'CANCELLED'] as MatchStatus[]) {
+    for (const status of ['LIVE', 'HT', 'FT', 'POSTPONED', 'CANCELLED'] as Match['status'][]) {
       expect(kickoffPassed(match({ status }), at(10_000)), status).toBe(false);
     }
     expect(kickoffPassed(match({ kickoff: 'soon' }), at(10_000))).toBe(false);

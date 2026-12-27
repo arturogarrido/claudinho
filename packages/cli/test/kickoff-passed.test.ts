@@ -75,19 +75,20 @@ describe('the bundled record of a past match, the feed down', () => {
 });
 
 describe('next: a match the provider still calls scheduled', () => {
+  // Two clubs with no rally cry, so the slot is the phrase's.
   const fixture = (stage: Match['stage']): Match => ({
     id: '800000730',
     stage,
     kickoff: '2026-10-10T14:00:00.000Z',
-    venue: 'Emirates Stadium',
-    home: { code: 'EVE', name: 'Everton', id: 'espn:368' },
-    away: { code: 'BRE', name: 'Brentford', id: 'espn:337' },
+    venue: 'Estadio Victoria',
+    home: { code: 'NEC', name: 'Necaxa', id: 'espn:229' },
+    away: { code: 'PUE', name: 'Puebla', id: 'espn:231' },
     status: 'SCHEDULED',
     updatedAt: '2026-10-10T12:00:00.000Z',
   });
   const feed = (m: Match): ProviderAdapter => ({
     name: 'espn',
-    competition: 'eng.1',
+    competition: 'mex.1',
     capabilities: { push: false, latencyHintSec: 0 },
     async fetchByDate() {
       return [m];
@@ -100,12 +101,12 @@ describe('next: a match the provider still calls scheduled', () => {
     },
   });
   const ask = (stage: Match['stage'], now: string, lang = 'en') =>
-    run(() => cmdNext('Everton', ctx(feed(fixture(stage)), now, { competition: 'eng.1', lang })));
+    run(() => cmdNext('Necaxa', ctx(feed(fixture(stage)), now, { competition: 'mex.1', lang })));
 
   it('the day after its kickoff: its stage alone under the line, no "now" and no phrase', async () => {
     for (const lang of ['en', 'es', 'pt', 'fr']) {
       const lines = (await ask('REGULAR', '2026-10-11T12:00:00Z', lang)).split('\n');
-      const row = lines.findIndex((l) => l.includes('Everton') && l.includes('Brentford'));
+      const row = lines.findIndex((l) => l.includes('Necaxa') && l.includes('Puebla'));
       expect(row, lang).toBeGreaterThan(0);
       expect(phrases(lang, lines.join('\n')), lang).toEqual([]);
       expect(lines[row + 1]?.trim(), lang).not.toBe('');
@@ -118,7 +119,9 @@ describe('next: a match the provider still calls scheduled', () => {
     expect(text.split('\n').filter((l) => l !== '' && l.trim() === '')).toEqual([]);
   });
 
-  it('half an hour after kickoff it still says "now"', async () => {
-    expect(await ask('REGULAR', '2026-10-10T14:30:00Z')).toContain(' · now');
+  it('half an hour after kickoff it still says "now", with its phrase', async () => {
+    const text = await ask('REGULAR', '2026-10-10T14:30:00Z');
+    expect(text).toContain(' · now');
+    expect(phrases('en', text)).toHaveLength(1);
   });
 });

@@ -169,6 +169,23 @@ export function liveWindowMsFor(m: Match): number {
   return isKnockoutStage(m.stage) ? LIVE_WINDOW_MS + KNOCKOUT_EXTRA_TIME_MS : LIVE_WINDOW_MS;
 }
 
+/** Whether a kickoff's (stage-aware) live window has gone by at `nowMs`; false for a kickoff nobody can read. */
+function windowElapsed(m: Match, nowMs: number): boolean {
+  return nowMs > Date.parse(m.kickoff) + liveWindowMsFor(m);
+}
+
+/**
+ * Whether a record still SCHEDULED is about a match that can no longer be on:
+ * its live window has gone by at the request's clock. The bundled schedule's
+ * records are (they hold no result), and so is one the provider never moved
+ * on. Such a line says its kickoff and nothing relative to now: no countdown,
+ * no "(now)", no phrase of a match to come. It does not say the match was
+ * played: the record does not know.
+ */
+export function kickoffPassed(m: Match, now: Date): boolean {
+  return m.status === 'SCHEDULED' && windowElapsed(m, now.getTime());
+}
+
 /**
  * True once EVERY bundled fixture's (stage-aware) live window has ELAPSED —
  * derived from the bundled schedule rather than a hardcoded date (same reasoning
@@ -198,11 +215,7 @@ export function isTournamentWindowOver(
   fixtures: Match[] = SCHEDULE,
 ): boolean {
   if (fixtures.length === 0) return false;
-  return fixtures.every((m) => {
-    const k = Date.parse(m.kickoff);
-    if (Number.isNaN(k)) return false; // unparseable kickoff → can't prove it's past
-    return now > k + liveWindowMsFor(m);
-  });
+  return fixtures.every((m) => windowElapsed(m, now)); // an unparseable kickoff can't be proven past
 }
 
 /** Fixtures whose (stage-aware) live window contains `now` (cheap, static — no network). */

@@ -8,6 +8,7 @@ import {
   formatDate,
   formatKickoff,
   kickoffLabel,
+  kickoffPassed,
   parseDayArg,
   resolveDayArg,
   weekdayShort,
@@ -913,9 +914,9 @@ export async function cmdToday(date: string | undefined, ctx: Ctx): Promise<void
     const homeWidth = homeColumn(todays, flags);
     const midWidth = midColumn(todays);
     const awayWidth = awayColumn(todays, flags);
-    const flairs = matchFlairs(todays, flairOpts(cfg));
+    const flairs = matchFlairs(todays, flairOpts(cfg, now));
     for (const [i, m] of todays.entries()) {
-      out(matchLine(m, cfg, t, c, flags, homeWidth, midWidth, awayWidth, flairs[i]));
+      out(matchLine(m, cfg, t, c, now, flags, homeWidth, midWidth, awayWidth, flairs[i]));
       const s = market.signals.get(m.id);
       if (s) out('    ' + c.dim(marketLine(s, m)));
     }
@@ -989,8 +990,8 @@ export async function cmdLive(ctx: Ctx): Promise<void> {
     const homeWidth = homeColumn(matches, flags);
     const midWidth = midColumn(matches);
     const awayWidth = awayColumn(matches, flags);
-    const flairs = matchFlairs(matches, flairOpts(cfg));
-    for (const [i, m] of matches.entries()) out(matchLine(m, cfg, t, c, flags, homeWidth, midWidth, awayWidth, flairs[i]));
+    const flairs = matchFlairs(matches, flairOpts(cfg, now));
+    for (const [i, m] of matches.entries()) out(matchLine(m, cfg, t, c, now, flags, homeWidth, midWidth, awayWidth, flairs[i]));
   }
   out();
   // The read was not whole: said after the list and before the attribution,
@@ -1049,9 +1050,7 @@ function nextRows(answer: NextAnswer, t: Translator, c: Painter, now: Date): str
   // One row: its columns are measured on it, like a list's. One match, so a
   // far kickoff says its date (core `kickoffLabel`, from the request's clock).
   rows.push(
-    matchLine(fixture, cfg, t, c, flags, homeColumn([fixture], flags), midColumn([fixture]), awayColumn([fixture], flags), undefined, {
-      now,
-    }),
+    matchLine(fixture, cfg, t, c, now, flags, homeColumn([fixture], flags), midColumn([fixture]), awayColumn([fixture], flags), undefined, true),
   );
   // Localized (stageLabelI18n, like cmdBracket) — EN-only stageLabel here made
   // `next MEX --lang es` render "Round of 32" beside otherwise-Spanish copy.
@@ -1059,21 +1058,14 @@ function nextRows(answer: NextAnswer, t: Translator, c: Painter, now: Date): str
   const stage = fixture.stage !== 'GROUP' ? stageLabelI18n(cfg.lang, fixture) : '';
   // A match in play (off the bundle, `next` answers with it) has no countdown.
   // A scheduled one says its kickoff once, on the match line above: here the
-  // stage and the countdown.
+  // stage and the countdown, and no countdown (so no row at all when there is no
+  // stage either) once the match can no longer be on (core `kickoffPassed`).
   const when = formatKickoff(fixture.kickoff, { tz: cfg.tz, locale: cfg.lang });
-  const countdown = countdownPhrase(cfg.lang, fixture.kickoff, now);
-  rows.push(
-    '  ' +
-      c.dim(
-        joinSegments(
-          isLive(fixture.status)
-            ? [stage, when]
-            : fixture.status === 'SCHEDULED'
-              ? [stage, countdown]
-              : [stage, when, countdown],
-        ),
-      ),
+  const countdown = kickoffPassed(fixture, now) ? '' : countdownPhrase(cfg.lang, fixture.kickoff, now);
+  const about = joinSegments(
+    isLive(fixture.status) ? [stage, when] : fixture.status === 'SCHEDULED' ? [stage, countdown] : [stage, when, countdown],
   );
+  if (about) rows.push('  ' + c.dim(about));
   return rows;
 }
 
@@ -2005,7 +1997,7 @@ function matchAnswerRows(
   else row('status', { text: '  ' }, kickoff);
   // The flair slot's one rule (core `matchFlair`): a team's rally cry
   // (`flair`), else the match's own phrase (`quote`).
-  const flair = matchFlair(match, flairOpts(cfg));
+  const flair = matchFlair(match, flairOpts(cfg, now));
   if (flair.text) row('flair', { text: '  ' }, { text: flair.text, style: flair.rally ? 'flair' : 'quote' });
   // The market block before the timeline, as MCP `get_match` orders them: the
   // block ends with its attribution and caveat, and the timeline is the detail

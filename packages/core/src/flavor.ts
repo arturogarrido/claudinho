@@ -18,6 +18,7 @@
  * and {@link matchFlair} for one line).
  */
 import { rallyCryFor, type RallyPin } from './rally';
+import { kickoffPassed } from './schedule';
 import type { TeamKind } from './supported';
 import type { Match } from './types';
 
@@ -101,10 +102,17 @@ function momentOf(m: Match): Moment | undefined {
   }
 }
 
-/** What a phrase is chosen with: the level (default `full`) and the language (default `en`, any unknown one `en`). */
+/**
+ * What a phrase is chosen with: the level (default `full`), the language
+ * (default `en`, any unknown one `en`) and the request's clock: at `now`, a
+ * scheduled match whose kickoff has passed (`kickoffPassed`) has no phrase,
+ * since every scheduled one speaks of a match to come. Without a clock the
+ * phrase is the moment's alone; a match line always has one ({@link FlairOpts}).
+ */
 export interface FlavorOpts {
   level?: FlavorLevel;
   locale?: string;
+  now?: Date;
 }
 
 /** The bank a match's phrase comes from: empty when the level or the moment calls for restraint. */
@@ -112,6 +120,7 @@ function bankFor(m: Match, opts: FlavorOpts): readonly string[] {
   const level = opts.level ?? DEFAULT_FLAVOR;
   const moment = momentOf(m);
   if (!moment || !LEVEL_MOMENTS[level].has(moment)) return [];
+  if (opts.now !== undefined && kickoffPassed(m, opts.now)) return [];
   const lang = (opts.locale ?? 'en').slice(0, 2);
   const banks = Object.hasOwn(FLAVOR_BANKS, lang) ? FLAVOR_BANKS[lang] : FLAVOR_BANKS.en;
   return banks?.[moment] ?? [];
@@ -165,9 +174,10 @@ export interface Flair {
 /**
  * What a flair is chosen with: the level and the language, the competition's
  * team kind (without it no side carries a cry: a kind nobody stated vouches
- * for nothing), and the pinned team, which decides when both sides carry one.
+ * for nothing), the pinned team, which decides when both sides carry one, and
+ * the request's clock, required: a line built without it does not compile.
  */
-export type FlairOpts = FlavorOpts & { kind?: TeamKind; pin?: RallyPin };
+export type FlairOpts = FlavorOpts & { kind?: TeamKind; pin?: RallyPin; now: Date };
 
 /**
  * The match's rally cry when its line carries one: the level is not `off`
@@ -189,7 +199,7 @@ function cryOf(m: Match, opts: FlairOpts): string | undefined {
  * so they stay distinct while the bank allows whatever the cries around them.
  * With no team kind the list is `flavorsFor`'s.
  */
-export function matchFlairs(matches: readonly Match[], opts: FlairOpts = {}): Flair[] {
+export function matchFlairs(matches: readonly Match[], opts: FlairOpts): Flair[] {
   const cries = matches.map((m) => cryOf(m, opts));
   const phrases = flavorsFor(
     matches.filter((_, i) => cries[i] === undefined),
@@ -203,12 +213,14 @@ export function matchFlairs(matches: readonly Match[], opts: FlairOpts = {}): Fl
  * What ONE match line's flair slot holds (CLI `next` and `match`, MCP
  * `get_match` and `get_next_fixture`): the list of one ({@link matchFlairs}),
  * so the match's cry, else the phrase the caller handed in, else the match's
- * own phrase; `off` is silent whatever was handed in.
+ * own phrase; `off` is silent whatever was handed in, and so is a scheduled
+ * match whose kickoff has passed, but for its cry.
  */
 export function matchFlair(m: Match, opts: FlairOpts, phrase?: string): Flair {
   if ((opts.level ?? DEFAULT_FLAVOR) === 'off') return { text: '', rally: false };
   const cry = cryOf(m, opts);
   if (cry !== undefined) return { text: cry, rally: true };
+  if (kickoffPassed(m, opts.now)) return { text: '', rally: false };
   return { text: phrase ?? matchFlavor(m, opts), rally: false };
 }
 

@@ -95,19 +95,20 @@ describe('the tools, when all there is of a past match is its kickoff', () => {
   });
 
   it("get_next_fixture: yesterday's match the provider still calls scheduled is not on now; one just kicked off is", async () => {
+    // Two clubs with no rally cry, so the slot is the phrase's.
     const fixture: Match = {
       id: '800000730',
       stage: 'REGULAR',
       kickoff: '2026-10-10T14:00:00.000Z',
-      venue: 'Emirates Stadium',
-      home: { code: 'EVE', name: 'Everton', id: 'espn:368' },
-      away: { code: 'BRE', name: 'Brentford', id: 'espn:337' },
+      venue: 'Estadio Victoria',
+      home: { code: 'NEC', name: 'Necaxa', id: 'espn:229' },
+      away: { code: 'PUE', name: 'Puebla', id: 'espn:231' },
       status: 'SCHEDULED',
       updatedAt: '2026-10-10T12:00:00.000Z',
     };
     const adapter: ProviderAdapter = {
       name: 'espn',
-      competition: 'eng.1',
+      competition: 'mex.1',
       capabilities: { push: false, latencyHintSec: 0 },
       async fetchByDate() {
         return [fixture];
@@ -119,11 +120,12 @@ describe('the tools, when all there is of a past match is its kickoff', () => {
         return [fixture];
       },
     };
-    const ask = (iso: string) => toolGetNextFixture({ team: 'Everton', tz: 'UTC', competition: 'eng.1', adapter, now: new Date(iso), lang: 'en', flavor: 'full' });
+    const ask = (iso: string) => toolGetNextFixture({ team: 'Necaxa', tz: 'UTC', competition: 'mex.1', adapter, now: new Date(iso), lang: 'en', flavor: 'full' });
     const dayAfter = await ask('2026-10-11T12:00:00Z');
-    expect(dayAfter.text).toContain('Everton vs Brentford — Sat 14:00 · League');
+    expect(dayAfter.text).toContain('Necaxa vs Puebla — Sat 14:00 · League');
     expect(phrases('en', dayAfter.text)).toEqual([]);
     const justOn = await ask('2026-10-10T14:30:00Z');
-    expect(justOn.text).toContain('Everton vs Brentford — Sat 14:00 (now) · League');
+    expect(justOn.text).toContain('Necaxa vs Puebla — Sat 14:00 (now) · League');
+    expect(phrases('en', justOn.text)).toHaveLength(1);
   });
 });
