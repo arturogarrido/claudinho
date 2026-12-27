@@ -175,12 +175,13 @@ function windowElapsed(m: Match, nowMs: number): boolean {
 }
 
 /**
- * Whether a record still SCHEDULED is about a match that can no longer be on:
- * its live window has gone by at the request's clock. The bundled schedule's
+ * Whether a record is still SCHEDULED after its live window has gone by at the
+ * request's clock. The bundled schedule's
  * records are (they hold no result), and so is one the provider never moved
  * on. Such a line says its kickoff and nothing relative to now: no countdown,
- * no "(now)", no phrase of a match to come. It does not say the match was
- * played: the record does not know.
+ * no "(now)", no phrase of a match to come; a view of one match adds its date
+ * (`kickoffLabel`). It does not say the match was played: the record does not
+ * know, and a long delay (ESPN's "delayed" is SCHEDULED here) is one too.
  */
 export function kickoffPassed(m: Match, now: Date): boolean {
   return m.status === 'SCHEDULED' && windowElapsed(m, now.getTime());

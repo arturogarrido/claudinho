@@ -5,7 +5,7 @@
  * after. A rally cry stays, and so do the phrase and the countdown while the
  * match can still be on.
  */
-import { EspnAdapter, FakeMarketProvider, FLAVOR_BANKS, type Match, type ProviderAdapter, t as i18n } from '@claudinho/core';
+import { EspnAdapter, FakeMarketProvider, FLAVOR_BANKS, type Match, type ProviderAdapter } from '@claudinho/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cmdMatch, cmdNext, cmdToday } from '../src/commands';
 import type { CliConfig } from '../src/config';

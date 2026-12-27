@@ -3,6 +3,7 @@ import {
   displayWidth,
   formatKickoff,
   kickoffLabel,
+  kickoffPassed,
   isLive,
   liveSourceLabel,
   matchFlair,
@@ -237,7 +238,7 @@ export function matchLine(
   if (m.status === 'SCHEDULED') {
     right = c.dim(
       farDate
-        ? kickoffLabel(m.kickoff, { tz: cfg.tz, locale: cfg.lang, now })
+        ? kickoffLabel(m.kickoff, { tz: cfg.tz, locale: cfg.lang, now, passed: kickoffPassed(m, now) })
         : formatKickoff(m.kickoff, { tz: cfg.tz, locale: cfg.lang }),
     );
   } else {

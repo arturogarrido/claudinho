@@ -7,7 +7,7 @@
  * time and stays.
  */
 import { describe, expect, it } from 'vitest';
-import { FLAVOR_BANKS, isTournamentWindowOver, kickoffPassed, matchFlair, matchFlairs, type Match, type Stage } from '../src';
+import { FLAVOR_BANKS, isTournamentWindowOver, kickoffLabel, kickoffPassed, matchFlair, matchFlairs, matchFlavor, type Match, type Stage } from '../src';
 
 const KICKOFF = Date.parse('2026-10-10T14:00:00.000Z');
 const MIN = 60_000;
@@ -91,5 +91,20 @@ describe('the flair of a match whose kickoff has passed', () => {
     expect(first).toEqual({ text: '', rally: false });
     expect(second).toEqual(matchFlair(ahead, opts));
     expect(second?.text).not.toBe('');
+  });
+});
+
+describe('what a passed kickoff changes beside the flair', () => {
+  it('matchFlavor given the clock says nothing; without one it is the phrase of the moment alone', () => {
+    expect(matchFlavor(match(), { level: 'full', now: at(141) })).toBe('');
+    expect(scheduled('en')).toContain(matchFlavor(match(), { level: 'full', now: at(140) }));
+    expect(scheduled('en')).toContain(matchFlavor(match(), { level: 'full' }));
+  });
+
+  it('kickoffLabel says the date of a passed one, and the weekday alone of any other near one', () => {
+    const near = { tz: 'UTC', locale: 'en', now: at(24 * 60) };
+    expect(kickoffLabel(match().kickoff, { ...near, passed: true })).toBe('Sat, Oct 10, 14:00');
+    expect(kickoffLabel(match().kickoff, { ...near, passed: false })).toBe('Sat 14:00');
+    expect(kickoffLabel(match().kickoff, near)).toBe('Sat 14:00');
   });
 });

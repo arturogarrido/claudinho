@@ -95,7 +95,8 @@ matches never show one. `CLAUDINHO_MARKETS=off` in the server's `env` turns the 
 
 A match line in a tool's text ends with a short line of commentary in the reader's language
 (`— ¡GOOOOL!`), or a team's own rally cry when it has one (Mexico's `¿Y si sí?`, Pumas' `¡Goya!`,
-Arsenal's `COYG!`). A postponed or cancelled match gets neither. The commentary never appears in
+Arsenal's `COYG!`). A postponed or cancelled match gets neither, and one still listed as
+scheduled hours after its kickoff gets no commentary, only its cry. The commentary never appears in
 the structured data. Turn it down with `CLAUDINHO_FLAVOR=subtle` or `off` in the server's `env`, or
 per call with `flavor`.
 

@@ -1059,7 +1059,7 @@ function nextRows(answer: NextAnswer, t: Translator, c: Painter, now: Date): str
   // A match in play (off the bundle, `next` answers with it) has no countdown.
   // A scheduled one says its kickoff once, on the match line above: here the
   // stage and the countdown, and no countdown (so no row at all when there is no
-  // stage either) once the match can no longer be on (core `kickoffPassed`).
+  // stage either) once its live window has gone by (core `kickoffPassed`).
   const when = formatKickoff(fixture.kickoff, { tz: cfg.tz, locale: cfg.lang });
   const countdown = kickoffPassed(fixture, now) ? '' : countdownPhrase(cfg.lang, fixture.kickoff, now);
   const about = joinSegments(
@@ -1992,7 +1992,7 @@ function matchAnswerRows(
   // not started has no status word, so the kickoff part alone.
   const word = statusWord(match, t);
   // One match: a far kickoff says its date (core `kickoffLabel`, from the request's clock).
-  const kickoff: MatchPart = { text: `${t('match.kickoff')} ${kickoffLabel(match.kickoff, { tz: cfg.tz, locale: cfg.lang, now })}`, style: 'dim' };
+  const kickoff: MatchPart = { text: `${t('match.kickoff')} ${kickoffLabel(match.kickoff, { tz: cfg.tz, locale: cfg.lang, now, passed: kickoffPassed(match, now) })}`, style: 'dim' };
   if (word) row('status', { text: '  ' }, { text: word, style: 'strong' }, { text: ' · ', style: 'dim' }, kickoff);
   else row('status', { text: '  ' }, kickoff);
   // The flair slot's one rule (core `matchFlair`): a team's rally cry

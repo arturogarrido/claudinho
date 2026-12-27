@@ -96,11 +96,12 @@ export function matchLine(m: Match, opts: FmtOpts, flair: Flair = matchFlair(m, 
   const stage = stageLabelI18n(lang, m);
   let tail: string;
   if (m.status === 'SCHEDULED') {
+    // Nothing relative to now once the live window has gone by (core `kickoffPassed`).
+    const passed = kickoffPassed(m, opts.now);
     const kickoff = opts.farDate
-      ? kickoffLabel(m.kickoff, { tz: opts.tz, locale: opts.locale, now: opts.now })
+      ? kickoffLabel(m.kickoff, { tz: opts.tz, locale: opts.locale, now: opts.now, passed })
       : formatKickoff(m.kickoff, opts);
-    // Nothing relative to now for a match that can no longer be on (core `kickoffPassed`).
-    tail = kickoffPassed(m, opts.now) ? kickoff : `${kickoff} (${countdownPhrase(lang, m.kickoff, opts.now)})`;
+    tail = passed ? kickoff : `${kickoff} (${countdownPhrase(lang, m.kickoff, opts.now)})`;
   } else if (m.status === 'LIVE') {
     tail = m.minute ? `${t(lang, 'status.live')} ${m.minute}'` : t(lang, 'status.live');
   } else {
