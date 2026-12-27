@@ -8,7 +8,7 @@
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { attachFetchMeta, EspnAdapter, formatTime, type Match, type ProviderAdapter } from '@claudinho/core';
@@ -72,8 +72,7 @@ let tmp: string;
 const ENV = ['XDG_CONFIG_HOME', 'CLAUDINHO_COMPETITION', 'CLAUDINHO_TEAM', 'CLAUDINHO_LANG'] as const;
 const saved: Record<string, string | undefined> = {};
 beforeEach(() => {
-  // Absolute whatever TMPDIR says: the server ignores a relative XDG path and would read the real config.
-  tmp = mkdtempSync(resolve(tmpdir(), 'claudinho-mcp-across-'));
+  tmp = mkdtempSync(join(tmpdir(), 'claudinho-mcp-across-'));
   reads = [];
   for (const k of ENV) {
     saved[k] = process.env[k];

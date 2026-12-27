@@ -1,0 +1,4 @@
+import './test/absolute-tmpdir';
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({});
