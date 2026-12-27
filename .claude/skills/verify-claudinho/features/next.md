@@ -2,8 +2,8 @@
 
 ## What it does
 
-The next fixture of a team: a nation by name or code on the World Cup, a club by name or code on a club
-competition, the pinned team with no argument. With no argument, extra teams saved (`claudinho follow --also`) and
+The next fixture of a team: a club by name or code in a club competition, a nation by name or code in a
+national-team one (the World Cup included), the pinned team with no argument. With no argument, extra teams saved (`claudinho follow --also`) and
 neither `--competition`, `CLAUDINHO_COMPETITION` nor `CLAUDINHO_TEAM` given, it answers for every saved team, each in
 its own competition. Never infer from "next" that a match is in play: the fixture, its date and its state are
 relayed as returned.
@@ -29,5 +29,5 @@ The `offline:` line above, run by `packages/core/test/verify-cli.test.ts`.
   "Knockout/team-facing surfaces MUST live-resolve").
 - The horizon is the answer's own sentence, not a verdict (replay).
 - The kickoff is said once, on the match line: its weekday and time within 6 calendar days (in the viewer's zone),
-  its date too from 7 days on; the line below is the stage and the countdown (pinned by
+  its date too from 7 days on; the line below is the stage (none for a group match) and the countdown (pinned by
   `packages/cli/test/relative-day.test.ts` and `packages/core/test/day-arg.test.ts`, on pinned clocks).

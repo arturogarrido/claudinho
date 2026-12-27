@@ -154,18 +154,19 @@ claudinho --competition liga-mx table            # another competition, for one 
 claudinho live --json | jq '.matches[].status'
 ```
 
-### In a club competition
+### Off the World Cup
 
-`next` finds a club by its name or code among the competition's clubs (its table, its fixtures
+`next` finds a team, a club or a country, by its name or code among the competition's teams (its table, its fixtures
 from yesterday to 14 days ahead and, when those do not settle it, its team list) and answers its
-next match within 14 days. When several clubs match a name it lists them and does not guess. `match <id>` looks from yesterday to 14 days ahead. When the match is not there it names the days it
+next match within 14 days. When several teams match a name it lists them and does not guess. `match <id>` looks from yesterday to 14 days ahead. When the match is not there it names the days it
 searched, or, when the provider's answer was not whole, says no match with that id was read; when
 the provider cannot be reached, it says so. Between two seasons, `today`, `live`, `next` and
 `match` say "Between editions". `bracket` says "This competition has no bracket." on the Premier
 League and LALIGA, and "Not available for this competition yet." on every other competition but the
 World Cup; `table` says "This competition has no table." on the Concacaf Champions Cup. A club shows by its name (by its code
-on the statusline: `ARS 2–1 CHE 50'`), with no flag, and `next` and `match` say the stage:
-"League", "Play-offs", or the provider's own words for a round Claudinho does not know.
+on the statusline: `ARS 2–1 CHE 50'`), with no flag. `match` says the stage, such as "League",
+"Play-offs" or "Quarter-final", or the provider's own words for a round Claudinho does not know; `next` says it too,
+except for a group match.
 
 In a break between match days, an empty `today` names the next day with a match, and an empty
 `live` names the next kickoff and its countdown:
@@ -228,7 +229,7 @@ A team with no match in the next 14 days can still be pinned, also in a cup it e
 
 **`CLAUDINHO_TEAM`** replaces the pin while it is set. `next` and `markets next` take it
 as a name or a code. The statusline and the hook take a code (`ARS`); on the World Cup a nation's
-name works too (`mexico`). Off the World Cup a club's name there puts no team first, and the pin is
+name works too (`mexico`). Off the World Cup a team's name there puts no team first, and the pin is
 not used either.
 
 ### Teams in more than one competition
@@ -314,7 +315,7 @@ choice; delete the cache folder yourself after `npm rm -g @claudinho/cli`.
 | `--source <name>` | the live data provider (advanced) |
 
 Team codes: a nation's is FIFA's 3 letters (`MEX`, `BRA`, `ENG`); a club's is the provider's
-abbreviation (`ARS`, `LEE`). A club is also found by its name (`next Arsenal`).
+abbreviation (`ARS`, `LEE`). A team is also found by its name (`next Arsenal`, `next Mexico`).
 
 ### Commentary
 

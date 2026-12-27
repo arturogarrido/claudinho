@@ -5,10 +5,12 @@
  *
  * The adapter is the real one over a fake feed; see the CLI twin for the shape.
  */
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { describe, expect, it } from 'vitest';
 import { EspnAdapter, type ProviderAdapter } from '@claudinho/core';
 import { z } from 'zod/v3';
-import { clubArg, INSTRUCTIONS, OUTPUT_SCHEMAS, teamArg } from '../src/server';
+import { buildServer, clubArg, INSTRUCTIONS, OUTPUT_SCHEMAS, teamArg } from '../src/server';
 import {
   toolGetBracket,
   toolGetLive,
@@ -93,6 +95,30 @@ describe('get_next_fixture off the bundle (0.11 2.1c)', () => {
     expect((r.data as { unknownTeam?: boolean }).unknownTeam).toBeUndefined();
     expect(r.text).toContain('Mexico');
     strict('get_next_fixture', r.data);
+  });
+
+  it('a nation is found by its name or its code in a national-team competition, and the texts an agent reads say so', async () => {
+    const mex: Side = { id: '203', abbr: 'MEX', name: 'Mexico' };
+    const usa: Side = { id: '660', abbr: 'USA', name: 'United States' };
+    const events: Ev[] = [{ id: '21', date: '2026-10-13T01:00Z', home: mex, away: usa }];
+    for (const team of ['Mexico', 'MEX']) {
+      const r = await toolGetNextFixture({ team, now: NOW, competition: 'concacaf.nations.league', adapter: feed('concacaf.nations.league', { events, standings: table('Group A', [mex, usa]) }).adapter });
+      expect(r.data, team).toMatchObject({ degraded: false, fixture: { id: '21' }, team: { id: 'espn:203', name: 'Mexico' } });
+      strict('get_next_fixture', r.data);
+    }
+    expect(INSTRUCTIONS).toContain('a nation\'s ("Mexico", "MEX") in a national-team one, the World Cup included');
+    const [clientT, serverT] = InMemoryTransport.createLinkedPair();
+    const server = buildServer();
+    await server.connect(serverT);
+    const client = new Client({ name: 'nation-text-test', version: '0.0.0' });
+    await client.connect(clientT);
+    try {
+      const tool = (await client.listTools()).tools.find((t) => t.name === 'get_next_fixture');
+      expect(tool?.description).toContain('Any other competition: the name or code of a club (Arsenal, ARS) or, in a national-team one, of a nation (Mexico, MEX)');
+    } finally {
+      await client.close();
+      await server.close();
+    }
   });
 
   it('the input takes a bounded label (a code or a name); the market tool keeps the code', () => {
