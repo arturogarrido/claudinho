@@ -494,7 +494,9 @@ describe('runRefresh — the persisted backoff is the provider\'s ABSOLUTE deadl
   const DURING = new Date('2026-06-17T05:00:00Z');
   afterEach(() => vi.unstubAllGlobals());
 
-  it('a slow 429 response does not have its latency subtracted from Retry-After', async () => {
+  // Each cycle has a clock of its own: the World Cup's, and the one that reads a competition's schedule first.
+  it.each(['fifa.world', 'eng.1'])('a slow 429 response does not have its latency subtracted from Retry-After: %s', async (slug) => {
+    process.env.CLAUDINHO_COMPETITION = slug;
     // The clock and the response's own timer are one, driven by the test: a real timer may end a millisecond early
     // by the wall clock, and then the deadline is that millisecond short.
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: DURING });
@@ -514,7 +516,7 @@ describe('runRefresh — the persisted backoff is the provider\'s ABSOLUTE deadl
       const refreshed = runRefresh({ now: DURING, source: 'espn', jitterMs: 0 });
       await vi.advanceTimersByTimeAsync(1200);
       await refreshed;
-      const until = Date.parse(readState('espn', 'fifa.world')?.backoffUntil ?? '');
+      const until = Date.parse(readState('espn', slug)?.backoffUntil ?? '');
       // The deadline is receipt + 900 s, and the response was received 1.2 s after the refresh began.
       expect(until - DURING.getTime()).toBe(900_000 + 1200);
     } finally {

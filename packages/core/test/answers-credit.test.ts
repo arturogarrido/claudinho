@@ -65,6 +65,7 @@ const NEXT: [string, string, Feed, string][] = [
   ['several teams match', 'CAR', { competition: 'conmebol.libertadores', events: [LIV_CHE], standings: table([CARABOBO, ALWAYS_READY], 'Group A') }, 'candidates'],
   ['the table not read', 'Everton', { events: [LIV_CHE], standings: 'down' }, 'rosterIncomplete'],
   ['no table, a team list not read', 'Everton', { ...CUP, events: [LIV_CHE], teams: 'down' }, 'rosterIncomplete'],
+  ['no table, and the team the provider names has no id', 'Olimpia', { ...CUP, events: [event('15', { abbr: 'OLI', name: 'Olimpia' }, LIV)] }, 'rosterIncomplete'],
 ];
 /** The same of `match <id>`, for an id the read did not hold. */
 const MATCH: [string, Feed, string][] = [

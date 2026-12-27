@@ -93,14 +93,14 @@ describe('the resolver: a row with no id is the club the schedule names with one
 });
 
 describe('next: a club the read holds but cannot identify is not "no fixture"', () => {
-  it('no table, and the only side matching the name has no id: degraded, never the horizon sentence', async () => {
+  it('no table, and the only side matching the name has no id: the roster is not known whole, never an outage or the horizon sentence', async () => {
     const idlessTol: Side = { abbr: 'TOL', name: 'Toluca' };
     const r = await getNextFixtureForTeam(
       feed('concacaf.champions', { season: OPEN, events: [{ id: '60', date: '2026-10-14T02:00Z', home: idlessTol, away: MTY }] }),
       'Toluca',
       NOW,
     );
-    expect(r.degraded).toBe(true);
+    expect(r).toMatchObject({ degraded: false, rosterIncomplete: true });
     expect(r.horizon).toBeUndefined();
     expect(r.fixture).toBeUndefined();
   });
