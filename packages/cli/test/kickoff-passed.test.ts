@@ -103,25 +103,45 @@ describe('next: a match the provider still calls scheduled', () => {
   const ask = (stage: Match['stage'], now: string, lang = 'en') =>
     run(() => cmdNext('Necaxa', ctx(feed(fixture(stage)), now, { competition: 'mex.1', lang })));
 
-  it('the day after its kickoff: its stage alone under the line, no "now" and no phrase', async () => {
+  /** The fixture's block of `next`: its line, then what is said about it (up to the first empty line). */
+  const block = (text: string): string[] => {
+    const lines = text.split('\n');
+    const row = lines.findIndex((l) => l.includes('Necaxa') && l.includes('Puebla'));
+    expect(row).toBeGreaterThan(0);
+    const end = lines.indexOf('', row);
+    return lines.slice(row, end).map((l) => l.trim().replace(/ {2,}/g, '  '));
+  };
+
+  it('the day after its kickoff: its date, its stage alone under the line, no "now" and no phrase', async () => {
+    const said: Record<string, string[]> = {
+      en: ['Necaxa  vs  Puebla  Sat, Oct 10, 14:00', 'League'],
+      es: ['Necaxa  vs  Puebla  sáb, 10 oct, 14:00', 'Liga'],
+      pt: ['Necaxa  vs  Puebla  sáb., 10 de out., 14:00', 'Liga'],
+      fr: ['Necaxa  vs  Puebla  sam. 10 oct., 14:00', 'Championnat'],
+    };
     for (const lang of ['en', 'es', 'pt', 'fr']) {
-      const lines = (await ask('REGULAR', '2026-10-11T12:00:00Z', lang)).split('\n');
-      const row = lines.findIndex((l) => l.includes('Necaxa') && l.includes('Puebla'));
-      expect(row, lang).toBeGreaterThan(0);
-      expect(phrases(lang, lines.join('\n')), lang).toEqual([]);
-      expect(lines[row + 1]?.trim(), lang).not.toBe('');
-      expect(lines[row + 1], lang).not.toContain(i18n(lang, 'countdown.now'));
+      expect(block(await ask('REGULAR', '2026-10-11T12:00:00Z', lang)), lang).toEqual(said[lang]);
     }
   });
 
-  it('with no stage to say, no empty line of spaces is left', async () => {
-    const text = await ask('GROUP', '2026-10-11T12:00:00Z');
-    expect(text.split('\n').filter((l) => l !== '' && l.trim() === '')).toEqual([]);
+  it('a match delayed for hours says its own day, today', async () => {
+    expect(block(await ask('REGULAR', '2026-10-10T17:00:00Z'))[0]).toBe('Necaxa  vs  Puebla  Sat, Oct 10, 14:00');
+  });
+
+  it('with no stage to say, its line stands alone', async () => {
+    expect(block(await ask('GROUP', '2026-10-11T12:00:00Z'))).toEqual(['Necaxa  vs  Puebla  Sat, Oct 10, 14:00']);
+  });
+
+  it('match <id> says its date too', async () => {
+    const text = await run(() => cmdMatch('800000730', ctx(feed(fixture('REGULAR')), '2026-10-11T12:00:00Z', { competition: 'mex.1' })));
+    expect(text).toContain('Kickoff Sat, Oct 10, 14:00');
+    expect(phrases('en', text)).toEqual([]);
   });
 
   it('half an hour after kickoff it still says "now", with its phrase', async () => {
     const text = await ask('REGULAR', '2026-10-10T14:30:00Z');
     expect(text).toContain(' · now');
+    expect(text).toContain(' Sat 14:00');
     expect(phrases('en', text)).toHaveLength(1);
   });
 });

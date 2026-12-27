@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 describe('fixtures://{date}: the bundled list, which holds no result', () => {
-  // The list prints a kickoff in the zone of the machine that runs the server.
+  // The list prints a kickoff in the server's zone: its CLAUDINHO_TZ, else the machine's.
   const OPENER = `• 🇲🇽 Mexico vs South Africa 🇿🇦 — ${formatKickoff('2026-06-11T19:00:00Z', {})}`;
   const PLACE = ' · Group A · Estadio Banorte, Mexico City, Mexico';
 
@@ -89,9 +89,10 @@ describe('the tools, when all there is of a past match is its kickoff', () => {
   });
 
   it("get_match keeps the date, and drops the \"(now)\"", async () => {
-    const r = await toolGetMatch({ id: '760415', tz: 'UTC', competition: 'world-cup', adapter: worldCupDown(), now, lang: 'en', flavor: 'full' });
-    expect(r.text).toContain('Jun 11');
-    expect(r.text).not.toContain('(now)');
+    // Haiti and Scotland have no rally cry, so the slot is the phrase's.
+    const r = await toolGetMatch({ id: '760418', tz: 'UTC', competition: 'world-cup', adapter: worldCupDown(), now, lang: 'en', flavor: 'full' });
+    expect(r.text).toContain('Haiti vs Scotland 🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F} — Sun, Jun 14, 01:00 · Group C');
+    expect(phrases('en', r.text)).toEqual([]);
   });
 
   it("get_next_fixture: yesterday's match the provider still calls scheduled is not on now; one just kicked off is", async () => {
@@ -122,8 +123,10 @@ describe('the tools, when all there is of a past match is its kickoff', () => {
     };
     const ask = (iso: string) => toolGetNextFixture({ team: 'Necaxa', tz: 'UTC', competition: 'mex.1', adapter, now: new Date(iso), lang: 'en', flavor: 'full' });
     const dayAfter = await ask('2026-10-11T12:00:00Z');
-    expect(dayAfter.text).toContain('Necaxa vs Puebla — Sat 14:00 · League');
+    expect(dayAfter.text).toContain('Necaxa vs Puebla — Sat, Oct 10, 14:00 · League');
     expect(phrases('en', dayAfter.text)).toEqual([]);
+    const delayed = await ask('2026-10-10T17:00:00Z');
+    expect(delayed.text).toContain('Necaxa vs Puebla — Sat, Oct 10, 14:00 · League');
     const justOn = await ask('2026-10-10T14:30:00Z');
     expect(justOn.text).toContain('Necaxa vs Puebla — Sat 14:00 (now) · League');
     expect(phrases('en', justOn.text)).toHaveLength(1);

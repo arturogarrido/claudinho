@@ -31,4 +31,6 @@ export function refusedFlair(m: Match): void {
   matchFlair(m, { level: 'full' });
   // @ts-expect-error the clock is required: the phrases of a list too
   matchFlairs([m]);
+  // @ts-expect-error the clock is required: options without one are refused for a list on its own
+  matchFlairs([m], { level: 'full' });
 }
