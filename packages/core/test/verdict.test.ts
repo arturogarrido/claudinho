@@ -168,6 +168,18 @@ describe('a verdict REPLACES the body or QUALIFIES it, and the module says which
       expect(verdictNotice({ unknownTeam: true, query: 'Everton' } as never, lang), lang).toMatch(/14/);
     }
   });
+
+  // A full name typed in full reaches this sentence too (a table not read, a team with no id), so the full-name advice
+  // is given for a code or part of a name alone.
+  it.each([
+    ['en', 'Toluca could not be resolved; if that is a code or part of a name, try the club\'s full name.'],
+    ['es', 'no se pudo identificar a Toluca; si es un código o parte del nombre, prueba con el nombre completo del club.'],
+    ['pt', 'Toluca não pôde ser identificado; se for um código ou parte do nome, tente o nome completo do clube.'],
+    ['fr', 'Toluca n’a pas pu être identifié ; si c’est un code ou une partie du nom, essayez le nom complet du club.'],
+  ] as const)('the unread roster advises the full name for a code or part of a name alone (%s)', (lang, ending) => {
+    const sentence = verdictNotice({ rosterIncomplete: true, query: 'Toluca' } as never, lang) ?? '';
+    expect(sentence.slice(-ending.length)).toBe(ending);
+  });
 });
 
 describe('tableData — a table’s structured form', () => {
