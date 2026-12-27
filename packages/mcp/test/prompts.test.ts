@@ -149,6 +149,19 @@ describe('my_team prompt', () => {
     });
   });
 
+  it('never picks a row of the table for a name that fits none, or several teams', async () => {
+    await withClient(async (client) => {
+      // An answer can carry only the name as asked, with nothing resolved: an outage, a read that was not whole, a
+      // competition between editions, a cup with no table. "Real" then fits three rows of the LALIGA table.
+      for (const args of [{ team: 'Real' }, undefined]) {
+        const text = promptText(await client.getPrompt({ name: 'my_team', arguments: args }));
+        const rule = "When the answer's team fits no row, or the rows of more than one team, say so, name the teams it fits and never pick one.";
+        expect(text).toContain(rule);
+        expect(text.indexOf(rule), 'a rule about the rows, so after the call that reads them').toBeGreaterThan(text.indexOf('call get_standings'));
+      }
+    });
+  });
+
   it('bounds the team label before it reaches the prompt, as the tools do', async () => {
     await withClient(async (client) => {
       const r = await client.getPrompt({ name: 'my_team', arguments: { team: 'a'.repeat(41) } }).then(
