@@ -1146,6 +1146,7 @@ export function buildServer(): McpServer {
         'When an answer is degraded or partial, say so.',
         'Name the competition the answer names.',
         `For the standing, call get_standings with competition set to the answer's own competition.slug, and read ${team ? `${team}'s` : "that team's"} row of its table (its group, or the league table).`,
+        "When the answer's team fits no row, or the rows of more than one team, say so, name the teams it fits and never pick one.",
         'When the competition has no table, or the answer says tables could not be read, say so.',
         "Only when the answer's competition is the World Cup and that answer holds a fixture, also call get_market_signal with competition set to that competition.slug and matchId set to that fixture's id (the answer's own fixture.id), never with the team's code, and relay what prediction markets say about that match.",
         'For an answer in any other competition, do not call get_market_signal and say nothing about markets.',
