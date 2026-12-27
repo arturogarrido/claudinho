@@ -501,21 +501,21 @@ describe('runRefresh — the persisted backoff is the provider\'s ABSOLUTE deadl
     // by the wall clock, and then the deadline is that millisecond short.
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: DURING });
     try {
-      vi.stubGlobal(
-        'fetch',
-        vi.fn(async () => {
-          await new Promise((r) => setTimeout(r, 1200)); // the response itself took 1.2 s
-          return {
-            ok: false,
-            status: 429,
-            statusText: 'Too Many Requests',
-            headers: { get: (k: string) => (k.toLowerCase() === 'retry-after' ? '900' : null) },
-          };
-        }),
-      );
+      const asked = vi.fn(async () => {
+        await new Promise((r) => setTimeout(r, 1200)); // the response itself took 1.2 s
+        return {
+          ok: false,
+          status: 429,
+          statusText: 'Too Many Requests',
+          headers: { get: (k: string) => (k.toLowerCase() === 'retry-after' ? '900' : null) },
+        };
+      });
+      vi.stubGlobal('fetch', asked);
       const refreshed = runRefresh({ now: DURING, source: 'espn', jitterMs: 0 });
       await vi.advanceTimersByTimeAsync(1200);
       await refreshed;
+      // This cycle asked: a deadline an earlier one left would say nothing of it.
+      expect(asked).toHaveBeenCalled();
       const until = Date.parse(readState('espn', slug)?.backoffUntil ?? '');
       // The deadline is receipt + 900 s, and the response was received 1.2 s after the refresh began.
       expect(until - DURING.getTime()).toBe(900_000 + 1200);

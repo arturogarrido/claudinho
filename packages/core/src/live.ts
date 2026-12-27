@@ -717,10 +717,11 @@ export interface NextFixtureResult {
   /** What `unknownTeam` rests on, which its sentence names (see `VerdictSource.rosterEvidence`). */
   rosterEvidence?: 'table' | 'bundle';
   /**
-   * Off the bundle: the roster was asked for and could not be read whole (a
-   * table missing or partial, a row with no id, a team list missing or partial,
-   * or no answer), and the query matched no club, or only by a code or a fuzzy
-   * name that the unread rest may share. A replacement verdict, not an outage: the provider answered.
+   * Off the bundle: the roster could not be read whole (a table or a team list
+   * missing or partial, a team with no id in a table or a fixture, or no
+   * answer), and the query matched no club, or only one with no id, or only by
+   * a code or a fuzzy name that the unread rest may share. A replacement
+   * verdict, not an outage: the provider answered.
    */
   rosterIncomplete?: true;
   /**
