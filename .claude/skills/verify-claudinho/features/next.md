@@ -29,5 +29,5 @@ The `offline:` line above, run by `packages/core/test/verify-cli.test.ts`.
   "Knockout/team-facing surfaces MUST live-resolve").
 - The horizon is the answer's own sentence, not a verdict (replay).
 - The kickoff is said once, on the match line: its weekday and time within 6 calendar days (in the viewer's zone),
-  its date too from 7 days on; the line below is the stage and the countdown (pinned by
+  its date too from 7 days on; the line below is the stage (none for a group match) and the countdown (pinned by
   `packages/cli/test/relative-day.test.ts` and `packages/core/test/day-arg.test.ts`, on pinned clocks).
