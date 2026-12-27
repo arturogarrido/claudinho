@@ -154,11 +154,11 @@ claudinho --competition liga-mx table            # another competition, for one 
 claudinho live --json | jq '.matches[].status'
 ```
 
-### In a club competition
+### Off the World Cup
 
-`next` finds a club by its name or code among the competition's clubs (its table, its fixtures
+`next` finds a team, a club or a country, by its name or code among the competition's teams (its table, its fixtures
 from yesterday to 14 days ahead and, when those do not settle it, its team list) and answers its
-next match within 14 days. When several clubs match a name it lists them and does not guess. `match <id>` looks from yesterday to 14 days ahead. When the match is not there it names the days it
+next match within 14 days. When several teams match a name it lists them and does not guess. `match <id>` looks from yesterday to 14 days ahead. When the match is not there it names the days it
 searched, or, when the provider's answer was not whole, says no match with that id was read; when
 the provider cannot be reached, it says so. Between two seasons, `today`, `live`, `next` and
 `match` say "Between editions". `bracket` says "This competition has no bracket." on the Premier
@@ -228,7 +228,7 @@ A team with no match in the next 14 days can still be pinned, also in a cup it e
 
 **`CLAUDINHO_TEAM`** replaces the pin while it is set. `next` and `markets next` take it
 as a name or a code. The statusline and the hook take a code (`ARS`); on the World Cup a nation's
-name works too (`mexico`). Off the World Cup a club's name there puts no team first, and the pin is
+name works too (`mexico`). Off the World Cup a team's name there puts no team first, and the pin is
 not used either.
 
 ### Teams in more than one competition
