@@ -130,6 +130,25 @@ describe('my_team prompt', () => {
     });
   });
 
+  it('stops at an answer that settled no team: the candidates are asked about, a roster not read whole is relayed', async () => {
+    await withClient(async (client) => {
+      // Both are answers about the NAME (the argument's, or CLAUDINHO_TEAM's), so both forms of the prompt say them. Left
+      // out, the steps after the fixture would read a standing for a team nobody identified.
+      for (const args of [{ team: 'Real' }, undefined]) {
+        const text = promptText(await client.getPrompt({ name: 'my_team', arguments: args }));
+        expect(text).toContain('If it answers candidates, several teams match the name: list them, ask me which one and stop; never pick one yourself.');
+        expect(text).toContain(
+          'If it answers rosterIncomplete, relay that answer as it is (it is not an outage, and it does not say the team is not there); if the name was a code or part of a name, ask me for the full name; either way, stop.',
+        );
+        for (const key of ['candidates', 'rosterIncomplete']) {
+          expect(text.indexOf(`If it answers ${key}`), `${key} is settled before the steps on the fixture`).toBeLessThan(
+            text.indexOf('Always state'),
+          );
+        }
+      }
+    });
+  });
+
   it('bounds the team label before it reaches the prompt, as the tools do', async () => {
     await withClient(async (client) => {
       const r = await client.getPrompt({ name: 'my_team', arguments: { team: 'a'.repeat(41) } }).then(
