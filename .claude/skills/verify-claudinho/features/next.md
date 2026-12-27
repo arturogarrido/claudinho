@@ -2,8 +2,8 @@
 
 ## What it does
 
-The next fixture of a team: a nation by name or code on the World Cup, a club by name or code on a club
-competition, the pinned team with no argument. With no argument, extra teams saved (`claudinho follow --also`) and
+The next fixture of a team: a club by name or code in a club competition, a nation by name or code in a
+national-team one (the World Cup included), the pinned team with no argument. With no argument, extra teams saved (`claudinho follow --also`) and
 neither `--competition`, `CLAUDINHO_COMPETITION` nor `CLAUDINHO_TEAM` given, it answers for every saved team, each in
 its own competition. Never infer from "next" that a match is in play: the fixture, its date and its state are
 relayed as returned.

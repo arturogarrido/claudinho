@@ -164,8 +164,9 @@ the provider cannot be reached, it says so. Between two seasons, `today`, `live`
 `match` say "Between editions". `bracket` says "This competition has no bracket." on the Premier
 League and LALIGA, and "Not available for this competition yet." on every other competition but the
 World Cup; `table` says "This competition has no table." on the Concacaf Champions Cup. A club shows by its name (by its code
-on the statusline: `ARS 2–1 CHE 50'`), with no flag, and `next` and `match` say the stage:
-"League", "Play-offs", or the provider's own words for a round Claudinho does not know.
+on the statusline: `ARS 2–1 CHE 50'`), with no flag. `match` says the stage, such as "League",
+"Play-offs" or "Quarter-final", or the provider's own words for a round Claudinho does not know; `next` says it too,
+except for a group match.
 
 In a break between match days, an empty `today` names the next day with a match, and an empty
 `live` names the next kickoff and its countdown:
@@ -314,7 +315,7 @@ choice; delete the cache folder yourself after `npm rm -g @claudinho/cli`.
 | `--source <name>` | the live data provider (advanced) |
 
 Team codes: a nation's is FIFA's 3 letters (`MEX`, `BRA`, `ENG`); a club's is the provider's
-abbreviation (`ARS`, `LEE`). A club is also found by its name (`next Arsenal`).
+abbreviation (`ARS`, `LEE`). A team is also found by its name (`next Arsenal`, `next Mexico`).
 
 ### Commentary
 

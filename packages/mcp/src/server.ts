@@ -409,8 +409,8 @@ const bracketOut = {
   ...responseMeta,
 };
 const nextOneOut = {
-  // The World Cup answers with the nation's code; a club competition with the
-  // club the query resolved to (its provider id, code and name), or the query
+  // The World Cup answers with the nation's code; any other competition with the
+  // team the query resolved to (its provider id, code and name), or the query
   // as asked when none was resolved.
   team: z.union([z.string(), teamRef]),
   fixture: matchOut.nullable(),
@@ -930,7 +930,7 @@ export function buildServer(): McpServer {
     {
       title: 'Knockout bracket',
       description:
-        'Knockout bracket from the Round of 32 through the final, with live scores overlaid. Group slots project from live standings once a group has started; winner slots need a confirmed FT result. Pass an optional stage (R32, R16, QF, SF, 3P, F) to filter one round. partial means the provider sent records that could not be used: the ties shown are the ones read, and may not be all of them. Falls back to structure-only when live data is unavailable. A league season with no knockout tie of its own (the Premier League, LaLiga) answers inapplicable: there is none to show; other club competitions answer unsupported (not offered yet).',
+        'Knockout bracket from the Round of 32 through the final, with live scores overlaid. Group slots project from live standings once a group has started; winner slots need a confirmed FT result. Pass an optional stage (R32, R16, QF, SF, 3P, F) to filter one round. partial means the provider sent records that could not be used: the ties shown are the ones read, and may not be all of them. Falls back to structure-only when live data is unavailable. A league season with no knockout tie of its own (the Premier League, LaLiga) answers inapplicable: there is none to show; every other competition but the World Cup answers unsupported (not offered yet).',
       inputSchema: {
         stage: z
           .enum(['R32', 'R16', 'QF', 'SF', '3P', 'F'])
@@ -993,7 +993,7 @@ export function buildServer(): McpServer {
     {
       title: 'Resolve a team',
       description:
-        "The World Cup roster: resolve a nation name or 3-letter code to its FIFA code, flag, and group. Fuzzy and forgiving: accepts \"Mexico\", \"mex\", \"USA\", \"DR Congo\", \"Türkiye\"/\"Turkey\", \"Holland\", etc. Useful for the 3-letter code get_market_signal needs. It knows no clubs: get_next_fixture resolves a club's name itself. Returns the single confident match (team), plus candidates (matches) when the query is ambiguous (e.g. \"south\" → South Africa, South Korea). Offline: reads the bundled roster, never the network.",
+        "The World Cup roster: resolve a nation name or 3-letter code to its FIFA code, flag, and group. Fuzzy and forgiving: accepts \"Mexico\", \"mex\", \"USA\", \"DR Congo\", \"Türkiye\"/\"Turkey\", \"Holland\", etc. Useful for the 3-letter code get_market_signal needs. It knows no clubs: get_next_fixture resolves a team's name itself. Returns the single confident match (team), plus candidates (matches) when the query is ambiguous (e.g. \"south\" → South Africa, South Korea). Offline: reads the bundled roster, never the network.",
       inputSchema: {
         query: z.string().describe('Team name or 3-letter code, e.g. "Mexico", "MEX", "DR Congo"'),
       },

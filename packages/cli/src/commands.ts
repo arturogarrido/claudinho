@@ -629,7 +629,7 @@ function nextLabel({ code, next }: NextAnswer): string {
 
 /** A saved team's answer in `cfg`'s competition (core `nextFixtureForPin`: the pin is never resolved again). */
 async function pinnedAnswer(adapter: ProviderAdapter, cfg: CliConfig, pin: Pin, now: Date): Promise<NextAnswer> {
-  // The World Cup's nations are named by code; a club by its name.
+  // The World Cup's nations are named by code; any other competition's team by its name.
   const code = bundleApplies(cfg.competition) ? pin.code : pin.name;
   return { cfg, code, next: await nextFixtureForPin(adapter, pin, now) };
 }
