@@ -1131,6 +1131,8 @@ export function buildServer(): McpServer {
         'If it answers noCompetition, tell me to run claudinho follow <alias> and stop.',
         'If it answers an error naming the competitions, relay it and stop.',
         'If it answers unknownTeam, relay that answer as it is, then ask me which team and stop.',
+        'If it answers candidates, several teams match the name: list them, ask me which one and stop; never pick one yourself.',
+        'If it answers rosterIncomplete, relay that answer as it is (it is not an outage, and it does not say the team is not there); if the name was a code or part of a name, ask me for the full name; either way, stop.',
         ...(team
           ? []
           : [
