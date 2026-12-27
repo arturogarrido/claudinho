@@ -717,10 +717,11 @@ export interface NextFixtureResult {
   /** What `unknownTeam` rests on, which its sentence names (see `VerdictSource.rosterEvidence`). */
   rosterEvidence?: 'table' | 'bundle';
   /**
-   * Off the bundle: the roster was asked for and could not be read whole (a
-   * table missing or partial, a row with no id, a team list missing or partial,
-   * or no answer), and the query matched no club, or only by a code or a fuzzy
-   * name that the unread rest may share. A replacement verdict, not an outage: the provider answered.
+   * Off the bundle: the roster could not be read whole (a table or a team list
+   * missing or partial, a team with no id in a table or a fixture, or no
+   * answer), and the query matched no club, or only one with no id, or only by
+   * a code or a fuzzy name that the unread rest may share. A replacement
+   * verdict, not an outage: the provider answered.
    */
   rosterIncomplete?: true;
   /**
@@ -818,9 +819,9 @@ function stillToComplete(m: Match): boolean {
  *      `ambiguous` is the candidates and no fixture; `unknown` is a
  *      replacement verdict; `unresolved` with a table asked for (the table or
  *      a list not read whole, or a row with no id) is the `rosterIncomplete`
- *      verdict, and with no table it is `degraded` when the query matched a
- *      club the read cannot identify, `rosterIncomplete` when a list was not
- *      read whole, else a club the read decides about, like a known one;
+ *      verdict, and with no table it is the same verdict when the query
+ *      matched a club the read cannot identify or a list was not read whole,
+ *      else a club the read decides about, like a known one;
  *   4. the fixture: the club's earliest by kickoff that is not finished,
  *      cancelled or postponed (in play included, with its score), selected by
  *      `isTeam` with the resolved team (equal ids decide when both carry one;
@@ -872,14 +873,10 @@ async function nextOffBundle(adapter: ProviderAdapter, asked: string, now: Date)
     // Nor is it an outage: the provider answered (its own verdict).
     return { ...read, rosterIncomplete: true };
   }
-  if (resolution.outcome === 'unresolved' && resolution.idless.length > 0) {
-    // A club the read holds but cannot identify (no table, no id) is not "no
-    // fixture within the span".
-    return { degraded: true, ...named, ...season };
-  }
-  if (resolution.outcome === 'unresolved' && !listsWhole) {
-    // No table, and a list that could name the club was not read whole: "no
-    // fixture within the span" would be said of a team nobody has identified.
+  if (resolution.outcome === 'unresolved' && (resolution.idless.length > 0 || !listsWhole)) {
+    // No table, and the club was found with no id, or a list that could name it
+    // was not read whole: "no fixture within the span" would be said of a team
+    // nobody has identified. Not an outage either, as above.
     return { ...read, rosterIncomplete: true };
   }
   const team = resolution.outcome === 'resolved' ? resolution.team : undefined;

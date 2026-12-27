@@ -417,13 +417,12 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
     }
   });
 
-  it('no table, and the only side matching the name has no id: degraded, also when the lists are down', async () => {
+  it('no table, and the only side matching the name has no id: the roster is not known whole, also when the lists are down', async () => {
     const ahead = { id: '18', date: '2027-01-05T02:00Z', home: { abbreviation: 'OLI', displayName: 'Olimpia' }, away: { id: '8002', abbreviation: 'LAFC', displayName: 'LAFC' } };
     const down = () => json({}, 503);
     for (const query of ['Olimpia', 'OLI', 'Olim']) {
       const r = await getNextFixtureForTeam(champions({ events: [ahead], lists: { '': down, 2027: down } }).adapter, query, NOW);
-      expect(r.degraded, query).toBe(true);
-      expect(r.rosterIncomplete, query).toBeUndefined();
+      expect(r, query).toMatchObject({ degraded: false, rosterIncomplete: true });
     }
   });
 
@@ -432,12 +431,12 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
     const first = { id: '18', date: '2027-01-05T02:00Z', home: { abbreviation: 'HTW', displayName: 'Home Town' }, away: LAFC };
     const second = { id: '19', date: '2027-01-06T02:00Z', home: { abbreviation: 'AWT', displayName: 'Away Town' }, away: LAFC };
     const events = [first, second, { ...first, id: '21', date: '2027-01-07T02:00Z' }];
-    // Held and not identified: `degraded` with no table, `rosterIncomplete` with one; never "no such team", "no
+    // Held and not identified: `rosterIncomplete`, with a table or without; never an outage, "no such team", "no
     // fixture", or the club seen twice as two candidates.
     for (const query of ['Away Town', 'AWT', 'Home Town', 'HTW']) {
-      for (const [f, said] of [[champions({ events }), { degraded: true }], [nations({ events }), { degraded: false, rosterIncomplete: true }]] as const) {
+      for (const f of [champions({ events }), nations({ events })]) {
         const r = await getNextFixtureForTeam(f.adapter, query, NOW);
-        expect(r, query).toMatchObject(said);
+        expect(r, query).toMatchObject({ degraded: false, rosterIncomplete: true });
         expect([r.unknownTeam, r.horizon, r.candidates], query).toEqual([undefined, undefined, undefined]);
       }
     }

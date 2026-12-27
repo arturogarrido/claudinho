@@ -107,11 +107,11 @@ export interface VerdictSource {
    */
   readonly rosterEvidence?: 'table' | 'bundle';
   /**
-   * The competition's roster was asked for and could not be read whole (a
-   * table or a team list missing or partial, a row with no id, no answer), and
-   * the name could not be answered without it: no club matched, or only by a
-   * code or a fuzzy name the unread rest may share. Not "no such team", and
-   * not an outage.
+   * The competition's roster could not be read whole (a table or a team list
+   * missing or partial, a team with no id in a table or a fixture, no answer),
+   * and the name could not be answered without it: no club matched, or only
+   * one with no id, or only by a code or a fuzzy name the unread rest may
+   * share. Not "no such team", and not an outage.
    */
   readonly rosterIncomplete?: boolean;
   /**

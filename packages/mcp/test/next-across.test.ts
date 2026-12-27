@@ -40,13 +40,16 @@ const CHIVAS = match('800000001', '2026-12-13T03:00:00.000Z', GDL, PAC);
 const SPURS = match('800000002', '2026-12-10T20:00:00.000Z', TOT, LEE);
 const NAVARRA = match('800000003', '2026-12-11T20:00:00.000Z', OSA, VIL);
 
-type Feed = Match[] | 'down' | 'cut' | 'throws';
+type Feed = Match[] | 'down' | 'cut' | 'throws' | 'ended';
+/** A season that was over the day before NOW. */
+const ENDED = { year: 2026, label: '2026 Premier League', startDate: '2026-02-01T05:00:00.000Z', endDate: '2026-12-08T04:59:00.000Z' };
 let reads: string[] = [];
 /** One competition's adapter. `throws` fails outside the reads core contains (a broken adapter, not an outage). */
 const serving = (competition: string, feed: Feed): ProviderAdapter => {
   const answer = async () => {
     reads.push(competition);
     if (feed === 'down') throw new Error('the feed is down');
+    if (feed === 'ended') return attachFetchMeta([] as Match[], { complete: true, omitted: 0, seasons: [ENDED], season: ENDED });
     return feed === 'cut'
       ? attachFetchMeta([] as Match[], { complete: false, omitted: 2, seasons: [] })
       : attachFetchMeta(feed as Match[], { complete: true, omitted: 0, seasons: [] });
@@ -125,6 +128,14 @@ describe('every followed team in one answer', () => {
     // What a cut keeps is the end every answer has.
     expect(r.text.endsWith(r.footer)).toBe(true);
     expect(r.footer).toContain(DISCLAIMER);
+  });
+
+  it('an extra team whose competition is between editions says so in its own item and block', async () => {
+    put({ ...MAIN, also: ALSO });
+    const r = await ask([mx(), epl('ended'), esp()]);
+    expect(r.data.betweenEditions).toBeUndefined();
+    expect(r.data.also?.map((i) => i.betweenEditions)).toEqual([{ ended: '2026-12-08', label: '2026 Premier League' }, undefined]);
+    expect(count(r.text, 'Between editions: the 2026 Premier League edition ended on')).toBe(1);
   });
 
   it('one team’s broken read and another’s outage stay in their own blocks', async () => {
