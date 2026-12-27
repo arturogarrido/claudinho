@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { resolve } from 'node:path';
 import type { Match } from '@claudinho/core';
 import { CACHE_VERSION, type CacheState, claimLock, readState, writeState } from '../src/cache';
 import {
@@ -33,7 +33,8 @@ const PRE_WC = new Date('2026-06-04T16:00:00Z').getTime();
 let dir: string;
 const ORIG = process.env.CLAUDINHO_COMPETITION;
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'claudinho-refresh-'));
+  // Absolute whatever TMPDIR says: the CLI ignores a relative XDG path and would use the real cache.
+  dir = mkdtempSync(resolve(tmpdir(), 'claudinho-refresh-'));
   process.env.XDG_CACHE_HOME = dir; // empty cache → stale → would refresh if windowed
   delete process.env.CLAUDINHO_COMPETITION;
 });
