@@ -145,7 +145,7 @@ export function buildProgram(): Command {
     .argument('<query...>', 'team name or 3-letter code, e.g. Mexico, MEX, DR Congo')
     .action((query: string[], _opts, cmd) => {
       try {
-        cmdTeam(query.join(' '), ctxFrom(cmd));
+        cmdTeam(joinWords(query), ctxFrom(cmd));
       } catch (e) {
         fail(e);
       }

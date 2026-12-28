@@ -1,3 +1,4 @@
+import { typedArgs } from './options';
 import { buildProgram, fail } from './program';
 
 // Exit cleanly when a downstream reader closes the pipe early (e.g.
@@ -12,4 +13,4 @@ function handlePipeError(stream: NodeJS.WriteStream): void {
 handlePipeError(process.stdout);
 handlePipeError(process.stderr);
 
-buildProgram().parseAsync().catch(fail);
+buildProgram().parseAsync(typedArgs(process.argv.slice(2)), { from: 'user' }).catch(fail);

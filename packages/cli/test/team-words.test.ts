@@ -153,7 +153,7 @@ describe('a blank word among `follow`\'s is an empty value, never dropped and ne
     [['follow', ' ', 'laliga'], ['', {}]],
     [['follow', '--team', 'Chelsea', ''], [undefined, { team: '' }]],
     [['follow', '--team', '', 'Chelsea'], [undefined, { team: '' }]],
-    [['follow', '--team', 'Chelsea', '', 'laliga'], ['laliga', { team: '' }]],
+    [['follow', '--team', 'Chelsea', '', 'laliga'], ['', { team: 'Chelsea' }]],
     [['follow', '--also', 'laliga', '', '--team', 'Barcelona'], [undefined, { also: '', team: 'Barcelona' }]],
     [['follow', '--also', 'laliga', '--team', 'Barcelona', ''], [undefined, { also: 'laliga', team: '' }]],
     [['follow', '--drop', '', 'laliga'], [undefined, { drop: '' }]],
