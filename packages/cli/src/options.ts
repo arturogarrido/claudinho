@@ -59,16 +59,16 @@ function competitionIn(words: readonly string[]): string | undefined {
 }
 
 /**
- * Where the competition starts among the words after `--team`, or -1. When the
+ * Where the competition starts among the words after `--team`, or -1 (0: they
+ * all name one, so none is typed beside the team's). When the
  * last word names one by itself it is that one (`Athletic Club world-cup` is
  * the World Cup, never the Club World Cup), in its longest spelling (`Copa
- * Libertadores`); else the longest tail that names one (`Serie A`). At least
- * one word stays the team's.
+ * Libertadores`); else the longest tail that names one (`Serie A`).
  */
 function competitionAt(words: readonly string[]): number {
   const last = competitionIn(words.slice(-1));
   return words.findIndex((_, at) => {
-    const named = at > 0 ? competitionIn(words.slice(at)) : undefined;
+    const named = competitionIn(words.slice(at));
     return named !== undefined && (last === undefined || named === last);
   });
 }

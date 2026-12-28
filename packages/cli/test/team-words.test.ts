@@ -124,8 +124,9 @@ describe('the competition after `--team <name>`', () => {
     expect(await callOf('follow', '--also', 'laliga', '--team', 'Arsenal', 'epl')).toEqual([undefined, { also: 'laliga', team: 'Arsenal epl' }]);
   });
 
-  it('a lone word after `--team` is the team, even when it names a competition', async () => {
+  it('words after `--team` that all name a competition are the team typed: no word is taken from them', async () => {
     expect(await callOf('follow', '--team', 'laliga')).toEqual([undefined, { team: 'laliga' }]);
+    expect(await callOf('follow', '--team', 'Copa', 'Libertadores')).toEqual([undefined, { team: 'Copa Libertadores' }]);
   });
 });
 
