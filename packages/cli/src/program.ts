@@ -4,7 +4,7 @@ import { resolveConfig, type RawGlobalOpts } from './config';
 import { readCursorPayloadBounded } from './cursorPayload';
 import { rootHelp } from './help';
 import { makeT } from './i18n';
-import { followWords, type FollowWords, joinWords, positiveInteger } from './options';
+import { followWords, type FollowWords, givenValue, joinWords, positiveInteger } from './options';
 import { TAGLINE } from './tagline';
 import {
   cmdAmbient,
@@ -68,16 +68,17 @@ export function buildProgram(): Command {
     .name('claudinho')
     .description(`${TAGLINE}\n${DISCLAIMER}`)
     .version(VERSION, '-v, --version')
-    .option('--lang <code>', 'language: en, es, pt, fr')
-    .option('--tz <zone>', 'IANA timezone, e.g. America/Mexico_City')
+    .option('--lang <code>', 'language: en, es, pt, fr', givenValue)
+    .option('--tz <zone>', 'IANA timezone, e.g. America/Mexico_City', givenValue)
     .option('--json', 'output JSON (for scripting)')
     .option('--no-color', 'disable ANSI colors')
     .option(
       '-c, --competition <alias|slug>',
       'the competition: an alias such as premier-league, its name ("Premier League") or a short form (epl), or an ESPN slug such as eng.1 (else $CLAUDINHO_COMPETITION, else the one saved with `claudinho follow`)',
+      givenValue,
     )
-    .option('--source <name>', 'live data provider (advanced)')
-    .option('--flavor <level>', 'commentary flair: off, subtle, full (default: full)')
+    .option('--source <name>', 'live data provider (advanced)', givenValue)
+    .option('--flavor <level>', 'commentary flair: off, subtle, full (default: full)', givenValue)
     .option('--no-markets', 'hide prediction-market signals (informational only)');
 
   // The root's help is grouped (`help.ts`); a command's own help stays commander's.

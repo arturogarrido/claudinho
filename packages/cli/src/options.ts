@@ -13,6 +13,18 @@ export function positiveInteger(value: string): number {
 }
 
 /**
+ * A global option's value, as typed. One that starts as an option does (`--`,
+ * or a dash and a letter) is the next option, taken because this one's value
+ * is missing (`--lang $LOCALE --team=Mexico`, the variable unset): refused as
+ * {@link positiveInteger} refuses, so `follow` never saves a choice without the
+ * team that was typed. A zone may start with a dash (`--tz -08:00`).
+ */
+export function givenValue(value: string): string {
+  if (/^-[-a-z]/i.test(value)) throw new InvalidArgumentError('The value is missing.');
+  return value;
+}
+
+/**
  * The arguments the parser reads (`index.ts`). A lone `#` ends them: an
  * interactive zsh, macOS's shell as it ships, hands a pasted line's `# comment`
  * to the command, and its words are nobody's name.
