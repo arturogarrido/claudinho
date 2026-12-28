@@ -58,14 +58,14 @@ describe('a team typed as several words is the call its quoted form makes', () =
     expect(await callOf(...quoted)).toEqual(expected);
   });
 
-  it.each([
-    [['follow', 'laliga', '--team=Real', 'Madrid'], ['laliga', { team: 'Real Madrid' }]],
-    [['follow', '--team=Arsenal', 'premier-league'], ['premier-league', { team: 'Arsenal' }]],
-    [['follow', '--also=Champions', 'League', '--team=Real', 'Madrid'], [undefined, { also: 'Champions League', team: 'Real Madrid' }]],
-    [['follow', '--drop=Champions', 'League'], [undefined, { drop: 'Champions League' }]],
-    [['follow', 'laliga', '--team='], ['laliga', { team: '' }]],
-  ])('an option written with `=`: %j', async (words, expected) => {
-    expect(await callOf(...words)).toEqual(expected);
+  it('an option written with `=` takes the one word written with it, as every option does', async () => {
+    expect(await callOf('follow', 'laliga', '--team=Real Madrid')).toEqual(['laliga', { team: 'Real Madrid' }]);
+    expect(await callOf('follow', '--team=Arsenal', 'premier-league')).toEqual(['premier-league', { team: 'Arsenal' }]);
+    // The next word is the command's: a competition nobody has, refused.
+    expect(await callOf('follow', 'laliga', '--team=Real', 'Madrid')).toEqual(['laliga Madrid', { team: 'Real' }]);
+    // After an option that lost its value (`--lang $UNSET`) it is that value, and never `--drop` with the next word loose.
+    expect(await callOf('follow', '--lang', '--drop=off')).toEqual([undefined, {}]);
+    expect(await callOf('follow', '--drop=--json', 'world-cup')).toEqual(['world-cup', { drop: '--json' }]);
   });
 
   it('a word that is no part of a name is part of the query, never dropped', async () => {
@@ -111,11 +111,11 @@ describe('the competition after `--team <name>`', () => {
   });
 
   it.each([
-    // "Club World Cup" is a competition, and so is the last word alone: the last word is the one typed.
-    [['follow', '--team', 'Athletic', 'Club', 'world-cup'], ['world-cup', { team: 'Athletic Club' }]],
-    [['follow', '--team', 'Athletic', 'Club', 'laliga'], ['laliga', { team: 'Athletic Club' }]],
+    [['follow', '--team', 'Jamaica', 'Concacaf', 'Nations-League'], ['Concacaf Nations-League', { team: 'Jamaica' }]],
+    [['follow', '--team', 'Chelsea', 'Club', 'world-cup'], ['Club world-cup', { team: 'Chelsea' }]],
     [['follow', '--team', 'Boca', 'Juniors', 'Copa', 'Libertadores'], ['Copa Libertadores', { team: 'Boca Juniors' }]],
-  ])('a last word that names a competition is that competition: %j', async (words, expected) => {
+    [['follow', '--team', 'Athletic', 'Club', 'laliga'], ['laliga', { team: 'Athletic Club' }]],
+  ])('the longest tail, also when its last word names another one: %j', async (words, expected) => {
     expect(await callOf(...words)).toEqual(expected);
   });
 

@@ -12,22 +12,14 @@ export function positiveInteger(value: string): number {
   return n;
 }
 
-/** `follow`'s options that hold a name, written with `=` (`--team=Real`). */
-const NAME_OPTION = /^(--(?:team|also|drop))=(.*)$/s;
-
 /**
- * The arguments as typed, made ready for the parser (`index.ts` parses these).
- * A lone `#` ends them: an interactive zsh, macOS's shell as it ships, hands a
- * pasted line's `# comment` to the command, and its words are nobody's name.
- * `--team=Real Madrid` becomes `--team Real Madrid`: the parser gives an
- * option written with `=` that one word, and the next ones to the command.
+ * The arguments the parser reads (`index.ts`). A lone `#` ends them: an
+ * interactive zsh, macOS's shell as it ships, hands a pasted line's `# comment`
+ * to the command, and its words are nobody's name.
  */
 export function typedArgs(argv: readonly string[]): string[] {
   const comment = argv.indexOf('#');
-  return (comment < 0 ? argv : argv.slice(0, comment)).flatMap((arg) => {
-    const [, option, value] = NAME_OPTION.exec(arg) ?? [];
-    return option !== undefined && value !== undefined ? [option, value] : [arg];
-  });
+  return comment < 0 ? [...argv] : argv.slice(0, comment);
 }
 
 /**
@@ -50,26 +42,16 @@ function savedName(words: readonly string[] | undefined): string | undefined {
   return words?.some((w) => w.trim() === '') ? '' : joinWords(words);
 }
 
-/** The slug of the competition these words name, or `off`, which `follow` refuses beside a team. */
-function competitionIn(words: readonly string[]): string | undefined {
-  const typed = words.join(' ');
-  if (typed === 'off') return typed;
-  const named = competitionValue(typed);
-  return named && ('row' in named ? named.row.slug : named.raw);
-}
-
 /**
- * Where the competition starts among the words after `--team`, or -1 (0: they
- * all name one, so none is typed beside the team's). When the
- * last word names one by itself it is that one (`Athletic Club world-cup` is
- * the World Cup, never the Club World Cup), in its longest spelling (`Copa
- * Libertadores`); else the longest tail that names one (`Serie A`).
+ * Where the competition starts among the words after `--team`: the longest tail
+ * of them that names one (`Serie A`, `premier-league`), or `off`, which `follow`
+ * refuses beside a team. -1 when no tail does, 0 when they all name one, which
+ * leaves no team beside it.
  */
 function competitionAt(words: readonly string[]): number {
-  const last = competitionIn(words.slice(-1));
   return words.findIndex((_, at) => {
-    const named = competitionIn(words.slice(at));
-    return named !== undefined && (last === undefined || named === last);
+    const tail = words.slice(at).join(' ');
+    return tail === 'off' || competitionValue(tail) !== undefined;
   });
 }
 
