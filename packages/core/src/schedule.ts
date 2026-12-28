@@ -101,8 +101,8 @@ export function fixturesByGroup(group: string, fixtures: Match[] = SCHEDULE): Ma
 
 /**
  * Eligible to be "the next match": the kickoff is still ahead AND the match is
- * still going to be played. ONE predicate for every selector (`next`, the
- * knockout-fixture cache, the market fixture, the refresher cadence; the
+ * still going to be played. ONE predicate for every selector (`next`
+ * on the bundle; off it, `canBeNext` in `live.ts`; the knockout-fixture cache, the market fixture, the refresher cadence; the
  * statusline countdown asks it for a kickoff strictly ahead and also names a
  * DUE fixture, the CLI's `isDue`) — a cancelled or postponed fixture keeps its kickoff, so
  * a time-only check advertised it as the next game (audit A07). Finished is
@@ -146,7 +146,9 @@ export function entryInLiveWindow(entry: ScheduleEntry, now: number): boolean {
  * How long after its kickoff a record read in play is still believed in play:
  * a record past it is a stale "in play" the provider never closed. The
  * refresher's hold (the CLI's schedule slice) and the next kickoff
- * (`readAhead`, `livePointer`) both use it.
+ * (`readAhead`, `livePointer`) both use it. `next` off the bundle uses it for
+ * a record still scheduled too: past it, the provider never moved the match on
+ * (`canBeNext` in `live.ts`).
  */
 export const IN_PLAY_HOLD_MS = 6 * 60 * 60_000;
 
