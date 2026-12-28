@@ -82,11 +82,19 @@ describe('follow with an option whose value it does not know changes nothing', (
     // `--lang $LOCALE laliga --team Arsenal`: the team would be pinned in the competition already saved.
     [['follow', '--lang', 'laliga', '--team', 'Arsenal']],
     [['follow', '--also', 'laliga', '--team', 'Barcelona', '--lang', 'xx']],
+    // Before the sentence that asks for a team: the option's value is what is wrong first.
+    [['follow', '--also', 'laliga', '--lang', 'xx']],
   ])('every form that writes: %j', async (argv) => {
     const { err, exit } = await run(...argv);
     expect(err).toContain('--lang cannot be "');
     expect(exit).toBe(1);
     expect(saved()).toBe(SAVED);
+  });
+
+  it('the value it repeats is bounded', async () => {
+    const { err } = await run('follow', 'laliga', '--flavor', 'x'.repeat(300));
+    expect(err).toContain(`--flavor cannot be "${'x'.repeat(39)}`);
+    expect(err).not.toContain('x'.repeat(41));
   });
 
   it('says it in the language of the environment', async () => {
