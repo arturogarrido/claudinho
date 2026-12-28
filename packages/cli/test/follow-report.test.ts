@@ -104,20 +104,22 @@ describe('one list of facts in every form: what the edge saw', () => {
     expect(j.override).toBeUndefined();
   });
 
-  it('a REFUSED flag on a write is reported, in the text and the JSON, with its source; the refused value is bounded', async () => {
+  it('a REFUSED flag stops a write and is reported by `follow` alone, in the text and the JSON, with its source; the refused value is bounded', async () => {
     const junk = `${'x'.repeat(300)}!`;
-    await cmdFollow('world-cup', {}, ctxOf({ competition: junk, json: true }));
+    await cmdFollow('world-cup', {}, ctxOf());
+    await expect(cmdFollow('laliga', {}, ctxOf({ competition: junk }))).rejects.toThrow(`--competition cannot be "${'x'.repeat(39)}`);
+    writes = [];
+    await cmdFollow(undefined, {}, ctxOf({ competition: junk, json: true }));
     let j = JSON.parse(text());
+    // The refused write changed nothing.
     expect(j.saved).toEqual({ version: 1, competition: 'fifa.world' });
     // The flag and the environment each sit in exactly one of `sources` (resolved) and `refused` (as given, bounded), under their own name.
     expect(Object.keys(j.refused)).toEqual(['flag']);
     expect(j.refused.flag.length).toBeLessThanOrEqual(40);
     expect(j.sources).toBeUndefined();
-    // The write is done and the environment is not set: the next command follows the saved choice
-    // (rule 39: `competition` is null only when the environment is refused too).
-    expect(j.competition).toMatchObject({ slug: 'fifa.world', chosenBy: 'saved' });
+    expect(j.competition).toBeNull();
     writes = [];
-    await cmdFollow('world-cup', {}, ctxOf({ competition: 'foo' }));
+    await cmdFollow(undefined, {}, ctxOf({ competition: 'foo' }));
     expect(text()).toMatch(/foo/);
     expect(text()).toMatch(/--competition/);
     // A refused environment: its own sentence says the environment is set.
@@ -223,13 +225,14 @@ describe('the environment has three states: unset, set, refused', () => {
     expect(j.sources).toBeUndefined();
     expect(j.refused).toEqual({ flag: 'bar', env: 'foo' });
     expect(j.saved).toEqual({ version: 1, competition: 'eng.1' });
-    // On a write under both: done, both refusals still named.
+    // A write under both: the flag's unknown value stops it. Without the flag it is done, the environment's refusal still named.
+    await expect(cmdFollow('serie-a', {}, ctxOf({ competition: 'bar' }))).rejects.toThrow('--competition cannot be "bar"');
     writes = [];
-    await cmdFollow('serie-a', {}, ctxOf({ competition: 'bar', json: true }));
+    await cmdFollow('serie-a', {}, ctxOf({ json: true }));
     j = JSON.parse(text());
     expect(j.saved).toEqual({ version: 1, competition: 'ita.1' });
     expect(j.competition).toBeNull();
-    expect(j.refused).toEqual({ flag: 'bar', env: 'foo' });
+    expect(j.refused).toEqual({ env: 'foo' });
     delete process.env.CLAUDINHO_COMPETITION;
   });
 

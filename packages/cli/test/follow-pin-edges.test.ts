@@ -187,12 +187,8 @@ describe('a refused environment, beside the main report suite', () => {
     expect(count('"bar"')).toBe(1);
     expect(count('"foo"')).toBe(1);
     expect(text().indexOf('"bar"')).toBeLessThan(text().indexOf('"foo"'));
-    // A write under both: the environment's refusal decides the next command (the headline), then the flag's.
-    writes = [];
-    await cmdFollow('laliga', {}, ctxWith({ competition: 'bar' }));
-    expect(count('"bar"')).toBe(1);
-    expect(count('"foo"')).toBe(1);
-    expect(text().indexOf('"foo"')).toBeLessThan(text().indexOf('"bar"'));
+    // A write under both is stopped by the flag's unknown value.
+    await expect(cmdFollow('laliga', {}, ctxWith({ competition: 'bar' }))).rejects.toThrow('--competition cannot be "bar"');
   });
 
   it('its sentence is said with no file too (after `off`, or none saved): the next command meets the refusal, file or not', async () => {

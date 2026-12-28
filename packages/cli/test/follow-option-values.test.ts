@@ -45,8 +45,8 @@ async function run(...argv: string[]): Promise<{ out: string; err: string; exit:
   let err = '';
   let exit = 0;
   const fetched = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('no network in this test'));
-  vi.spyOn(process.stdout, 'write').mockImplementation((text) => ((out += String(text)), true));
-  vi.spyOn(process.stderr, 'write').mockImplementation((text) => ((err += String(text)), true));
+  vi.spyOn(process.stdout, 'write').mockImplementation((text) => { out += String(text); return true; });
+  vi.spyOn(process.stderr, 'write').mockImplementation((text) => { err += String(text); return true; });
   vi.spyOn(process, 'exit').mockImplementation(((code?: number) => { exit = code ?? 0; }) as never);
   await buildProgram().parseAsync(typedArgs(argv), { from: 'user' });
   expect(fetched).not.toHaveBeenCalled();

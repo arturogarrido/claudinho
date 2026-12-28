@@ -4,7 +4,10 @@ import {
   type CompetitionSelection,
   configPath,
   type FlavorLevel,
+  isFlavorLevel,
+  isKnownSource,
   isLang,
+  isValidTimeZone,
   type Pin,
   pinUnder,
   readUserConfig,
@@ -70,6 +73,11 @@ export interface CliConfig {
   markets?: boolean;
   /** The user explicitly requested a `--lang` we don't support (for warnings). */
   langRequestedUnsupported?: string;
+  /**
+   * The first global option given a value it does not know, for `follow` to
+   * refuse to write beside it. Never the environment's.
+   */
+  unknownOption?: { readonly option: string; readonly value: string };
 }
 
 export interface RawGlobalOpts {
@@ -141,12 +149,33 @@ export function edgeSelection(opts: { competition?: string }, saved: UserConfigR
   return resolveCompetition(opts.competition, process.env.CLAUDINHO_COMPETITION, config?.competition);
 }
 
+/**
+ * The first option of the command line whose value it does not know. A value
+ * lost in the shell (`--lang $LOCALE`, unset) leaves the option with the next
+ * word of the command, and an unknown value is the one sign of that. An empty
+ * value is none given, as everywhere.
+ */
+function unknownOption(opts: RawGlobalOpts, selection: CompetitionSelection): CliConfig['unknownOption'] {
+  const given: ReadonlyArray<readonly [string, string | undefined, (value: string) => boolean]> = [
+    ['--lang', opts.lang, isLang],
+    ['--tz', opts.tz, isValidTimeZone],
+    ['--source', opts.source, isKnownSource],
+    ['--flavor', opts.flavor, isFlavorLevel],
+    ['--competition', opts.competition, () => selection.kind === 'selected'],
+  ];
+  for (const [option, value, knows] of given) {
+    if (value && !knows(value)) return { option, value };
+  }
+  return undefined;
+}
+
 export function resolveConfig(opts: RawGlobalOpts, saved = readSavedChoice()): CliConfig {
   // Flag an explicit --lang we can't honor, so the command can warn (mirrors tz).
   const langRequestedUnsupported =
     opts.lang && !isLang(opts.lang) ? opts.lang : undefined;
   // The ONE place the CLI decides the competition (see `edgeSelection`).
   const selection = edgeSelection(opts, saved.read);
+  const unknown = unknownOption(opts, selection);
   // A pin belongs to its competition (core `pinUnder`, MCP's rule too): it
   // applies whenever the selected competition is the one the file pins it in,
   // the main one or an extra entry's, whoever chose it.
@@ -166,5 +195,6 @@ export function resolveConfig(opts: RawGlobalOpts, saved = readSavedChoice()): C
     flavor: asFlavorLevel(opts.flavor ?? process.env.CLAUDINHO_FLAVOR),
     markets: pickMarkets(opts.markets),
     langRequestedUnsupported,
+    ...(unknown ? { unknownOption: unknown } : {}),
   };
 }
