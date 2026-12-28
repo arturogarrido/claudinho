@@ -7,8 +7,9 @@ import type { Match } from '../src/types';
 /**
  * Audit A07 (P2): a cancelled (or postponed) fixture whose kickoff is still in
  * the future must never be "the next match" — on any selector. ONE predicate,
- * `isUpcoming`, decides eligibility; every selector calls it (repro S11: a
- * future CANCELLED fixture was returned by `nextFixtureForTeam`).
+ * `isUpcoming`, decides eligibility; every selector calls it but `next` off the
+ * bundle, whose rule is `canBeNext` in `live.ts` (repro S11: a future CANCELLED
+ * fixture was returned by `nextFixtureForTeam`).
  */
 const NOW = new Date('2026-09-15T00:00:00Z');
 const home = { code: 'MEX', name: 'Mexico', flag: '🇲🇽' };
