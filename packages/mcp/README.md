@@ -134,7 +134,8 @@ records left out, when it is known). An empty answer then means nothing was read
 exists. In particular, a missing next match does not mean a team is out.
 
 **Off the World Cup.** `get_next_fixture` and `get_match` search from yesterday to 14 days ahead:
-an empty answer carrying `horizon` or `window` is about that span. Several teams matching one name
+an empty answer carrying `horizon` or `window` is about that span. `get_next_fixture` finds a team in
+the competition's table and those fixtures and, when they do not settle the name, in its team list. Several teams matching one name
 come back as `candidates`. When the schedule ahead was read whole, an empty `get_today` may carry
 `nextDay` (the next local day with a fixture, and its `count` when known), an empty `get_live` may
 carry `nextKickoff` (the next kickoff ahead, never a match in play; nothing while one may be in
