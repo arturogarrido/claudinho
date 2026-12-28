@@ -86,10 +86,10 @@ describe('a team typed as several words is the call its quoted form makes', () =
     });
   });
 
-  it('a value that is there is read as before, a time zone that starts with a dash included', async () => {
+  it('a value that is there is read as before, one with a dash inside or a time zone that starts with one included', async () => {
     const program = buildProgram();
-    await program.parseAsync(['next', 'Mexico', '--tz', '-08:00', '--lang=es', '--flavor', '', '-c', 'laliga', '--source', 'espn'], { from: 'user' });
-    expect(program.opts()).toMatchObject({ tz: '-08:00', lang: 'es', flavor: '', competition: 'laliga', source: 'espn' });
+    await program.parseAsync(['next', 'Mexico', '--tz', '-08:00', '--lang=es', '--flavor', '', '-c', 'premier-league', '--source', 'espn'], { from: 'user' });
+    expect(program.opts()).toMatchObject({ tz: '-08:00', lang: 'es', flavor: '', competition: 'premier-league', source: 'espn' });
     expect(cmdNext).toHaveBeenCalledTimes(1);
   });
 
