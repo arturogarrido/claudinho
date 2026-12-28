@@ -201,8 +201,8 @@ export function flairOpts(cfg: CliConfig, now: Date): FlairOpts {
  * the row's flair slot when the caller chose it for a list (core
  * `matchFlairs`: the cries, and no phrase twice in one list); without it the
  * line's own (`matchFlair`). `farDate` is set by a view of ONE match (`next`):
- * a scheduled kickoff 7 or more calendar days away, ahead or back, then says
- * its date (core `kickoffLabel`). A dated list never sets it (its header names
+ * a scheduled kickoff 7 or more calendar days away, ahead or back, or past its
+ * live window, then says its date (core `kickoffLabel`). A dated list never sets it (its header names
  * the day).
  */
 export function matchLine(

@@ -181,7 +181,8 @@ function windowElapsed(m: Match, nowMs: number): boolean {
  * on. Such a line says its kickoff and nothing relative to now: no countdown,
  * no "(now)", no phrase of a match to come; a view of one match adds its date
  * (`kickoffLabel`). It does not say the match was played: the record does not
- * know, and a long delay (ESPN's "delayed" is SCHEDULED here) is one too.
+ * know, and a match delayed for hours that the provider still lists as not
+ * started is such a record too.
  */
 export function kickoffPassed(m: Match, now: Date): boolean {
   return m.status === 'SCHEDULED' && windowElapsed(m, now.getTime());

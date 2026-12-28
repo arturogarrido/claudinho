@@ -30,4 +30,6 @@ The `offline:` line above, run by `packages/core/test/verify-cli.test.ts`.
 - The horizon is the answer's own sentence, not a verdict (replay).
 - The kickoff is said once, on the match line: its weekday and time within 6 calendar days (in the viewer's zone),
   its date too from 7 days on; the line below is the stage (none for a group match) and the countdown (pinned by
-  `packages/cli/test/relative-day.test.ts` and `packages/core/test/day-arg.test.ts`, on pinned clocks).
+  `packages/cli/test/relative-day.test.ts` and `packages/core/test/day-arg.test.ts`, on pinned clocks). A match still
+  scheduled past its live window (140 minutes, 200 for a knockout tie) says its date whatever the distance, with no
+  countdown and no phrase (pinned by `packages/cli/test/kickoff-passed.test.ts`).

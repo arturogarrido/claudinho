@@ -138,6 +138,15 @@ describe('next: a match the provider still calls scheduled', () => {
     expect(phrases('en', text)).toEqual([]);
   });
 
+  it("the date is the viewer's zone's, on both", async () => {
+    // 14:00 UTC on Saturday is 03:00 on Sunday in Auckland.
+    const over = { competition: 'mex.1', tz: 'Pacific/Auckland' };
+    const next = await run(() => cmdNext('Necaxa', ctx(feed(fixture('REGULAR')), '2026-10-11T12:00:00Z', over)));
+    expect(block(next)[0]).toBe('Necaxa  vs  Puebla  Sun, Oct 11, 03:00');
+    const match = await run(() => cmdMatch('800000730', ctx(feed(fixture('REGULAR')), '2026-10-11T12:00:00Z', over)));
+    expect(match).toContain('Kickoff Sun, Oct 11, 03:00');
+  });
+
   it('half an hour after kickoff it still says "now", with its phrase', async () => {
     const text = await ask('REGULAR', '2026-10-10T14:30:00Z');
     expect(text).toContain(' · now');

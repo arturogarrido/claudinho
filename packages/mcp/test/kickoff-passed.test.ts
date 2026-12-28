@@ -88,11 +88,28 @@ describe('the tools, when all there is of a past match is its kickoff', () => {
     }
   });
 
+  it('get_today on the eve of that day keeps its countdowns and its phrases', async () => {
+    const eve = new Date('2026-06-13T12:00:00Z');
+    const r = await toolGetToday({ date: '2026-06-14', tz: 'UTC', competition: 'world-cup', adapter: worldCupDown(), now: eve, lang: 'en', flavor: 'full' });
+    expect(r.text).toContain('Sun 01:00 (in 13h0m)');
+    expect(phrases('en', r.text).length).toBeGreaterThan(0);
+  });
+
   it("get_match keeps the date, and drops the \"(now)\"", async () => {
     // Haiti and Scotland have no rally cry, so the slot is the phrase's.
     const r = await toolGetMatch({ id: '760418', tz: 'UTC', competition: 'world-cup', adapter: worldCupDown(), now, lang: 'en', flavor: 'full' });
     expect(r.text).toContain('Haiti vs Scotland 🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F} — Sun, Jun 14, 01:00 · Group C');
     expect(phrases('en', r.text)).toEqual([]);
+    const eve = await toolGetMatch({ id: '760418', tz: 'UTC', competition: 'world-cup', adapter: worldCupDown(), now: new Date('2026-06-13T12:00:00Z'), lang: 'en', flavor: 'full' });
+    expect(eve.text).toContain(' — Sun 01:00 (in 13h0m) · Group C');
+    expect(phrases('en', eve.text)).toHaveLength(1);
+  });
+
+  it("the date of a passed kickoff is the viewer's zone's", async () => {
+    const said = async (tz: string) =>
+      (await toolGetMatch({ id: '760418', tz, competition: 'world-cup', adapter: worldCupDown(), now: new Date('2026-06-14T04:00:00Z'), lang: 'en', flavor: 'full' })).text;
+    expect(await said('UTC')).toContain(' — Sun, Jun 14, 01:00 · Group C');
+    expect(await said('America/Los_Angeles')).toContain(' — Sat, Jun 13, 18:00 · Group C');
   });
 
   it("get_next_fixture: yesterday's match the provider still calls scheduled is not on now; one just kicked off is", async () => {

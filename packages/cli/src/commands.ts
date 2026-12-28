@@ -1048,7 +1048,7 @@ function nextRows(answer: NextAnswer, t: Translator, c: Painter, now: Date): str
   }
   const flags = flagsEnabled();
   // One row: its columns are measured on it, like a list's. One match, so a
-  // far kickoff says its date (core `kickoffLabel`, from the request's clock).
+  // far or a passed kickoff says its date (core `kickoffLabel`, from the request's clock).
   rows.push(
     matchLine(fixture, cfg, t, c, now, flags, homeColumn([fixture], flags), midColumn([fixture]), awayColumn([fixture], flags), undefined, true),
   );
@@ -1991,7 +1991,7 @@ function matchAnswerRows(
   // The status (strong) and the kickoff behind its localized word; a match
   // not started has no status word, so the kickoff part alone.
   const word = statusWord(match, t);
-  // One match: a far kickoff says its date (core `kickoffLabel`, from the request's clock).
+  // One match: a far or a passed kickoff says its date (core `kickoffLabel`, from the request's clock).
   const kickoff: MatchPart = { text: `${t('match.kickoff')} ${kickoffLabel(match.kickoff, { tz: cfg.tz, locale: cfg.lang, now, passed: kickoffPassed(match, now) })}`, style: 'dim' };
   if (word) row('status', { text: '  ' }, { text: word, style: 'strong' }, { text: ' · ', style: 'dim' }, kickoff);
   else row('status', { text: '  ' }, kickoff);
