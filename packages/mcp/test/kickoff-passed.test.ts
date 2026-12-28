@@ -15,19 +15,20 @@ import { toolGetMatch, toolGetNextFixture, toolGetToday } from '../src/tools';
 const LANGS = ['en', 'es', 'pt', 'fr'];
 const phrases = (lang: string, text: string) => (FLAVOR_BANKS[lang]?.scheduled ?? []).filter((p) => text.includes(p));
 
-async function fixturesOn(date: string): Promise<string> {
+async function asked<T>(ask: (client: Client) => Promise<T>): Promise<T> {
   const server = buildServer();
   const client = new Client({ name: 'kickoff-passed', version: '1' });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(a), client.connect(b)]);
   try {
-    const r = await client.readResource({ uri: `fixtures://${date}` });
-    return (r.contents[0] as { text: string }).text;
+    return await ask(client);
   } finally {
     await client.close();
     await server.close();
   }
 }
+const fixturesOn = (date: string): Promise<string> =>
+  asked(async (client) => ((await client.readResource({ uri: `fixtures://${date}` })).contents[0] as { text: string }).text);
 /** The server's own clock, for a resource read: it takes the wall clock. */
 function clockAt(iso: string): void {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -175,5 +176,16 @@ describe('the tools, when all there is of a past match is its kickoff', () => {
     const justOn = await ask('2026-10-10T14:30:00Z');
     expect(justOn.text).toContain('Necaxa vs Puebla — Sat 14:00 (now) · League');
     expect(phrases('en', justOn.text)).toHaveLength(1);
+  });
+});
+
+describe('what an agent reads before it asks', () => {
+  it('get_next_fixture says which match it passes over, and fixtures:// the zone of its kickoffs', async () => {
+    const { tools, resourceTemplates } = await asked(async (client) => ({
+      tools: (await client.listTools()).tools,
+      resourceTemplates: (await client.listResourceTemplates()).resourceTemplates,
+    }));
+    expect(tools.find((x) => x.name === 'get_next_fixture')?.description).toMatch(/still listed as scheduled more than 6 hours after its kickoff is passed over/);
+    expect(resourceTemplates.find((x) => x.uriTemplate === 'fixtures://{date}')?.description).toMatch(/kickoffs in UTC/);
   });
 });
