@@ -280,7 +280,7 @@ export type ClubResolution =
 /**
  * Resolve a club's name or code against a competition's roster, with the
  * schedule ahead as POSITIVE evidence: a club found there is known, absence
- * from fourteen days proves nothing. One function for the CLI and MCP.
+ * from the span (yesterday to 14 days ahead) proves nothing. One function for the CLI and MCP.
  *
  * The candidates are `Team`s, never `allTeams` (which keeps three-letter codes
  * only and one team per code: a real club is `O&M`, and two Libertadores clubs
