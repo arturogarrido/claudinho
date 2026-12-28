@@ -1,8 +1,8 @@
 /**
  * A match whose kickoff has passed is never announced as one to come (core
  * `kickoffPassed`): `today` and `match` on the bundled record when the live read
- * failed, and `next` on a match the provider still calls scheduled the day
- * after. A rally cry stays, and so do the phrase and the countdown while the
+ * failed, and `next` on a match the provider still calls scheduled hours
+ * after; the day after, `next` answers with the club's match after it. A rally cry stays, and so do the phrase and the countdown while the
  * match can still be on.
  */
 import { EspnAdapter, FakeMarketProvider, FLAVOR_BANKS, type Match, type ProviderAdapter } from '@claudinho/core';
@@ -112,7 +112,7 @@ describe('next: a match the provider still calls scheduled', () => {
     return lines.slice(row, end).map((l) => l.trim().replace(/ {2,}/g, '  '));
   };
 
-  it('the day after its kickoff: its date, its stage alone under the line, no "now" and no phrase', async () => {
+  it('five hours after its kickoff: its date, its stage alone under the line, no "now" and no phrase', async () => {
     const said: Record<string, string[]> = {
       en: ['Necaxa  vs  Puebla  Sat, Oct 10, 14:00', 'League'],
       es: ['Necaxa  vs  Puebla  sáb, 10 oct, 14:00', 'Liga'],
@@ -120,7 +120,7 @@ describe('next: a match the provider still calls scheduled', () => {
       fr: ['Necaxa  vs  Puebla  sam. 10 oct., 14:00', 'Championnat'],
     };
     for (const lang of ['en', 'es', 'pt', 'fr']) {
-      expect(block(await ask('REGULAR', '2026-10-11T12:00:00Z', lang)), lang).toEqual(said[lang]);
+      expect(block(await ask('REGULAR', '2026-10-10T19:00:00Z', lang)), lang).toEqual(said[lang]);
     }
   });
 
@@ -129,7 +129,19 @@ describe('next: a match the provider still calls scheduled', () => {
   });
 
   it('with no stage to say, its line stands alone', async () => {
-    expect(block(await ask('GROUP', '2026-10-11T12:00:00Z'))).toEqual(['Necaxa  vs  Puebla  Sat, Oct 10, 14:00']);
+    expect(block(await ask('GROUP', '2026-10-10T19:00:00Z'))).toEqual(['Necaxa  vs  Puebla  Sat, Oct 10, 14:00']);
+  });
+
+  it("the day after, it is passed over: the club's match after it, with its countdown", async () => {
+    const ahead: Match = { ...fixture('REGULAR'), id: '800000731', kickoff: '2026-10-17T14:00:00.000Z', away: { code: 'TOL', name: 'Toluca', id: 'espn:223' } };
+    const both: ProviderAdapter = { ...feed(fixture('REGULAR')), async fetchWindow() { return [fixture('REGULAR'), ahead]; } };
+    const at = (json: boolean) => run(() => cmdNext('Necaxa', ctx(both, '2026-10-11T12:00:00Z', { competition: 'mex.1', json })));
+    const text = await at(false);
+    expect(text).toContain('Next up for Necaxa');
+    expect(text).toMatch(/Necaxa +vs +Toluca +Sat 14:00/);
+    expect(text).toContain('League · in 6d2h');
+    expect(text).not.toContain('Puebla');
+    expect(JSON.parse(await at(true)).fixture.id).toBe('800000731');
   });
 
   it('match <id> says its date too', async () => {
@@ -141,9 +153,9 @@ describe('next: a match the provider still calls scheduled', () => {
   it("the date is the viewer's zone's, on both", async () => {
     // 14:00 UTC on Saturday is 03:00 on Sunday in Auckland.
     const over = { competition: 'mex.1', tz: 'Pacific/Auckland' };
-    const next = await run(() => cmdNext('Necaxa', ctx(feed(fixture('REGULAR')), '2026-10-11T12:00:00Z', over)));
+    const next = await run(() => cmdNext('Necaxa', ctx(feed(fixture('REGULAR')), '2026-10-10T19:00:00Z', over)));
     expect(block(next)[0]).toBe('Necaxa  vs  Puebla  Sun, Oct 11, 03:00');
-    const match = await run(() => cmdMatch('800000730', ctx(feed(fixture('REGULAR')), '2026-10-11T12:00:00Z', over)));
+    const match = await run(() => cmdMatch('800000730', ctx(feed(fixture('REGULAR')), '2026-10-10T19:00:00Z', over)));
     expect(match).toContain('Kickoff Sun, Oct 11, 03:00');
   });
 
