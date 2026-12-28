@@ -6,6 +6,8 @@
  * over, and what each command is CALLED with is read: the same call as the
  * quoted form's, so everything the command does below it is the same answer.
  */
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { competitionValue, SUPPORTED } from '@claudinho/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../src/commands', async (importActual) => ({
@@ -16,6 +18,7 @@ vi.mock('../src/commands', async (importActual) => ({
   cmdFollow: vi.fn(),
 }));
 import { cmdFollow, cmdMarkets, cmdNext, cmdTeam } from '../src/commands';
+import { typedArgs } from '../src/options';
 import { buildProgram } from '../src/program';
 
 const SPIES = { next: cmdNext, team: cmdTeam, markets: cmdMarkets, follow: cmdFollow } as const;
@@ -34,7 +37,7 @@ afterEach(() => {
 async function callOf(...argv: string[]): Promise<unknown[]> {
   const spy = vi.mocked(SPIES[argv[0] as keyof typeof SPIES]);
   spy.mockClear();
-  await buildProgram().parseAsync(argv, { from: 'user' });
+  await buildProgram().parseAsync(typedArgs(argv), { from: 'user' });
   expect(spy, argv.join(' ')).toHaveBeenCalledTimes(1);
   return (spy.mock.calls[0] as unknown[]).slice(0, -1);
 }
@@ -53,6 +56,16 @@ describe('a team typed as several words is the call its quoted form makes', () =
   ])('%j', async (words, quoted, expected) => {
     expect(await callOf(...words)).toEqual(expected);
     expect(await callOf(...quoted)).toEqual(expected);
+  });
+
+  it.each([
+    [['follow', 'laliga', '--team=Real', 'Madrid'], ['laliga', { team: 'Real Madrid' }]],
+    [['follow', '--team=Arsenal', 'premier-league'], ['premier-league', { team: 'Arsenal' }]],
+    [['follow', '--also=Champions', 'League', '--team=Real', 'Madrid'], [undefined, { also: 'Champions League', team: 'Real Madrid' }]],
+    [['follow', '--drop=Champions', 'League'], [undefined, { drop: 'Champions League' }]],
+    [['follow', 'laliga', '--team='], ['laliga', { team: '' }]],
+  ])('an option written with `=`: %j', async (words, expected) => {
+    expect(await callOf(...words)).toEqual(expected);
   });
 
   it('a word that is no part of a name is part of the query, never dropped', async () => {
@@ -97,6 +110,15 @@ describe('the competition after `--team <name>`', () => {
     }
   });
 
+  it.each([
+    // "Club World Cup" is a competition, and so is the last word alone: the last word is the one typed.
+    [['follow', '--team', 'Athletic', 'Club', 'world-cup'], ['world-cup', { team: 'Athletic Club' }]],
+    [['follow', '--team', 'Athletic', 'Club', 'laliga'], ['laliga', { team: 'Athletic Club' }]],
+    [['follow', '--team', 'Boca', 'Juniors', 'Copa', 'Libertadores'], ['Copa Libertadores', { team: 'Boca Juniors' }]],
+  ])('a last word that names a competition is that competition: %j', async (words, expected) => {
+    expect(await callOf(...words)).toEqual(expected);
+  });
+
   it('a competition named elsewhere is the one: the words after `--team` are all the team', async () => {
     expect(await callOf('follow', 'laliga', '--team', 'Arsenal', 'epl')).toEqual(['laliga', { team: 'Arsenal epl' }]);
     expect(await callOf('follow', '--also', 'laliga', '--team', 'Arsenal', 'epl')).toEqual([undefined, { also: 'laliga', team: 'Arsenal epl' }]);
@@ -120,5 +142,40 @@ describe('nothing typed, and an empty value, are what they were', () => {
     [['follow', '--also', '', '--team', 'Arsenal'], [undefined, { also: '', team: 'Arsenal' }]],
   ])('%j', async (words, expected) => {
     expect(await callOf(...words)).toEqual(expected);
+  });
+});
+
+/** An unset shell variable is an empty word: `follow` refuses an empty value, so a name that holds one is that. */
+describe('a blank word among `follow`\'s is an empty value, never dropped and never joined', () => {
+  it.each([
+    [['follow', '', 'laliga'], ['', {}]],
+    [['follow', 'laliga', ''], ['', {}]],
+    [['follow', ' ', 'laliga'], ['', {}]],
+    [['follow', '--team', 'Chelsea', ''], [undefined, { team: '' }]],
+    [['follow', '--team', '', 'Chelsea'], [undefined, { team: '' }]],
+    [['follow', '--team', 'Chelsea', '', 'laliga'], ['laliga', { team: '' }]],
+    [['follow', '--also', 'laliga', '', '--team', 'Barcelona'], [undefined, { also: '', team: 'Barcelona' }]],
+    [['follow', '--also', 'laliga', '--team', 'Barcelona', ''], [undefined, { also: 'laliga', team: '' }]],
+    [['follow', '--drop', '', 'laliga'], [undefined, { drop: '' }]],
+  ])('%j', async (words, expected) => {
+    expect(await callOf(...words)).toEqual(expected);
+  });
+});
+
+/** zsh, interactive as macOS ships it, hands a pasted line's `# comment` to the command. */
+describe('a pasted comment ends the arguments', () => {
+  it.each([
+    [['follow', 'premier-league', '--team', 'Arsenal', '#', 'the', 'main', 'competition'], ['premier-league', { team: 'Arsenal' }]],
+    [['follow', '--also', 'laliga', '--team', 'Barcelona', '#', 'and', '--drop', 'it'], [undefined, { also: 'laliga', team: 'Barcelona' }]],
+    [['next', '#', 'the', 'next', 'match'], [undefined]],
+    [['next', 'Real', 'Madrid', '#', 'a', 'note'], ['Real Madrid']],
+  ])('%j', async (words, expected) => {
+    expect(await callOf(...words)).toEqual(expected);
+  });
+
+  it('the built binary reads its arguments so', () => {
+    const cli = fileURLToPath(new URL('../dist/index.js', import.meta.url));
+    const out = execFileSync(process.execPath, [cli, '--no-color', 'team', 'South', 'Korea', '#', 'a', 'note'], { encoding: 'utf8' });
+    expect(out).toContain('South Korea  KOR');
   });
 });
