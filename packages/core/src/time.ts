@@ -145,8 +145,8 @@ export function countdown(iso: string, from: Date): string {
 /**
  * The countdown as the reader's phrase, ONE rule for every localized line that
  * says it (CLI `next`, the MCP match line): "in 3d4h" (`next.in`), or, for a
- * kickoff that has passed (a stale record, the bundle's skeleton during an
- * outage), the language's own word for now (`countdown.now`), never the
+ * kickoff that has passed (a line stops asking once the match's live window has
+ * gone by, `kickoffPassed`), the language's own word for now (`countdown.now`), never the
  * English word inside a translated "in". Relative to the REQUEST's clock
  * (`from`), the one every other read of the request takes and every caller
  * passes: the wall clock is never read here.
@@ -273,11 +273,13 @@ export const FAR_KICKOFF_DAYS = 7;
  * time ("Sat, Nov 21, 09:30") from {@link FAR_KICKOFF_DAYS} on in either
  * direction (a match played three weeks ago is as ambiguous by its weekday as
  * one three weeks ahead), the days counted in the viewer's zone from the
- * request's clock (`now`, required). A dated list does not ask it: its header
- * names the day.
+ * request's clock (`now`, required). `passed` (`kickoffPassed`: a match still
+ * scheduled past its live window) says the date whatever the distance: with no
+ * "now" beside it, yesterday's weekday would read as next week's. A dated list
+ * does not ask it: its header names the day.
  */
-export function kickoffLabel(iso: string, opts: { tz?: string; locale?: string; now: Date }): string {
+export function kickoffLabel(iso: string, opts: { tz?: string; locale?: string; now: Date; passed?: boolean }): string {
   const days = calendarDaysUntil(iso, opts.now, opts.tz);
   const far = days !== undefined && Math.abs(days) >= FAR_KICKOFF_DAYS;
-  return formatKickoff(iso, { tz: opts.tz, locale: opts.locale, date: far });
+  return formatKickoff(iso, { tz: opts.tz, locale: opts.locale, date: far || opts.passed === true });
 }

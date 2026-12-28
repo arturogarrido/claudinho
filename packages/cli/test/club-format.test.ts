@@ -179,7 +179,7 @@ describe('"¿Y si sí?" is Mexico\'s, by identity and competition', () => {
     updatedAt: '2026-06-11T20:07Z',
     ...over,
   });
-  const line = (m: Match, competition: string) => matchLine(m, cfg({ competition }), makeT('en'), painterFor(cfg({ competition })));
+  const line = (m: Match, competition: string) => matchLine(m, cfg({ competition }), makeT('en'), painterFor(cfg({ competition })), NOW);
 
   it('the bundle\'s Mexico (no id) and Mexico by its id in a nations competition', () => {
     expect(line(live({ code: 'MEX', name: 'Mexico', flag: '🇲🇽' }), 'fifa.world')).toContain('¿Y si sí?');

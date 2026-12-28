@@ -5,6 +5,7 @@
  * `@ts-expect-error` whose error disappears (the parameter made optional again)
  * is itself the error.
  */
+import { matchFlair, matchFlairs } from '../src/flavor';
 import { marketRelevant } from '../src/markets/normalize';
 import { countdown, countdownPhrase, kickoffLabel, resolveDayArg } from '../src/time';
 import type { Match } from '../src/types';
@@ -23,4 +24,13 @@ export function refused(): void {
 export function refusedGate(m: Match): boolean {
   // @ts-expect-error the clock is required: a market relevance gate without one would judge by the wall clock
   return marketRelevant(m);
+}
+
+export function refusedFlair(m: Match): void {
+  // @ts-expect-error the clock is required: a phrase chosen without one would announce a match long gone
+  matchFlair(m, { level: 'full' });
+  // @ts-expect-error the clock is required: the phrases of a list too
+  matchFlairs([m]);
+  // @ts-expect-error the clock is required: options without one are refused for a list on its own
+  matchFlairs([m], { level: 'full' });
 }

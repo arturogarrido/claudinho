@@ -1,0 +1,151 @@
+/**
+ * A match whose kickoff has passed is never "(now)" in the server's text, nor
+ * a match to come (core `kickoffPassed`): the `fixtures://` list, whose bundled
+ * records hold no result, and the tools' lines when the live read failed or the
+ * provider still calls a past match scheduled. Inside the match's live window
+ * "(now)" stays, and before kickoff the countdown and the phrase do.
+ */
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { EspnAdapter, FLAVOR_BANKS, formatKickoff, type Match, type ProviderAdapter, t } from '@claudinho/core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { buildServer } from '../src/server';
+import { toolGetMatch, toolGetNextFixture, toolGetToday } from '../src/tools';
+
+const LANGS = ['en', 'es', 'pt', 'fr'];
+const phrases = (lang: string, text: string) => (FLAVOR_BANKS[lang]?.scheduled ?? []).filter((p) => text.includes(p));
+
+async function fixturesOn(date: string): Promise<string> {
+  const server = buildServer();
+  const client = new Client({ name: 'kickoff-passed', version: '1' });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(a), client.connect(b)]);
+  try {
+    const r = await client.readResource({ uri: `fixtures://${date}` });
+    return (r.contents[0] as { text: string }).text;
+  } finally {
+    await client.close();
+    await server.close();
+  }
+}
+/** The server's own clock, for a resource read: it takes the wall clock. */
+function clockAt(iso: string): void {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(iso));
+}
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('fixtures://{date}: the bundled list, which holds no result', () => {
+  // The list prints a kickoff in the server's zone: its CLAUDINHO_TZ, else the machine's.
+  const OPENER = `• 🇲🇽 Mexico vs South Africa 🇿🇦 — ${formatKickoff('2026-06-11T19:00:00Z', {})}`;
+  const PLACE = ' · Group A · Estadio Banorte, Mexico City, Mexico';
+
+  it('a match played months ago: its kickoff, its group and its venue, and nothing else', async () => {
+    clockAt('2026-12-27T22:00:00Z');
+    expect(await fixturesOn('2026-06-11')).toBe(`World Cup\n${OPENER}${PLACE}`);
+  });
+
+  it('no date of the tournament says "(now)" once it is over', async () => {
+    clockAt('2026-12-27T22:00:00Z');
+    for (const day of ['2026-06-14', '2026-06-28', '2026-07-19']) {
+      const text = await fixturesOn(day);
+      expect(text, day).toContain(' vs ');
+      expect(text, day).not.toContain('(');
+      expect(phrases('en', text), day).toEqual([]);
+    }
+  });
+
+  it('before kickoff it counts down with its phrase, and inside the window it says "(now)"', async () => {
+    clockAt('2026-06-11T17:00:00Z');
+    const before = await fixturesOn('2026-06-11');
+    expect(before).toContain(`${OPENER} (in 2h0m)${PLACE} — `);
+    expect(phrases('en', before)).toHaveLength(1);
+    clockAt('2026-06-11T20:00:00Z');
+    expect(await fixturesOn('2026-06-11')).toContain(`${OPENER} (now)${PLACE} — `);
+  });
+});
+
+const worldCupDown = () =>
+  new EspnAdapter({
+    competition: 'fifa.world',
+    fetchImpl: (async () => {
+      throw new Error('offline');
+    }) as unknown as typeof fetch,
+  }) as ProviderAdapter;
+
+describe('the tools, when all there is of a past match is its kickoff', () => {
+  const now = new Date('2026-12-27T22:00:00Z');
+
+  it('get_today on a day of the tournament with the feed down, in every language', async () => {
+    for (const lang of LANGS) {
+      const r = await toolGetToday({ date: '2026-06-14', tz: 'UTC', competition: 'world-cup', adapter: worldCupDown(), now, lang, flavor: 'full' });
+      expect((r.data as Record<string, unknown>).degraded, lang).toBe(true);
+      expect(r.text, lang).toContain('Haiti');
+      expect(r.text, lang).not.toContain(`(${t(lang, 'countdown.now')})`);
+      expect(phrases(lang, r.text), lang).toEqual([]);
+    }
+  });
+
+  it('get_today on the eve of that day keeps its countdowns and its phrases', async () => {
+    const eve = new Date('2026-06-13T12:00:00Z');
+    const r = await toolGetToday({ date: '2026-06-14', tz: 'UTC', competition: 'world-cup', adapter: worldCupDown(), now: eve, lang: 'en', flavor: 'full' });
+    expect(r.text).toContain('Sun 01:00 (in 13h0m)');
+    expect(phrases('en', r.text).length).toBeGreaterThan(0);
+  });
+
+  it("get_match keeps the date, and drops the \"(now)\"", async () => {
+    // Haiti and Scotland have no rally cry, so the slot is the phrase's.
+    const r = await toolGetMatch({ id: '760418', tz: 'UTC', competition: 'world-cup', adapter: worldCupDown(), now, lang: 'en', flavor: 'full' });
+    expect(r.text).toContain('Haiti vs Scotland 🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F} — Sun, Jun 14, 01:00 · Group C');
+    expect(phrases('en', r.text)).toEqual([]);
+    const eve = await toolGetMatch({ id: '760418', tz: 'UTC', competition: 'world-cup', adapter: worldCupDown(), now: new Date('2026-06-13T12:00:00Z'), lang: 'en', flavor: 'full' });
+    expect(eve.text).toContain(' — Sun 01:00 (in 13h0m) · Group C');
+    expect(phrases('en', eve.text)).toHaveLength(1);
+  });
+
+  it("the date of a passed kickoff is the viewer's zone's", async () => {
+    const said = async (tz: string) =>
+      (await toolGetMatch({ id: '760418', tz, competition: 'world-cup', adapter: worldCupDown(), now: new Date('2026-06-14T04:00:00Z'), lang: 'en', flavor: 'full' })).text;
+    expect(await said('UTC')).toContain(' — Sun, Jun 14, 01:00 · Group C');
+    expect(await said('America/Los_Angeles')).toContain(' — Sat, Jun 13, 18:00 · Group C');
+  });
+
+  it("get_next_fixture: yesterday's match the provider still calls scheduled is not on now; one just kicked off is", async () => {
+    // Two clubs with no rally cry, so the slot is the phrase's.
+    const fixture: Match = {
+      id: '800000730',
+      stage: 'REGULAR',
+      kickoff: '2026-10-10T14:00:00.000Z',
+      venue: 'Estadio Victoria',
+      home: { code: 'NEC', name: 'Necaxa', id: 'espn:229' },
+      away: { code: 'PUE', name: 'Puebla', id: 'espn:231' },
+      status: 'SCHEDULED',
+      updatedAt: '2026-10-10T12:00:00.000Z',
+    };
+    const adapter: ProviderAdapter = {
+      name: 'espn',
+      competition: 'mex.1',
+      capabilities: { push: false, latencyHintSec: 0 },
+      async fetchByDate() {
+        return [fixture];
+      },
+      async fetchLive() {
+        return [];
+      },
+      async fetchWindow() {
+        return [fixture];
+      },
+    };
+    const ask = (iso: string) => toolGetNextFixture({ team: 'Necaxa', tz: 'UTC', competition: 'mex.1', adapter, now: new Date(iso), lang: 'en', flavor: 'full' });
+    const dayAfter = await ask('2026-10-11T12:00:00Z');
+    expect(dayAfter.text).toContain('Necaxa vs Puebla — Sat, Oct 10, 14:00 · League');
+    expect(phrases('en', dayAfter.text)).toEqual([]);
+    const delayed = await ask('2026-10-10T17:00:00Z');
+    expect(delayed.text).toContain('Necaxa vs Puebla — Sat, Oct 10, 14:00 · League');
+    const justOn = await ask('2026-10-10T14:30:00Z');
+    expect(justOn.text).toContain('Necaxa vs Puebla — Sat 14:00 (now) · League');
+    expect(phrases('en', justOn.text)).toHaveLength(1);
+  });
+});

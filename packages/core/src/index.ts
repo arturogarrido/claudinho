@@ -70,6 +70,7 @@ export {
   IN_PLAY_HOLD_MS,
   KNOCKOUT_EXTRA_TIME_MS,
   liveWindowMsFor,
+  kickoffPassed,
   isKnockoutStage,
   groups,
   sanitizeBundledFixture,

@@ -372,7 +372,8 @@ The tools, the prompts and their fields: the [MCP README](https://github.com/art
   2026-11-21, 4 matches.`), and an empty `live` names the next kickoff.
 - **Four languages**: English, Spanish, Portuguese and French (`--lang`), with a line of
   commentary on each match line (`¡GOOOOL!`) and a team's own rally cry when it has one (Mexico's
-  "¿Y si sí?", Pumas' "¡Goya!", Arsenal's "COYG!"). A postponed or cancelled match gets neither.
+  "¿Y si sí?", Pumas' "¡Goya!", Arsenal's "COYG!"). A postponed or cancelled match gets neither, and
+  one still listed as scheduled hours after its kickoff gets no commentary, only its cry.
   `--flavor off` turns it off.
 - **Clubs and nations**: a nation shows with its flag and a club by its name; a nation whose flag no platform draws (Northern Ireland) shows by its name too. No crests, kits or photos.
 - **Prediction-market odds**: for World Cup matches, a "who's favored" line from Polymarket's public

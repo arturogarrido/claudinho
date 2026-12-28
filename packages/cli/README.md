@@ -324,7 +324,8 @@ goal, `¡a cancha llena!` before kickoff, something for the break and the last t
 holds a few hundred lines in four languages, and a day's list does not repeat one while the bank has
 another. When a side has a rally cry of its own, the cry takes the slot (Mexico's `¿Y si sí?`, Pumas'
 `¡Goya!`, Arsenal's `COYG!`; your pinned team's when both sides have one). A postponed or cancelled
-match gets neither. The commentary reaches `--json` only in `match --json`'s `lines` and `rows`,
+match gets neither, and one still listed as scheduled hours after its kickoff gets no commentary, only its cry.
+The commentary reaches `--json` only in `match --json`'s `lines` and `rows`,
 which are the text's own rows.
 
 - `--flavor full` *(default)*: before kickoff, in play, goals, the break, the closing minutes and full time

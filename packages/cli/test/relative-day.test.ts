@@ -217,7 +217,7 @@ describe('a single match more than 6 days away says its date, once', () => {
     expect(row).not.toContain('Nov 17');
   });
 
-  it('match <id> (the World Cup, whose past matches it finds): 7 calendar days back says the date; 6 days back, the weekday and time', async () => {
+  it('match <id> (the World Cup, whose past matches it finds): 7 calendar days back says the date; 6 days back too while still scheduled, the weekday and time once finished', async () => {
     // The opening match, read from the bundle (the provider is unreachable here: the bundled record is shown).
     const opener = allFixtures()[0] as Match;
     const kickoff = new Date(opener.kickoff);
@@ -229,6 +229,12 @@ describe('a single match more than 6 days away says its date, once', () => {
     expect(text()).toContain(`Kickoff ${label}`);
     writes = [];
     await cmdMatch(opener.id, wc(daysAfter(6)));
+    expect(text()).toContain(`Kickoff ${label}`);
+    writes = [];
+    const played: Match = { ...opener, status: 'FT', score: { home: 2, away: 0 } };
+    const day = async () => [played];
+    const served: ProviderAdapter = { name: 'espn', competition: 'fifa.world', capabilities: { push: false, latencyHintSec: 0 }, fetchByDate: day, fetchLive: day, fetchWindow: day };
+    await cmdMatch(opener.id, { ...ctx(served, { competition: 'fifa.world', tz: 'UTC' }), now: daysAfter(6) });
     expect(text()).toContain(`Kickoff ${short}`);
     expect(text()).not.toContain(label);
   });

@@ -12,6 +12,9 @@ import { describe, expect, it } from 'vitest';
 import { FLAVOR_BANKS, flavorsFor, isPinnedSide, matchFlair, matchFlairs, matchFlavor, RALLY_CRIES, rallyCryFor } from '../src';
 import type { Match, Team } from '../src';
 
+/** The request's clock: before every kickoff here, so a scheduled match is one to come. */
+const BEFORE = new Date('2026-10-04T12:00:00.000Z');
+
 function match(over: Partial<Match> = {}): Match {
   return {
     id: '800002001',
@@ -47,7 +50,7 @@ describe('matchFlairs: a cry row reserves no phrase', () => {
     const clubs = RALLY_CRIES.filter((c) => c.kind === 'club').slice(0, 14);
     const cries = clubs.map((c, i) => match({ id: String(800002200 + i), home: { code: c.code, name: c.name, id: c.id }, away: plainClub(100 + i) }));
     const plain = sharingOnePhrase(4);
-    const out = matchFlairs([...cries, ...plain], { level: 'full', locale: 'en', kind: 'club' });
+    const out = matchFlairs([...cries, ...plain], { level: 'full', locale: 'en', kind: 'club', now: BEFORE });
     expect(out).toHaveLength(18);
     expect(out.slice(0, 14)).toEqual(clubs.map((c) => ({ text: c.cry, rally: true })));
     const phrases = out.slice(14);
@@ -66,18 +69,18 @@ describe('matchFlairs: a cry row reserves no phrase', () => {
     ];
     for (const m of cases) {
       for (const level of ['off', 'subtle', 'full'] as const) {
-        expect(matchFlairs([m], { level, locale: 'es', kind: 'club' })).toEqual([matchFlair(m, { level, locale: 'es', kind: 'club' })]);
+        expect(matchFlairs([m], { level, locale: 'es', kind: 'club', now: BEFORE })).toEqual([matchFlair(m, { level, locale: 'es', kind: 'club', now: BEFORE })]);
       }
     }
   });
 
   it('off is silent on one line too, whatever phrase was handed in', () => {
-    expect(matchFlair(match({ home: plainClub(1), away: plainClub(2) }), { level: 'off', kind: 'club' }, 'set the alarm!')).toEqual({ text: '', rally: false });
+    expect(matchFlair(match({ home: plainClub(1), away: plainClub(2) }), { level: 'off', kind: 'club', now: BEFORE }, 'set the alarm!')).toEqual({ text: '', rally: false });
   });
 
   it('with no team kind the list is flavorsFor: no cries', () => {
     const list = [match(), match({ id: '800002002' })];
-    expect(matchFlairs(list, { level: 'full', locale: 'en' })).toEqual(flavorsFor(list, { level: 'full', locale: 'en' }).map((text) => ({ text, rally: false })));
+    expect(matchFlairs(list, { level: 'full', locale: 'en', now: BEFORE })).toEqual(flavorsFor(list, { level: 'full', locale: 'en' }).map((text) => ({ text, rally: false })));
   });
 });
 
@@ -127,10 +130,10 @@ describe('a sober line carries no cry', () => {
     for (const status of ['POSTPONED', 'CANCELLED'] as const) {
       const m = match({ home: arsenal, away: plainClub(1), status });
       for (const level of ['subtle', 'full'] as const) {
-        expect(matchFlair(m, { level, kind: 'club' })).toEqual({ text: '', rally: false });
-        expect(matchFlairs([m], { level, kind: 'club' })).toEqual([{ text: '', rally: false }]);
+        expect(matchFlair(m, { level, kind: 'club', now: BEFORE })).toEqual({ text: '', rally: false });
+        expect(matchFlairs([m], { level, kind: 'club', now: BEFORE })).toEqual([{ text: '', rally: false }]);
       }
     }
-    expect(matchFlair(match({ home: arsenal, away: plainClub(1) }), { level: 'subtle', kind: 'club' })).toEqual({ text: 'COYG!', rally: true });
+    expect(matchFlair(match({ home: arsenal, away: plainClub(1) }), { level: 'subtle', kind: 'club', now: BEFORE })).toEqual({ text: 'COYG!', rally: true });
   });
 });

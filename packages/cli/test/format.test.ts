@@ -33,7 +33,9 @@ function liveMatch(over: Partial<Match> = {}): Match {
 // verify that the ordinary localized commentary flows through.
 const liveNoCry = (over: Partial<Match> = {}): Match =>
   liveMatch({ home: { code: 'MAR', name: 'Morocco' }, ...over });
-const render = (c: CliConfig) => matchLine(liveNoCry(), c, makeT(c.lang), painterFor(c));
+/** The request's clock: these rows are live or finished, so it changes none of them. */
+const NOW = new Date('2026-06-11T20:00:00.000Z');
+const render = (c: CliConfig) => matchLine(liveNoCry(), c, makeT(c.lang), painterFor(c), NOW);
 
 describe('matchLine — flavor wiring', () => {
   it('appends the localized flair at flavor=full', () => {
@@ -54,7 +56,7 @@ describe('matchLine — flavor wiring', () => {
   });
 
   it('drops flag emoji when flags are off (names only)', () => {
-    const line = matchLine(liveMatch(), cfg(), makeT('en'), painterFor(cfg()), false);
+    const line = matchLine(liveMatch(), cfg(), makeT('en'), painterFor(cfg()), NOW, false);
     expect(line).toContain('Mexico');
     expect(line).toContain('South Africa');
     expect(line).not.toMatch(/\uD83C[\uDDE6-\uDDFF]/);
@@ -67,7 +69,7 @@ describe('matchLine — flavor wiring', () => {
       score: { home: 1, away: 1 },
       shootout: { home: 3, away: 4 },
     });
-    expect(matchLine(pens, cfg(), makeT('en'), painterFor(cfg()))).toContain('1(3)–1(4)');
+    expect(matchLine(pens, cfg(), makeT('en'), painterFor(cfg()), NOW)).toContain('1(3)–1(4)');
   });
 
   it('renders a two-legged shootout whose current-leg score is not level', () => {
@@ -77,7 +79,7 @@ describe('matchLine — flavor wiring', () => {
       score: { home: 1, away: 2 },
       shootout: { home: 0, away: 3 },
     });
-    expect(matchLine(pens, cfg(), makeT('en'), painterFor(cfg()))).toContain('1(0)–2(3)');
+    expect(matchLine(pens, cfg(), makeT('en'), painterFor(cfg()), NOW)).toContain('1(0)–2(3)');
   });
 });
 
@@ -98,12 +100,13 @@ describe('matchLine — display-width alignment (tag-sequence flags)', () => {
 
   it("England's score column lines up with a regional-flag row", () => {
     const c = cfg({ flavor: 'off' });
-    const mex = matchLine(liveMatch(), c, makeT('en'), painterFor(c));
+    const mex = matchLine(liveMatch(), c, makeT('en'), painterFor(c), NOW);
     const eng = matchLine(
       liveMatch({ home: { code: 'ENG', name: 'England', flag: ENGLAND_FLAG } }),
       c,
       makeT('en'),
       painterFor(c),
+      NOW,
     );
     const widthBefore = (line: string) => displayWidth(line.slice(0, line.indexOf('1–0')));
     expect(widthBefore(eng)).toBe(widthBefore(mex));

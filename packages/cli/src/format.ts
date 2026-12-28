@@ -3,6 +3,7 @@ import {
   displayWidth,
   formatKickoff,
   kickoffLabel,
+  kickoffPassed,
   isLive,
   liveSourceLabel,
   matchFlair,
@@ -179,11 +180,12 @@ export function awayColumn(matches: readonly Match[], flags: boolean): number {
  * the competition's team kind (a cry is said in a competition of its kind)
  * and the pin (it decides between two sides that both carry a cry; the pin
  * alone: `CLAUDINHO_TEAM` is not the cry's tiebreak, it is the team-taking
- * commands' query and the ambient pick's preference). A list hands them to
- * core `matchFlairs`, one line to `matchFlair`.
+ * commands' query and the ambient pick's preference), and the request's clock
+ * (`now`: a scheduled match whose kickoff has passed gets no phrase). A list
+ * hands them to core `matchFlairs`, one line to `matchFlair`.
  */
-export function flairOpts(cfg: CliConfig): FlairOpts {
-  return { level: cfg.flavor, locale: cfg.lang, kind: teamKind(cfg.competition), pin: cfg.pin };
+export function flairOpts(cfg: CliConfig, now: Date): FlairOpts {
+  return { level: cfg.flavor, locale: cfg.lang, kind: teamKind(cfg.competition), pin: cfg.pin, now };
 }
 
 /**
@@ -195,25 +197,26 @@ export function flairOpts(cfg: CliConfig): FlairOpts {
  * `homeWidth` is the list's home column ({@link homeColumn}), `midWidth` its
  * middle column ({@link midColumn}) and `awayWidth` its away column
  * ({@link awayColumn}), measured by the caller over the rows it shows (the
- * away default, 0, pads nothing). `flair` is the row's flair slot when the
- * caller chose it for a list (core `matchFlairs`: the cries, and no phrase
- * twice in one list); without it the line's own (`matchFlair`). `farDate`,
- * given by a view of ONE match (`next`), carries the request's clock: a
- * scheduled kickoff 7 or more calendar days away, ahead or back, then says its date (core
- * `kickoffLabel`). A dated list never gives it (its header names the day), and
- * without it no clock is read.
+ * away default, 0, pads nothing). `now` is the request's clock. `flair` is
+ * the row's flair slot when the caller chose it for a list (core
+ * `matchFlairs`: the cries, and no phrase twice in one list); without it the
+ * line's own (`matchFlair`). `farDate` is set by a view of ONE match (`next`):
+ * a scheduled kickoff 7 or more calendar days away, ahead or back, or past its
+ * live window, then says its date (core `kickoffLabel`). A dated list never sets it (its header names
+ * the day).
  */
 export function matchLine(
   m: Match,
   cfg: CliConfig,
   t: Translator,
   c: Painter,
+  now: Date,
   flags = true,
   homeWidth = HOME_COLUMN,
   midWidth = MID_COLUMN,
   awayWidth = 0,
-  flair: Flair = matchFlair(m, flairOpts(cfg)),
-  farDate?: { readonly now: Date },
+  flair: Flair = matchFlair(m, flairOpts(cfg, now)),
+  farDate = false,
 ): string {
   const home = homeCell(m, flags);
   const away = awayCell(m, flags);
@@ -235,7 +238,7 @@ export function matchLine(
   if (m.status === 'SCHEDULED') {
     right = c.dim(
       farDate
-        ? kickoffLabel(m.kickoff, { tz: cfg.tz, locale: cfg.lang, now: farDate.now })
+        ? kickoffLabel(m.kickoff, { tz: cfg.tz, locale: cfg.lang, now, passed: kickoffPassed(m, now) })
         : formatKickoff(m.kickoff, { tz: cfg.tz, locale: cfg.lang }),
     );
   } else {

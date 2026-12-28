@@ -9,6 +9,9 @@ import { describe, expect, it } from 'vitest';
 import { FLAVOR_BANKS, flavorsFor, isMexicoNationalTeam, matchFlair, matchFlavor, RALLY_CRIES, rallyEntryFor } from '../src';
 import type { Match } from '../src';
 
+/** The request's clock: before every kickoff here, so a scheduled match is one to come. */
+const BEFORE = new Date('2026-10-04T12:00:00.000Z');
+
 function match(over: Partial<Match> = {}): Match {
   return {
     id: '800000901',
@@ -77,26 +80,26 @@ describe('a draw is a level result nobody won', () => {
 
 describe('matchFlair: the cry, else the phrase handed in, else the match\'s own', () => {
   it('the cry takes the slot (rally), at full and at subtle, and nothing at off', () => {
-    expect(matchFlair(match(), { level: 'full', kind: 'club' })).toEqual({ text: '¡Goya!', rally: true });
-    expect(matchFlair(match(), { level: 'subtle', kind: 'club' })).toEqual({ text: '¡Goya!', rally: true });
-    expect(matchFlair(match(), { level: 'off', kind: 'club' })).toEqual({ text: '', rally: false });
+    expect(matchFlair(match(), { level: 'full', kind: 'club', now: BEFORE })).toEqual({ text: '¡Goya!', rally: true });
+    expect(matchFlair(match(), { level: 'subtle', kind: 'club', now: BEFORE })).toEqual({ text: '¡Goya!', rally: true });
+    expect(matchFlair(match(), { level: 'off', kind: 'club', now: BEFORE })).toEqual({ text: '', rally: false });
   });
 
   it('without a team kind no side carries a cry (a kind nobody stated vouches for nothing)', () => {
     const own = matchFlavor(match(), { level: 'full', locale: 'es' });
-    expect(matchFlair(match(), { level: 'full', locale: 'es' })).toEqual({ text: own, rally: false });
+    expect(matchFlair(match(), { level: 'full', locale: 'es', now: BEFORE })).toEqual({ text: own, rally: false });
   });
 
   it("a side with no cry: the phrase handed in, else the match's own phrase", () => {
-    expect(matchFlair(neutral(), { level: 'full', kind: 'club' }, 'set the alarm!')).toEqual({ text: 'set the alarm!', rally: false });
-    expect(matchFlair(neutral(), { level: 'full', kind: 'club' }, '')).toEqual({ text: '', rally: false });
-    expect(matchFlair(neutral(), { level: 'full', kind: 'club' })).toEqual({ text: matchFlavor(neutral(), { level: 'full' }), rally: false });
+    expect(matchFlair(neutral(), { level: 'full', kind: 'club', now: BEFORE }, 'set the alarm!')).toEqual({ text: 'set the alarm!', rally: false });
+    expect(matchFlair(neutral(), { level: 'full', kind: 'club', now: BEFORE }, '')).toEqual({ text: '', rally: false });
+    expect(matchFlair(neutral(), { level: 'full', kind: 'club', now: BEFORE })).toEqual({ text: matchFlavor(neutral(), { level: 'full' }), rally: false });
   });
 
   it('the pin decides between two sides that both carry one', () => {
     const clasico = match({ home: { code: 'AME', name: 'América', id: 'espn:227' }, away: { code: 'UNAM', name: 'Pumas UNAM', id: 'espn:233' } });
-    expect(matchFlair(clasico, { kind: 'club' }).text).toBe('¡Ódiame más!');
-    expect(matchFlair(clasico, { kind: 'club', pin: { id: 'espn:233', code: 'UNAM', name: 'Pumas UNAM' } }).text).toBe('¡Goya!');
+    expect(matchFlair(clasico, { kind: 'club', now: BEFORE }).text).toBe('¡Ódiame más!');
+    expect(matchFlair(clasico, { kind: 'club', pin: { id: 'espn:233', code: 'UNAM', name: 'Pumas UNAM' }, now: BEFORE }).text).toBe('¡Goya!');
   });
 });
 
