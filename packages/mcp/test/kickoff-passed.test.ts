@@ -185,7 +185,13 @@ describe('what an agent reads before it asks', () => {
       tools: (await client.listTools()).tools,
       resourceTemplates: (await client.listResourceTemplates()).resourceTemplates,
     }));
-    expect(tools.find((x) => x.name === 'get_next_fixture')?.description).toMatch(/still listed as scheduled more than 6 hours after its kickoff is passed over/);
+    const next = tools.find((x) => x.name === 'get_next_fixture');
+    expect(next?.description).toMatch(/still listed as scheduled more than 6 hours after its kickoff is passed over/);
+    // The read starts yesterday, and can hold a match of the team that is over or passed over.
+    expect(next?.description).toMatch(/not yet finished from yesterday to 14 days ahead/);
+    expect(next?.description).not.toMatch(/in the 14 days ahead|those 14 days/);
+    const { horizon } = next?.outputSchema?.properties as Record<string, { description?: string }>;
+    expect(horizon?.description).toMatch(/from yesterday to this many provider days ahead held no match that can be the team's next/);
     expect(resourceTemplates.find((x) => x.uriTemplate === 'fixtures://{date}')?.description).toMatch(/kickoffs in UTC/);
   });
 });
