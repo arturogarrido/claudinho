@@ -4,8 +4,8 @@
  * runtime surface imports it; every STATIC copy (the listing JSON files and the
  * public Markdown, which cannot import) is pinned here to the constant, so the
  * sentence cannot drift in one place. The MCP Registry's card is the one stated
- * exception (its description is capped at 100 characters and carries the fan
- * line alone); each listing host's composition is the constant plus
+ * exception (its description is capped at 100 characters and carries its own
+ * words, "Unofficial fan project.", with no disclaimer); each listing host's composition is the constant plus
  * `, nor with <host>` before the period, never a second spelling.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -79,7 +79,7 @@ describe('the static copies carry the constant', () => {
     expect(String(entry?.description)).toMatch(new RegExp(`${escapeRe(disclaimerLine())}$`));
   });
 
-  it("the MCP Registry's card is the stated exception: the fan line alone, within the schema's 100 characters, and it lists the selection settings", () => {
+  it("the MCP Registry's card is the stated exception: its own fan words with no disclaimer, within the schema's 100 characters, and it lists the selection settings", () => {
     const server = json('packages/mcp/server.json');
     expect(String(server.description)).toBe(
       `Live football scores and fixtures for ${SUPPORTED.length} supported competitions. Unofficial fan project.`,

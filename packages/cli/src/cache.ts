@@ -118,7 +118,7 @@ export interface CacheState {
   /**
    * The schedule ahead, for a competition the bundle does not describe: what
    * decides when a match can be in play there (see `scheduleSlice.ts`, which
-   * holds every rule about it). Never filled on the bundled competition, where
+   * holds its pure functions). Never filled on the bundled competition, where
    * the bundled schedule decides. Everything in it but the display records is
    * read through `scheduleView`, never directly (the index, both stamps,
    * `failures`, `complete`, `inPlayUntil`, `probe`, the season); the display

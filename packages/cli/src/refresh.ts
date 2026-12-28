@@ -793,8 +793,10 @@ function settleBackoff(
  * schedule ahead, on its own cadence; its attempt is written BEFORE the
  * request, counted as a failure); the backoff again; the gate, on the slice as
  * it now is; a live read if the gate is open and the live slice is at least
- * `MIN_REFRESH_MS` old; then ONE final publish. Every rule about the slice is
- * in `scheduleSlice.ts`; this is the order they are applied in.
+ * `MIN_REFRESH_MS` old; then ONE final publish. The slice's rules are pure
+ * functions in `scheduleSlice.ts`; this is the order they are applied in, and
+ * where `attemptedAt`, `updatedAt`, `failures`, `inPlayUntil` and `probe` are
+ * written.
  *
  * If that final publish is refused (the lease was lost), what stands is the
  * attempt written before the request, unless a successor has published since:
