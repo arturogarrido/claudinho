@@ -2498,7 +2498,8 @@ function saveChoice(ctx: Ctx, path: string, file: UserConfig, facts: Pick<Follow
  *                                     marked, and the extra ones while the saved
  *                                     teams are in effect.
  *   follow off                        remove the file (no error when there is none).
- * A refusal (an argument, a competition, a team, a place) writes nothing, the
+ * A refusal (an argument, a global option's unknown value, a competition, a
+ * team, a place) writes nothing, the
  * file stays as it is, and only the team's own resolution, after every other
  * check, asks the provider.
  *
@@ -2537,6 +2538,13 @@ export async function cmdFollow(
   const saved = cfg.userConfig ?? readSavedChoice();
   const config = believedConfig(saved.read);
   if (opts.list) return followList(ctx, saved.path, config);
+  // A global option with a value it does not know may have taken a word of this
+  // command (`--lang $LOCALE Concacaf Nations League`, the variable unset), and
+  // the words left can name another competition: nothing is written.
+  if (cfg.unknownOption && (target !== undefined || team !== undefined || also !== undefined || drop !== undefined)) {
+    const { option, value } = cfg.unknownOption;
+    throw new InputError(t('follow.unknownOption', { option, value: humanLabel(value, 40) }));
+  }
   if (target === 'off') return followOff(ctx, saved);
   if (also !== undefined) return followAlso(ctx, config, also, team);
   if (drop !== undefined) return followDrop(ctx, saved.path, config, drop);
@@ -2701,10 +2709,8 @@ interface FollowFacts {
  *     source's name; each of the flag, the environment and the team sits in
  *     at most one of `sources` and `refused`). A refused competition is said
  *     in the text by its refusal's sentence: as the headline when it decides
- *     what is reported, else on its own line after it, the flag's before the
- *     environment's (a refused flag on a write: the write done, the saved
- *     choice what the next command follows unless the environment is refused
- *     too). `CLAUDINHO_TEAM` set with nothing readable is `team: ''` (its
+ *     what is reported, else (the environment's, under a flag) on its own
+ *     line after it. `CLAUDINHO_TEAM` set with nothing readable is `team: ''` (its
  *     bounded label is empty: presence is the signal), which the
  *     team-taking commands refuse, said by its own sentence;
  *   - the team in effect (`Team:`), right after the competition reported: the
@@ -2842,13 +2848,9 @@ function followReport(ctx: Ctx, mode: 'show' | 'write' | 'off', facts: FollowFac
   out();
   if (effect.kind === 'selected') out(`  ${t('follow.following', { competition: followingLine(effect, facts.typed, cfg.lang) })}`);
   else for (const line of refusalLines(effect, cfg.lang, process.stdout.columns, '  ')) out(line);
-  // Each refusal that is not the headline, on its own lines (each indented
-  // alike): this command's flag (on a write, `off`), then the environment's
-  // (under a flag that ran, or a refused one, or a write the environment's
-  // refusal does not decide).
-  if (flagRefused && effect !== flagRefused) {
-    for (const line of refusalLines(flagRefused, cfg.lang, process.stdout.columns, '  ')) out(c.dim(line));
-  }
+  // The environment's refusal when it is not the headline (under a flag that
+  // ran, or a refused one), on its own lines. A refused flag is always the
+  // headline: nothing is written beside one.
   if (envRefused && !(effect.kind === 'refused' && effect.chosenBy === 'env')) {
     for (const line of refusalLines(envRefused, cfg.lang, process.stdout.columns, '  ')) out(c.dim(line));
   }
