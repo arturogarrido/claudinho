@@ -63,9 +63,34 @@ describe('a team typed as several words is the call its quoted form makes', () =
     expect(await callOf('follow', '--team=Arsenal', 'premier-league')).toEqual(['premier-league', { team: 'Arsenal' }]);
     // The next word is the command's: a competition nobody has, refused.
     expect(await callOf('follow', 'laliga', '--team=Real', 'Madrid')).toEqual(['laliga Madrid', { team: 'Real' }]);
-    // After an option that lost its value (`--lang $UNSET`) it is that value, and never `--drop` with the next word loose.
-    expect(await callOf('follow', '--lang', '--drop=off')).toEqual([undefined, {}]);
     expect(await callOf('follow', '--drop=--json', 'world-cup')).toEqual(['world-cup', { drop: '--json' }]);
+  });
+
+  // `--lang $LOCALE --team=Mexico` with LOCALE unset, in zsh: the shell hands over no value at all.
+  describe.each([['--lang'], ['--tz'], ['-c'], ['--competition'], ['--source'], ['--flavor']])('%s with its value missing', (option) => {
+    it.each([
+      [['follow', 'World', 'Cup', option, '--team=Mexico']],
+      [['follow', 'world-cup', option, '--team', 'Mexico']],
+      [['follow', option, '--also', 'Premier', 'League']],
+      [['follow', option, '--drop=off']],
+      [['follow', option, '--drop', 'world-cup']],
+      [['follow', option, '-c', 'laliga']],
+      [['next', 'Mexico', option, '--json']],
+      [[option, '--json', 'next', 'Mexico']],
+    ])('refuses to take the next option for it: %j', async (argv) => {
+      let said = '';
+      const program = buildProgram().exitOverride().configureOutput({ writeErr: (text) => { said += text; } });
+      await expect(program.parseAsync(typedArgs(argv), { from: 'user' })).rejects.toThrow('is invalid. The value is missing.');
+      expect(said).toContain(option);
+      for (const spy of Object.values(SPIES)) expect(spy).not.toHaveBeenCalled();
+    });
+  });
+
+  it('a value that is there is read as before, a time zone that starts with a dash included', async () => {
+    const program = buildProgram();
+    await program.parseAsync(['next', 'Mexico', '--tz', '-08:00', '--lang=es', '--flavor', '', '-c', 'laliga', '--source', 'espn'], { from: 'user' });
+    expect(program.opts()).toMatchObject({ tz: '-08:00', lang: 'es', flavor: '', competition: 'laliga', source: 'espn' });
+    expect(cmdNext).toHaveBeenCalledTimes(1);
   });
 
   it('a word that is no part of a name is part of the query, never dropped', async () => {
