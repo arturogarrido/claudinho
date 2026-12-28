@@ -32,4 +32,6 @@ The `offline:` line above, run by `packages/core/test/verify-cli.test.ts`.
   its date too from 7 days on; the line below is the stage (none for a group match) and the countdown (pinned by
   `packages/cli/test/relative-day.test.ts` and `packages/core/test/day-arg.test.ts`, on pinned clocks). A match still
   scheduled past its live window (140 minutes, 200 for a knockout tie) says its date whatever the distance, with no
-  countdown and no phrase (pinned by `packages/cli/test/kickoff-passed.test.ts`).
+  countdown and no phrase (pinned by `packages/cli/test/kickoff-passed.test.ts`); more than 6 hours after its kickoff
+  `next` passes it over off the World Cup, for the team's match after it (pinned by
+  `packages/core/test/next-unmoved.test.ts`).

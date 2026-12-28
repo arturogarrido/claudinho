@@ -146,7 +146,9 @@ export function entryInLiveWindow(entry: ScheduleEntry, now: number): boolean {
  * How long after its kickoff a record read in play is still believed in play:
  * a record past it is a stale "in play" the provider never closed. The
  * refresher's hold (the CLI's schedule slice) and the next kickoff
- * (`readAhead`, `livePointer`) both use it.
+ * (`readAhead`, `livePointer`) both use it. `next` off the bundle uses it for
+ * a record still scheduled too: past it, the provider never moved the match on
+ * (`canBeNext` in `live.ts`).
  */
 export const IN_PLAY_HOLD_MS = 6 * 60 * 60_000;
 

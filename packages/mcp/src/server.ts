@@ -1056,8 +1056,9 @@ export function buildServer(): McpServer {
     {
       title: 'Fixtures by date',
       // A resource URI has no timezone, so group by UTC for a stable, machine-
-      // independent result. (The get_today tool groups by the caller's tz.)
-      description: 'Static fixture list for a UTC date (YYYY-MM-DD): the bundled World Cup schedule, whatever the server\'s competition, named first.',
+      // independent result, and say each kickoff in UTC. (The get_today tool
+      // groups by the caller's tz.)
+      description: 'Static fixture list for a UTC date (YYYY-MM-DD): the bundled World Cup schedule, whatever the server\'s competition, named first; kickoffs in UTC.',
       mimeType: 'text/plain',
     },
     async (uri, variables) => {
@@ -1068,7 +1069,7 @@ export function buildServer(): McpServer {
       const now = new Date();
       // The bundled schedule is the World Cup's, whatever the server's
       // competition: its text names it first.
-      const text = `${competitionLabel(BUNDLE_COMPETITION)}\n${matchList(fixturesByDate(date, undefined, 'UTC'), `No matches on ${date}.`, { now })}`;
+      const text = `${competitionLabel(BUNDLE_COMPETITION)}\n${matchList(fixturesByDate(date, undefined, 'UTC'), `No matches on ${date}.`, { now, utc: true })}`;
       return { contents: [{ uri: uri.href, mimeType: 'text/plain', text }] };
     },
   );

@@ -10,7 +10,7 @@ import { attachFetchMeta, getNextFixtureForTeam, type Match, nextFixtureForPin, 
 
 const KICKOFF = '2026-10-10T14:00:00.000Z';
 const HOUR = 3_600_000;
-const after = (ms: number) => new Date(Date.parse(KICKOFF) + ms);
+const later = (ms: number) => new Date(Date.parse(KICKOFF) + ms);
 const necaxa = { code: 'NEC', name: 'Necaxa', id: 'espn:229' };
 const match = (id: string, kickoff: string, over: Partial<Match> = {}): Match => ({
   id,
@@ -51,13 +51,13 @@ for (const [who, next] of Object.entries(asked)) {
   describe(`next, ${who}`, () => {
     it('six hours after its kickoff the match still stands, a millisecond later the one after it is next', async () => {
       const a = feed([stuck, ahead]);
-      expect((await next(a, after(6 * HOUR))).fixture?.id).toBe(stuck.id);
-      expect((await next(a, after(6 * HOUR + 1))).fixture?.id).toBe(ahead.id);
-      expect((await next(a, after(22 * HOUR))).fixture?.id).toBe(ahead.id);
+      expect((await next(a, later(6 * HOUR))).fixture?.id).toBe(stuck.id);
+      expect((await next(a, later(6 * HOUR + 1))).fixture?.id).toBe(ahead.id);
+      expect((await next(a, later(22 * HOUR))).fixture?.id).toBe(ahead.id);
     });
 
     it('with no other match, a whole read says the span it searched, and names no fixture', async () => {
-      const r = await next(feed([stuck]), after(22 * HOUR));
+      const r = await next(feed([stuck]), later(22 * HOUR));
       expect(r.fixture).toBeUndefined();
       expect(r.horizon).toEqual({ days: 14 });
       expect(r.degraded).toBe(false);
@@ -65,7 +65,7 @@ for (const [who, next] of Object.entries(asked)) {
     });
 
     it('with no other match, a read that was not whole says so, and claims no span', async () => {
-      const r = await next(feed([stuck], false), after(22 * HOUR));
+      const r = await next(feed([stuck], false), later(22 * HOUR));
       expect(r.fixture).toBeUndefined();
       expect(r.partial).toBeDefined();
       expect(r.horizon).toBeUndefined();
@@ -74,7 +74,7 @@ for (const [who, next] of Object.entries(asked)) {
     it('a match in play is never passed over, however long ago it began', async () => {
       for (const status of ['LIVE', 'HT'] as const) {
         const playing = { ...stuck, status, score: { home: 1, away: 0 } };
-        expect((await next(feed([playing, ahead]), after(22 * HOUR))).fixture?.id, status).toBe(stuck.id);
+        expect((await next(feed([playing, ahead]), later(22 * HOUR))).fixture?.id, status).toBe(stuck.id);
       }
     });
   });

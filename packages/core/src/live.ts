@@ -11,6 +11,7 @@ import {
   allFixtures,
   fixturesByGroup,
   fixturesByTeam,
+  IN_PLAY_HOLD_MS,
   isKnockoutStage,
   LIVE_WINDOW_MS,
   nextFixtureForTeam,
@@ -798,9 +799,15 @@ export async function getNextFixtureForTeam(
   return { fixture, degraded, source, ...partial };
 }
 
-/** A fixture `next` may answer with: not finished, cancelled or postponed (a match in play is). */
-function stillToComplete(m: Match): boolean {
-  return m.status === 'SCHEDULED' || isLive(m.status);
+/**
+ * A fixture `next` may answer with: a match in play, or one still scheduled
+ * whose kickoff is at most `IN_PLAY_HOLD_MS` behind the request's clock. Past
+ * that, a match the provider still lists as not started is one nobody moved
+ * on: answering with it would hide the team's real next match. Before it, the
+ * kickoff may only be delayed, so it stays.
+ */
+function canBeNext(m: Match, now: Date): boolean {
+  return isLive(m.status) || (m.status === 'SCHEDULED' && !(now.getTime() > Date.parse(m.kickoff) + IN_PLAY_HOLD_MS));
 }
 
 /**
@@ -823,7 +830,8 @@ function stillToComplete(m: Match): boolean {
  *      matched a club the read cannot identify or a list was not read whole,
  *      else a club the read decides about, like a known one;
  *   4. the fixture: the club's earliest by kickoff that is not finished,
- *      cancelled or postponed (in play included, with its score), selected by
+ *      cancelled or postponed (in play included, with its score), nor still
+ *      scheduled hours after its kickoff (`canBeNext`), selected by
  *      `isTeam` with the resolved team (equal ids decide when both carry one;
  *      a side with another club's id is never this club's fixture);
  *   5. a read that was not whole: the fixture with `partial`, or none with
@@ -880,12 +888,12 @@ async function nextOffBundle(adapter: ProviderAdapter, asked: string, now: Date)
     return { ...read, rosterIncomplete: true };
   }
   const team = resolution.outcome === 'resolved' ? resolution.team : undefined;
-  return teamAhead(adapter, discovery, team, { ...named, ...season });
+  return teamAhead(adapter, discovery, team, { ...named, ...season }, now);
 }
 
 /**
  * Steps 4 to 6 of `next` off the bundle, for a team already resolved (or none):
- * its earliest fixture still to complete in discovery's span, selected by
+ * its earliest fixture that can still be next (`canBeNext`) in discovery's span, selected by
  * `isTeam` (equal ids decide when both carry one); `partial` on a read that
  * was not whole (with the fixture if it was read, none READ otherwise);
  * `horizon` on a whole read with none. The provider discovery read is credited
@@ -896,9 +904,10 @@ function teamAhead(
   discovery: ScheduleAheadResult,
   team: Team | undefined,
   said: Pick<NextFixtureResult, 'query' | 'season'>,
+  now: Date,
 ): NextFixtureResult {
   const fixture = team
-    ? discovery.fixtures.find((m) => stillToComplete(m) && (isTeam(m.home, team) || isTeam(m.away, team)))
+    ? discovery.fixtures.find((m) => canBeNext(m, now) && (isTeam(m.home, team) || isTeam(m.away, team)))
     : undefined;
   const whole = discovery.complete === true;
   return {
@@ -945,7 +954,7 @@ export async function nextFixtureForPin(
   const season = discovery.season ? { season: discovery.season } : {};
   const between = betweenEditionsOf(adapter, discovery, discovery.fixtures, providerDayOf(adapter, now));
   if (between) return { degraded: false, source: adapter.name, team, ...season, betweenEditions: between };
-  return teamAhead(adapter, discovery, team, season);
+  return teamAhead(adapter, discovery, team, season, now);
 }
 
 export interface KnockoutFixturesResult {

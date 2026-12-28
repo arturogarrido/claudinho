@@ -79,7 +79,8 @@ A call with no `lang`, or an empty one, takes the server's `CLAUDINHO_LANG` when
 `es`, `pt` or `fr`, else answers in English. `get_team` takes no `lang`, and the resources answer in
 English.
 
-Resources: `standings://{group}`, and `fixtures://{date}` (the bundled World Cup schedule).
+Resources: `standings://{group}`, and `fixtures://{date}` (the bundled World Cup schedule for a UTC
+date, its kickoffs in UTC).
 Prompts: `my_team` (your team's next match and its standing, in the competition you follow; with none named, the same for each other team `get_next_fixture` answers for, in `also`) and
 `tournament_today`.
 

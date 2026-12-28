@@ -72,6 +72,12 @@ export interface FmtOpts {
    * date (core `kickoffLabel`, from `now`). A list leaves it unset: its rows keep the weekday and the time.
    */
   farDate?: true;
+  /**
+   * Every scheduled kickoff in UTC, and saying so ("Thu 19:00 UTC"), whatever
+   * `tz` is: for the list of a UTC date (`fixtures://`), whose reader's zone
+   * nobody knows. A tool leaves it unset: its times are in the request's zone.
+   */
+  utc?: true;
 }
 
 /** The flair options of these format options (core's flair rules take them). */
@@ -98,9 +104,11 @@ export function matchLine(m: Match, opts: FmtOpts, flair: Flair = matchFlair(m, 
   if (m.status === 'SCHEDULED') {
     // Nothing relative to now once the live window has gone by (core `kickoffPassed`).
     const passed = kickoffPassed(m, opts.now);
-    const kickoff = opts.farDate
-      ? kickoffLabel(m.kickoff, { tz: opts.tz, locale: opts.locale, now: opts.now, passed })
-      : formatKickoff(m.kickoff, opts);
+    const kickoff = opts.utc
+      ? `${formatKickoff(m.kickoff, { tz: 'UTC', locale: opts.locale })} UTC`
+      : opts.farDate
+        ? kickoffLabel(m.kickoff, { tz: opts.tz, locale: opts.locale, now: opts.now, passed })
+        : formatKickoff(m.kickoff, opts);
     tail = passed ? kickoff : `${kickoff} (${countdownPhrase(lang, m.kickoff, opts.now)})`;
   } else if (m.status === 'LIVE') {
     tail = m.minute ? `${t(lang, 'status.live')} ${m.minute}'` : t(lang, 'status.live');

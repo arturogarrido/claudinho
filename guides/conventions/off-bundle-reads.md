@@ -6,6 +6,10 @@ This guide holds the narration behind the `AGENTS.md` "Conventions" bullets "Off
 
 (AGENTS.md keeps "The end is the provider's STATED season end (`ended`: its calendar day), an administrative date, not the last match:") on the real feed the World Cup's slug states Dec 31 and league seasons follow each other, so the sentence is said where the provider says a season ended and no next one has started.
 
+## A match nobody moved on (Dec 27, 2026)
+
+(AGENTS.md keeps "nor still scheduled 6 hours after its kickoff") The span starts yesterday, so a match the provider never moved off `SCHEDULED` was the club's earliest, and `next` headed it "Next up for" the day after, hiding the real next match. The one rule is `canBeNext` (core `live.ts`), asked by `teamAhead` for a club named and for a saved team alike, at the request's clock: past `IN_PLAY_HOLD_MS` (6 hours) such a record is passed over; until then it stays, because a delayed kickoff is one too, and it says its date (`kickoffPassed`). A match in play is never passed over. With no other match the answer is the ordinary empty one (the horizon after a whole read, `partial` after one that was not). `match <id>` still answers with the record. No such match was seen on the real feed.
+
 ## The team list (Dec 25, 2026)
 
 `<slug>/teams` lists a competition's teams, `?season=<year>` one edition's. It was added because a table and fourteen days of fixtures do not hold every team: the Concacaf Champions Cup has no table, and the Concacaf Nations League's table lacks Canada, Mexico, Panama and the United States, who enter at the quarter-finals. Measured on all sixteen competitions on Dec 25, 2026:
