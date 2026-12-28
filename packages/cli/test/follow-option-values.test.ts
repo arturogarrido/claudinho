@@ -116,11 +116,20 @@ describe('follow with every option known, or none given, answers as before', () 
     expect(JSON.parse(saved()).competition).toBe('concacaf.nations.league');
   });
 
-  it('an empty value is no value, and a wrong one in the environment is not the command\'s', async () => {
-    process.env.CLAUDINHO_FLAVOR = 'loud';
-    process.env.CLAUDINHO_TZ = 'Nowhere/Land';
-    process.env.CLAUDINHO_COMPETITION = 'foo';
-    expect((await run('follow', 'laliga', '--lang', '', '--tz', '', '--flavor', '')).exit).toBe(0);
+  it('an empty value is no value', async () => {
+    expect((await run('follow', 'laliga', '--lang', '', '--tz', '', '--source', 'espn', '--flavor', '')).exit).toBe(0);
+    expect(JSON.parse(saved()).competition).toBe('esp.1');
+  });
+
+  it.each([
+    ['CLAUDINHO_LANG', 'xx'],
+    ['CLAUDINHO_TZ', 'Nowhere/Land'],
+    ['CLAUDINHO_SOURCE', 'bogus'],
+    ['CLAUDINHO_FLAVOR', 'loud'],
+    ['CLAUDINHO_COMPETITION', 'foo'],
+  ])('a wrong value in the environment is not the command\'s: %s', async (name, value) => {
+    process.env[name] = value;
+    expect((await run('follow', 'laliga')).exit).toBe(0);
     expect(JSON.parse(saved()).competition).toBe('esp.1');
   });
 
