@@ -4,7 +4,7 @@ import { resolveConfig, type RawGlobalOpts } from './config';
 import { readCursorPayloadBounded } from './cursorPayload';
 import { rootHelp } from './help';
 import { makeT } from './i18n';
-import { positiveInteger } from './options';
+import { followWords, type FollowWords, joinWords, positiveInteger } from './options';
 import { TAGLINE } from './tagline';
 import {
   cmdAmbient,
@@ -113,10 +113,10 @@ export function buildProgram(): Command {
   program
     .command('next')
     .description("show a team's next fixture, or each of your pinned teams'")
-    .argument('[team]', 'team name or code, e.g. Mexico or MEX (default: $CLAUDINHO_TEAM, else the teams pinned with `follow`)')
-    .action(async (team, _opts, cmd) => {
+    .argument('[team...]', 'team name or code, e.g. Real Madrid or MEX (default: $CLAUDINHO_TEAM, else the teams pinned with `follow`)')
+    .action(async (team: string[], _opts, cmd) => {
       try {
-        await cmdNext(team, ctxFrom(cmd));
+        await cmdNext(joinWords(team), ctxFrom(cmd));
       } catch (e) {
         fail(e);
       }
@@ -125,14 +125,15 @@ export function buildProgram(): Command {
   program
     .command('follow')
     .description('choose the competition every surface follows (saved); `follow` shows it, `follow off` forgets it')
-    .argument('[competition]', 'an alias such as premier-league, its name or a short form (epl), an ESPN slug such as eng.1, or "off"')
-    .option('--team <name>', "pin a team of that competition (the default for `next`, first on the statusline)")
-    .option('--also <competition>', 'also follow a team in another competition (with --team); up to two')
-    .option('--drop <competition>', 'stop following an extra team')
+    .argument('[competition...]', 'an alias such as premier-league, its name or a short form (epl), an ESPN slug such as eng.1, or "off"')
+    .option('--team <name...>', "pin a team of that competition (the default for `next`, first on the statusline)")
+    .option('--also <competition...>', 'also follow a team in another competition (with --team); up to two')
+    .option('--drop <competition...>', 'stop following an extra team')
     .option('--list', 'list the supported competitions, the one followed marked')
-    .action(async (competition, opts, cmd) => {
+    .action(async (competition: string[], words: FollowWords, cmd) => {
       try {
-        await cmdFollow(competition, opts, ctxFrom(cmd));
+        const { target, opts } = followWords(competition, words);
+        await cmdFollow(target, opts, ctxFrom(cmd));
       } catch (e) {
         fail(e);
       }
@@ -141,10 +142,10 @@ export function buildProgram(): Command {
   program
     .command('team')
     .description('resolve a World Cup nation name or code to its FIFA code, flag, and group (the World Cup roster)')
-    .argument('<query>', 'team name or 3-letter code, e.g. Mexico, MEX, "DR Congo"')
-    .action((query, _opts, cmd) => {
+    .argument('<query...>', 'team name or 3-letter code, e.g. Mexico, MEX, DR Congo')
+    .action((query: string[], _opts, cmd) => {
       try {
-        cmdTeam(query, ctxFrom(cmd));
+        cmdTeam(query.join(' '), ctxFrom(cmd));
       } catch (e) {
         fail(e);
       }
@@ -191,10 +192,10 @@ export function buildProgram(): Command {
     .command('markets')
     .description('show prediction-market signals (read-only, informational only)')
     .argument('[target]', 'a day (YYYY-MM-DD, today, tomorrow, yesterday, a weekday such as sat, +N), a match id, or "next"')
-    .argument('[team]', 'team name or code when target is "next", e.g. Mexico or MEX (default: $CLAUDINHO_TEAM, else the pinned team)')
-    .action(async (target, team, _opts, cmd) => {
+    .argument('[team...]', 'team name or code when target is "next", e.g. Mexico or MEX (default: $CLAUDINHO_TEAM, else the pinned team)')
+    .action(async (target: string | undefined, team: string[], _opts, cmd) => {
       try {
-        await cmdMarkets(target, team, ctxFrom(cmd));
+        await cmdMarkets(target, joinWords(team), ctxFrom(cmd));
       } catch (e) {
         fail(e);
       }
