@@ -191,6 +191,7 @@ describe('what an agent reads before it asks', () => {
     expect(next?.description).toMatch(/not yet finished from yesterday to 14 days ahead/);
     expect(next?.description).not.toMatch(/in the 14 days ahead|those 14 days/);
     const out = next?.outputSchema?.properties as Record<string, { description?: string }> | undefined;
+    expect(out?.unknownTeam?.description).toMatch(/elsewhere the table, the team list and the fixtures from yesterday to 14 days ahead/);
     expect(out?.horizon?.description).toMatch(/from yesterday to this many provider days ahead held no match that can be the team's next/);
     expect(resourceTemplates.find((x) => x.uriTemplate === 'fixtures://{date}')?.description).toMatch(/kickoffs in UTC/);
   });

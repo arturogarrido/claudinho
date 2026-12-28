@@ -726,9 +726,9 @@ export interface NextFixtureResult {
    */
   rosterIncomplete?: true;
   /**
-   * Off the bundle: a WHOLE read of the span held no fixture for the club. The
-   * span in provider days ahead (discovery's): a plain field of the answer,
-   * whose sentence is the empty body's own text, never a verdict.
+   * Off the bundle: a WHOLE read of the span (yesterday to 14 provider days ahead)
+   * held no match that can be the club's next. The days ahead: a plain field
+   * of the answer, whose sentence is the empty body's own text, never a verdict.
    */
   horizon?: { days: number };
   /** Off the bundle: the read's edition ended and nothing in it is current (a replacement verdict). */

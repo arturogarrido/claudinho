@@ -249,7 +249,7 @@ const verdictOut = {
     .literal(true)
     .optional()
     .describe(
-      "Present (true) when the roster the competition has holds no team by that name: the bundled nations on the World Cup; the table, the team list and the next 14 days' fixtures elsewhere (a claim about that evidence, not the whole competition). Never stated when one of them could not be read whole, nor in a competition with no table",
+      "Present (true) when the roster the competition has holds no team by that name: the bundled nations on the World Cup; elsewhere the table, the team list and the fixtures from yesterday to 14 days ahead (a claim about that evidence, not the whole competition). Never stated when one of them could not be read whole, nor in a competition with no table",
     ),
   rosterEvidence: z
     .enum(['table', 'bundle'])

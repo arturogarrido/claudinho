@@ -32,8 +32,8 @@ import type { Match } from './types';
 import { statesPartial, type VerdictSource } from './verdict';
 
 /**
- * The sentence for a `next` whose WHOLE read of the span held no fixture for
- * the club (`horizon` stated), in the reader's language; undefined otherwise.
+ * The sentence for a `next` whose WHOLE read of the span held no match that
+ * can be the club's next (`horizon` stated), in the reader's language; undefined otherwise.
  * It names the resolved club, else the query as asked, else `fallback`.
  */
 export function nextHorizonSentence(
