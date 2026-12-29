@@ -881,6 +881,19 @@ describe('Cursor CLI', () => {
     expect((await rows()).cursor?.status).toBe('ok');
     process.env.PATH = `${nvm}/`;
     expect((await rows()).cursor?.status).toBe('ok');
+    // Through another way to that folder, `~` would name a file that is not there.
+    const data = join(root, 'data', home);
+    mkdirSync(dirname(data), { recursive: true });
+    symlinkSync(home, data);
+    cursorSettings({ statusLine: STATUS });
+    for (const way of [join(data, '.nvm', 'versions', 'node'), `${home}/.nvm/versions/node/../../../../arturo-home/.nvm/versions/node`]) {
+      process.env.PATH = `${way}/v22.1.0/bin`;
+      const { cursor: row } = await rows();
+      expect(row?.status, way).toBe('ok');
+      expect(row, way).not.toHaveProperty('fix');
+    }
+    cursorSettings({ statusLine: { type: 'command', command } });
+    process.env.PATH = nvm;
     // Any other command, one more word in this one included, is the user's own.
     for (const own of [`${command} --tz UTC`, 'claudinho prompt --tz UTC', 'claudinho\u00a0prompt', 'node ~/claudinho.js']) {
       cursorSettings({ statusLine: { type: 'command', command: own } });
@@ -982,9 +995,9 @@ describe('Codex CLI', () => {
     program('node18');
     codex({ ...registered(), command: 'node18' });
     expect((await rows()).codex?.status).toBe('ok');
-    // Another file's name, but on Windows.
+    // Another file's name, on Windows too: `node18.cmd` is there.
     codex({ ...registered(), command: 'node18.exe' });
-    expect((await rows()).codex?.status).toBe(WIN ? 'ok' : 'fail');
+    expect((await rows()).codex?.status).toBe('fail');
     if (!WIN && process.getuid?.() !== 0) {
       const unread = put(join(home, 'unread', 'codex-footer.js'), '');
       chmodSync(unread, 0o000);
@@ -994,6 +1007,28 @@ describe('Codex CLI', () => {
     mkdirSync(join(home, 'dir', 'codex-footer.js'), { recursive: true });
     codex({ ...registered(), args: [join(home, 'dir', 'codex-footer.js')] });
     expect((await rows()).codex?.status).toBe('fail');
+  });
+  it('a whole command, or an address, in the place of a path is not printed', async () => {
+    const [node, footer] = ['/usr/bin/env API_TOKEN=s3cret /usr/local/bin/node', '/opt/x.js --import=https://user:s3cret@example.invalid/codex-footer.js'];
+    for (const entry of [{ command: node }, { command: '/opt/k=s3cret/node' }, { args: [footer] }, { args: ['/opt/x:s3cret@h/codex-footer.js'] }]) {
+      codex({ ...registered(), ...entry });
+      for (const { text } of [await run(), await run({ json: true })]) expect(text).not.toContain('s3cret');
+      expect((await rows()).codex).toMatchObject({ status: WIN ? expect.any(String) : 'fail', message: expect.stringMatching(/[^:]$/) });
+    }
+    claudeSettings({ statusLine: { type: 'command', command: '/opt/k=s3cret/claudinho.sh' } });
+    const { claude, all } = await rows();
+    expect(JSON.stringify(all)).not.toContain('s3cret');
+    expect(claude?.status).toBe(WIN ? 'off' : 'fail');
+  });
+  it.skipIf(WIN)('an installed Claudinho reached through a link and `..` is no crash', async () => {
+    // `link/..` is the parent of where the link leads: only the system's own resolver follows it so.
+    mkdirSync(join(root, 'far', 'deep'), { recursive: true });
+    program('claudinho', join(root, 'far', 'bin'));
+    symlinkSync(join(root, 'far', 'deep'), join(home, 'link'));
+    codex({ ...registered(), args: [put(join(root, 'far', 'bin', 'codex-footer.js'), '')] });
+    process.env.PATH = [`${home}/link/../bin`, bin].join(delimiter);
+    rmSync(join(bin, 'claudinho'));
+    expect((await rows()).codex?.status).toBe('ok');
   });
   it('one that runs another Claudinho than the installed one or this one is `!`', async () => {
     if (WIN) return;
@@ -1131,12 +1166,12 @@ describe('the whole of it', () => {
     }
   });
 
-  it.skipIf(WIN)('nor by its other spelling, and a folder beside it is not cut', async () => {
+  it.skipIf(WIN)('nor by its other spelling; a folder beside it that holds the name is not named, and another is', async () => {
     const link = join(root, 'link');
     symlinkSync(home, link);
     process.env.HOME = link;
     program('claudinho');
-    for (const [at, said] of [[home, '~/claudinho.sh'], [link, '~/claudinho.sh'], [`${home}-two`, `${home}-two/claudinho.sh`]] as const) {
+    for (const [at, said] of [[home, '~/claudinho.sh'], [link, '~/claudinho.sh'], [`${home}-two`, '…/claudinho.sh'], [join(root, 'two'), `${root}/two/claudinho.sh`]] as const) {
       script(join(at, 'claudinho.sh'));
       cursorSettings({ statusLine: { type: 'command', command: join(at, 'claudinho.sh') } });
       expect((await rows()).cursor?.message).toBe(`your own script: ${said} (doctor does not run it)`);
@@ -1152,28 +1187,61 @@ describe('the whole of it', () => {
       [`${dirname(home)}/bin/../${user}`, '…/claudinho.sh'],
       [`~/../${user}`, '…/claudinho.sh'],
       [`/mnt/${user.toUpperCase()}/x`, '…/claudinho.sh'],
+      [`/mnt${home}`, '…/claudinho.sh'],
+      [`${home}.bak`, '…/claudinho.sh'],
+      [`/mnt/${user}-disk`, '…/claudinho.sh'],
+      [`~/Code/${user}`, `~/Code/${user}/claudinho.sh`],
     ];
     for (const [at, said] of ways) {
       for (const command of [`${at}/claudinho.sh`, `node ${at}/claudinho.sh`]) {
         claudeSettings({ statusLine: { type: 'command', command } });
         cursorSettings({ statusLine: { type: 'command', command } });
         const { claude, cursor, all } = await rows();
-        expect(JSON.stringify(all).toLowerCase(), command).not.toContain(user);
+        if (!at.startsWith('~/Code/')) expect(JSON.stringify(all).toLowerCase(), command).not.toContain(user);
         // Behind a Node, only a file that is gone is named.
         if (claude?.status === 'fail' || !command.startsWith('node')) expect([claude?.message, cursor?.message], command).toEqual([expect.stringContaining(said), expect.stringContaining(said)]);
       }
     }
+    claudeSettings({});
+    cursorSettings({});
     process.env.XDG_CONFIG_HOME = put(`${dirname(home)}/bin/../${user}/a-file`, '');
     expect(JSON.stringify((await rows()).all)).not.toContain(user);
     process.env.XDG_CONFIG_HOME = `${dirname(home)}/MNT/${user}`;
     put(join(dirname(home), 'MNT', user), '');
     expect(JSON.stringify((await rows()).all)).not.toContain(user);
   });
+  it('a character that cleaning drops does not hide the name', async () => {
+    program('claudinho');
+    for (const mark of ['\uFE0F', '\u200B', '\u0007']) {
+      const [cut, inside] = [`${home}${mark}/bin/claudinho.sh`, `${home.slice(0, -2)}${mark}${home.slice(-2)}/bin/claudinho.sh`];
+      for (const path of [cut, inside]) {
+        cursorSettings({ statusLine: { type: 'command', command: path } });
+        codex({ ...registered(), args: [join(dirname(path), 'codex-footer.js')] });
+        process.env.CLAUDINHO_COMPETITION = path;
+        for (const { text } of [await run(), await run({ json: true })]) expect(text.replaceAll(mark, '').replaceAll('\\u0007', ''), JSON.stringify(path)).not.toContain('arturo-home');
+        await expect(run({ competition: path })).rejects.toThrow(/^(?!.*arturo-home)/s);
+      }
+    }
+  });
+  it('a home folder whose name is regex characters, or an accent written either way, or none at all', async () => {
+    program('claudinho');
+    for (const name of ['a(x', 'jose\u0301', 'jos\u00E9']) {
+      process.env.HOME = process.env.USERPROFILE = join(root, name);
+      for (const spelled of [name, name.normalize('NFC'), name.normalize('NFD')]) {
+        process.env.CLAUDINHO_COMPETITION = join(root, spelled, 'x');
+        expect((await rows()).following?.message).toContain('~');
+      }
+    }
+    if (WIN) return;
+    process.env.HOME = '/';
+    process.env.CLAUDINHO_COMPETITION = '/x/y';
+    expect((await rows()).following?.message).toContain('/x/y');
+  });
   it.skipIf(WIN)('a folder of a PATH is entered as a shell enters it', async () => {
     program('claudinho');
     claudeSettings({ statusLine: STATUS, hooks: HOOK });
     cursorSettings({ statusLine: STATUS });
-    for (const [folder, status] of [[`${bin}/`, 'ok'], [`${bin}/../bin`, 'ok'], [`${root}/gone/../bin`, 'fail']] as const) {
+    for (const [folder, status] of [[`${bin}/`, 'ok'], [`${bin}/../bin`, 'ok'], [`${root}/gone/../bin`, 'fail'], [`${bin}\\`, 'fail'], [`${bin}\\/`, 'fail']] as const) {
       process.env.PATH = folder;
       const { claude, cursor } = await rows();
       expect([claude?.status, cursor?.status], folder).toEqual([status, status]);
