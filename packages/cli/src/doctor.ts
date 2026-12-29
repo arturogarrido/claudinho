@@ -485,8 +485,9 @@ function claude({ t }: DoctorInput, cli: string | undefined): DoctorRow {
   const hooks = promptHooks(settings);
   if (hooks === undefined) return { id, status: 'warn', says: [t('doctor.settings.hooks'), shown(path)], fix: again(t('doctor.fix.settings'), cli !== undefined) };
   const line = statusLineIn(settings);
-  // With `args`, Claude Code runs `command` as a file's name, with no shell: that is not the hook `init claude` writes.
-  const isOurs = (h: Record<string, unknown>): boolean => h.command === HOOK_COMMAND && h.args === undefined;
+  // Another type runs no command, and with `args` Claude Code runs it as a file's name, with no shell: neither is the
+  // hook `init claude` writes.
+  const isOurs = (h: Record<string, unknown>): boolean => h.type === 'command' && h.command === HOOK_COMMAND && h.args === undefined;
   const ourHook = hooks.some(isOurs);
   // `init claude` leaves one of the user's own beside its own: that one is still there to be said.
   const ownHook = hooks.some((h) => !isOurs(h) && RUNS_CLAUDINHO.test(JSON.stringify(h)));
