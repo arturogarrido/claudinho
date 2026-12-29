@@ -551,9 +551,18 @@ describe('Claude Code', () => {
   it('a PATH of its own, or shell syntax, leaves a bare `claudinho` of yours unjudged; a file named whole is looked for all the same', async () => {
     claudeSettings({ statusLine: { type: 'command', command: 'PATH=/alt/bin /gone/claudinho prompt' } });
     expect((await rows()).claude).toMatchObject({ status: 'fail', message: 'its status line runs a file that is gone or cannot be run: /gone/claudinho' });
-    for (const command of ['PATH=/alt/bin:$PATH claudinho prompt', 'PATH=/alt/bin claudinho prompt', 'PATH=/alt/bin A=1 claudinho prompt', 'A=$(b) claudinho prompt', 'claudinho prompt | cut -c1-40', 'PATH="/alt/bin" /gone/claudinho prompt', 'npx claudinho prompt', 'bash -x claudinho.sh', `PATH=/alt/bin node ${put(join(home, 'claudinho.js'), '')}`]) {
+    for (const command of ['PATH=/alt/bin:$PATH claudinho prompt', 'PATH=/alt/bin claudinho prompt', 'PATH=/alt/bin A=1 claudinho prompt', 'A=$(b) claudinho prompt', 'claudinho prompt | cut -c1-40', 'PATH="/alt/bin" /gone/claudinho prompt', 'npx claudinho prompt', 'bash -x claudinho.sh', `PATH=/alt/bin node ${put(join(home, 'claudinho.js'), '')}`, 'bash claudinho']) {
       claudeSettings({ statusLine: { type: 'command', command } });
       expect((await rows()).claude, command).toMatchObject({ status: 'warn', message: 'a command of your own runs Claudinho (doctor does not run it)' });
+    }
+  });
+  it.skipIf(WIN)('a wrapper that is there says nothing of the Claudinho it runs, installed or not', async () => {
+    for (const installed of [false, true]) {
+      if (installed) program('claudinho');
+      for (const command of ['/usr/bin/env claudinho prompt', `${script(join(home, 'bin', 'wrap.sh'))} claudinho prompt`, `/bin/sh ${join(home, 'bin', 'wrap.sh')} claudinho prompt`]) {
+        claudeSettings({ statusLine: { type: 'command', command } });
+        expect((await rows()).claude, command).toMatchObject({ status: 'warn', message: 'a command of your own runs Claudinho (doctor does not run it)' });
+      }
     }
   });
   it('a hook of your own was not checked either', async () => {
@@ -783,7 +792,7 @@ describe('Cursor CLI', () => {
     for (const command of ['~/bin/s3cret.sh claudinho', `${script(join(home, 'bin', 's3cret.sh'))} claudinho`, '~/s3cret/wrapper claudinho prompt', 'node ~/s3cret/x.js claudinho', 'bash ~/s3cret/line.sh claudinho']) {
       cursorSettings({ statusLine: { type: 'command', command } });
       const { cursor, all } = await rows();
-      expect(cursor?.status, command).toBe(command.includes('s3cret.sh') ? 'ok' : 'fail');
+      expect(cursor?.status, command).toBe(command.includes('s3cret.sh') ? 'warn' : 'fail');
       expect(JSON.stringify(all), command).not.toContain('s3cret');
     }
     cursorSettings({ statusLine: { type: 'command', command: '~/bin/claudinho-line.sh /gone/claudinho.cfg' } });
