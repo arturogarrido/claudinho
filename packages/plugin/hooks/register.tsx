@@ -2849,10 +2849,10 @@ async function applyLook($: EngineInterface, reading: Reading, band?: { scored: 
  * (six seconds from the run that saw it) can come before the app's first reading ends, which would find it past. So, as
  * the desktop app attaches, a goal still on that no app has shown is on for six seconds from now, once per goal: longer
  * than a reading already running and the app's own behind it (each run of the CLI stopped at `RUN_TIMEOUT_MS`). The
- * first view to end inside them sets the goal, or a reading that is no view where the live board is still the look last
- * tried (`lookWithoutView`), for its own six seconds (`setLook`), which can so start later than six seconds after it
- * was seen. A goal already shown keeps its end, and one past stays past. The write lands before any reading that ends
- * meanwhile asks the board, which it does after awaits of its own. Never rejects.
+ * first view to end inside them sets the goal, or a reading that is no view where a live board or a goal is still the
+ * look last tried (`lookWithoutView`), for its own six seconds (`setLook`), which can so start later than six seconds
+ * after it was seen. A goal already shown keeps its end, and one past stays past. The write lands before any reading
+ * that ends meanwhile asks the board, which it does after awaits of its own. Never rejects.
  */
 async function keepGoalForApp($: EngineInterface): Promise<void> {
   const g = pixel.goal
