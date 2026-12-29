@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const launch = vi.hoisted(() => vi.fn());
 vi.mock('node:child_process', () => ({ spawn: launch }));
-import { openCodexRpc, REPLY_BYTES, ReplyTooLarge } from '../src/codex/rpc';
+import { CodexRejected, openCodexRpc, REPLY_BYTES, ReplyTooLarge } from '../src/codex/rpc';
 
 function processDouble() {
   const child = Object.assign(new EventEmitter(), {
@@ -43,7 +43,11 @@ describe('bounded native Codex config transport', () => {
     await vi.advanceTimersByTimeAsync(15_500);
     await rejected;
     expect(vi.getTimerCount()).toBe(0);
-    if (failure !== 'exit') expect(child.kill).toHaveBeenCalled();
+    if (failure !== 'exit') {
+      expect(child.kill).toHaveBeenCalled();
+      // The shim npm installs can die and leave the real program holding the pipes: ours are let go of.
+      expect(child.stdout.destroyed && child.stdin.destroyed).toBe(true);
+    }
   });
   it('reports a write timeout as uncertain and does not retry the mutation', async () => {
     const child = processDouble(); launch.mockReturnValue(child);
@@ -58,6 +62,19 @@ describe('bounded native Codex config transport', () => {
     expect(writes.filter((x) => x === 'config/batchWrite')).toHaveLength(1);
     expect(vi.getTimerCount()).toBe(0);
   });
+});
+
+it('an error answer is told apart from no answer', async () => {
+  vi.useRealTimers();
+  const child = processDouble(); launch.mockReturnValue(child);
+  child.stdin.on('data', (chunk) => {
+    const message = JSON.parse(chunk.toString());
+    if (message.id) child.stdout.write(`${JSON.stringify(message.method === 'initialize' ? { id: message.id, result: {} } : { id: message.id, error: { message: 'x' } })}\n`);
+  });
+  child.stdin.on('end', () => { child.exitCode = 0; child.emit('close', 0); });
+  const rpc = await openCodexRpc();
+  await expect(rpc.request('config/read', {})).rejects.toBeInstanceOf(CodexRejected);
+  await rpc.close();
 });
 
 describe('the transport bounds, each with its own answer', () => {

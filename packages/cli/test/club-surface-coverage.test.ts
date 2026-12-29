@@ -12,7 +12,7 @@ import { type CacheState, writeState } from '../src/cache';
 // entry with `_refresh` as its argument), which the CI runner on Windows
 // waited on until its limit. The spawn is someone else's test.
 vi.mock('node:child_process', () => ({ spawn: vi.fn(() => ({ unref: vi.fn() })) }));
-import { cmdBracket, cmdHook, cmdLive, cmdMarkets, cmdMatch, cmdNext, cmdPrompt, cmdTable, cmdToday, cmdVibe } from '../src/commands';
+import { cmdBracket, cmdDoctor, cmdHook, cmdLive, cmdMarkets, cmdMatch, cmdNext, cmdPrompt, cmdTable, cmdToday, cmdVibe } from '../src/commands';
 import type { CliConfig } from '../src/config';
 import { described } from './config-of';
 import { makeT } from '../src/i18n';
@@ -587,6 +587,22 @@ describe('club rendering — the cache-only surfaces (statusline, hook, vibe)', 
       seed('uefa.nations', [albania()]);
       cmdPrompt(ctxOf('uefa.nations'), { cursor: undefined });
       expect(text()).toContain("⚽ 🇦🇱 2–1 🇱🇻 50'");
+    });
+
+    it('`doctor`: the statusline it shows is that line', async () => {
+      const path = process.env.PATH;
+      process.env.PATH = dir; // no editor's program: none is started
+      try {
+        for (const [slug, m, line] of [['eng.1', live(), "⚽ ARS 2–1 CHE 50'"], ['uefa.nations', albania(), "⚽ 🇦🇱 2–1 🇱🇻 50'"]] as const) {
+          writes = [];
+          seed(slug, [m]);
+          await cmdDoctor(ctxOf(slug));
+          expect(text()).toContain(`Status line now: ${line}\n`);
+          if (slug === 'eng.1') noLeak(line, 'doctor');
+        }
+      } finally {
+        process.env.PATH = path;
+      }
     });
 
     it('a club followed beside a nations competition (`follow --also`): its own line by codes and names, the nation by flags', () => {

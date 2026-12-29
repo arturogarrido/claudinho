@@ -25,7 +25,7 @@ import { attachFetchMeta, FakeMarketProvider, type Match, type ProviderAdapter }
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cmdAmbient, cmdBracket, cmdMarkets, cmdNext, cmdPrompt } from '../src/commands';
+import { cmdAmbient, cmdBracket, cmdDoctor, cmdMarkets, cmdNext, cmdPrompt } from '../src/commands';
 import type { CliConfig } from '../src/config';
 import { described } from './config-of';
 
@@ -173,8 +173,8 @@ describe('statusline hot-path contract — live-resolve from cache, else fail cl
     expect(ambientView(baseCache(), { pick: { code: 'MEX' }, now: KNOCKOUT_NOW }).next).toBeNull();
   });
 
-  it('a nation followed beside another competition (`follow --also`): its resolved tie, or nothing when the cache lacks it', () => {
-    const was = { cache: process.env.XDG_CACHE_HOME, team: process.env.CLAUDINHO_TEAM, flags: process.env.CLAUDINHO_FLAGS };
+  it('a nation followed beside another competition (`follow --also`): its resolved tie, or nothing when the cache lacks it', async () => {
+    const was = { path: process.env.PATH, cache: process.env.XDG_CACHE_HOME, team: process.env.CLAUDINHO_TEAM, flags: process.env.CLAUDINHO_FLAGS };
     const dir = mkdtempSync(join(tmpdir(), 'claudinho-ko-cov-'));
     process.env.XDG_CACHE_HOME = dir;
     delete process.env.CLAUDINHO_TEAM;
@@ -190,6 +190,10 @@ describe('statusline hot-path contract — live-resolve from cache, else fail cl
       };
       writeState(baseCache({ fixtures: [r32MexEcu()], fixturesUpdatedAt: KNOCKOUT_NOW.toISOString() }), KNOCKOUT_NOW.getTime());
       expect(said(() => cmdPrompt(both, { cursor: undefined })).trim()).toBe('⚽ 🇲🇽 vs 🇪🇨 in 2d6h');
+      process.env.PATH = dir; // `doctor` starts no editor's program here
+      writes = [];
+      await cmdDoctor(both);
+      expect(text()).toContain('Status line now: ⚽ 🇲🇽 vs 🇪🇨 in 2d6h\n');
       const v = said(() => cmdAmbient(both));
       expect(JSON.parse(v).also[0].next).toMatchObject({ home: { name: 'Mexico' }, away: { name: 'Ecuador' } });
       expect(v).not.toContain(PLACEHOLDER_FLAG);
@@ -198,7 +202,7 @@ describe('statusline hot-path contract — live-resolve from cache, else fail cl
       expect(JSON.parse(said(() => cmdAmbient(both))).also[0].next).toBeNull();
     } finally {
       delete process.env.CLAUDINHO_AMBIENT_ALSO;
-      for (const [k, v] of [['XDG_CACHE_HOME', was.cache], ['CLAUDINHO_TEAM', was.team], ['CLAUDINHO_FLAGS', was.flags]] as const) {
+      for (const [k, v] of [['PATH', was.path], ['XDG_CACHE_HOME', was.cache], ['CLAUDINHO_TEAM', was.team], ['CLAUDINHO_FLAGS', was.flags]] as const) {
         if (v === undefined) delete process.env[k];
         else process.env[k] = v;
       }
