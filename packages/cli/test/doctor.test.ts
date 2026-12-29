@@ -940,6 +940,8 @@ describe('the whole of it', () => {
         expect(text, String(width)).toContain('npm i -g @claudinho/cli\n');
         cursorSettings('{');
         expect((await run()).text, String(width)).toContain('npx -y @claudinho/cli doctor\n');
+        // French puts a space before its colon: the line does not break there.
+        expect((await run({ lang: 'fr' })).text, String(width)).not.toMatch(/^\s*[:;]/m);
         cursorSettings({ statusLine: STATUS });
       }
     } finally {
@@ -953,10 +955,7 @@ describe('the whole of it', () => {
         snapshot('mex.1', { schedule: { index: [], attemptedAt: ago(5), failures, complete: true } });
         const { text } = await run({ lang });
         // The last line is the disclaimer, printed as every command prints it.
-        for (const line of text.trimEnd().split('\n').slice(0, -1)) {
-          if (!/[/\\]/.test(line)) expect(displayWidth(line), line).toBeLessThanOrEqual(80);
-          expect(line).not.toMatch(/^\s*[:;]/);
-        }
+        for (const line of text.trimEnd().split('\n').slice(0, -1)) if (!/[/\\]/.test(line)) expect(displayWidth(line), line).toBeLessThanOrEqual(80);
       }
     }
   });
