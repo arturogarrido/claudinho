@@ -583,6 +583,41 @@ describe('Claude Code', () => {
       expect((await rows()).claude?.status, JSON.stringify(entries)).toBe('off');
     }
   });
+  it('a hook entry of any shape is read without a throw', async () => {
+    program('claudinho');
+    for (const entry of [null, 5, 'claudinho hook', [], {}, { type: 'command' }, { command: 7 }, { hooks: null }]) {
+      for (const slot of [[entry], [{ hooks: [entry] }], entry]) {
+        claudeSettings({ statusLine: STATUS, hooks: { UserPromptSubmit: slot } });
+        const { claude, all } = await rows();
+        expect(['warn', 'off'], JSON.stringify(slot)).toContain(claude?.status);
+        expect(all.checks).toHaveLength(5);
+      }
+    }
+  });
+  it('nor is one written with `args`, whose command is a file name and not a line for a shell', async () => {
+    program('claudinho');
+    const ours = { type: 'command', command: 'claudinho hook' };
+    for (const own of [
+      { type: 'command', command: 'node', args: ['/gone/claudinho', 'hook'] },
+      { type: 'command', command: '/bin/sh', args: ['-c', '/gone/claudinho hook'] },
+      { type: 'command', command: 'claudinho hook', args: [] },
+    ]) {
+      for (const hooks of [[ours, own], [own, ours], [own]]) {
+        claudeSettings({ statusLine: STATUS, hooks: { UserPromptSubmit: [{ hooks }] } });
+        expect((await rows()).claude?.status, JSON.stringify(hooks)).toBe('off');
+      }
+    }
+    claudeSettings({ statusLine: STATUS, hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'node', args: ['/x/lint.js'] }, { ...ours, timeout: 5 }] }] } });
+    expect((await rows()).claude?.status).toBe('ok');
+  });
+  it('a word a shell does not read as an assignment is the command: nothing after it is printed', async () => {
+    for (const command of ['1PASSWORD_ACCOUNT=work /bin/sh /private/claudinho/s3cret', '1PASSWORD_ACCOUNT=work /private/claudinho/s3cret', '=x /private/claudinho/s3cret', 'a-b=c /private/claudinho/s3cret', 'é=c /private/claudinho/s3cret']) {
+      claudeSettings({ statusLine: { type: 'command', command } });
+      const { claude, all } = await rows();
+      expect(claude?.status, command).toBe('off');
+      expect(JSON.stringify(all), command).not.toContain('s3cret');
+    }
+  });
   it.skipIf(WIN)('whatever stands between the words of a command of your own, nothing after its file is printed, and it is never `✓`', async () => {
     program('claudinho');
     const there = script(join(home, 'bin', 'claudinho.sh'));
