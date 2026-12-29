@@ -1204,6 +1204,9 @@ describe('the whole of it', () => {
     }
     claudeSettings({});
     cursorSettings({});
+    process.env.CLAUDINHO_COMPETITION = `~/x /mnt${home}/y`;
+    expect((await rows()).following?.message).toContain('…/y');
+    delete process.env.CLAUDINHO_COMPETITION;
     process.env.XDG_CONFIG_HOME = put(`${dirname(home)}/bin/../${user}/a-file`, '');
     expect(JSON.stringify((await rows()).all)).not.toContain(user);
     process.env.XDG_CONFIG_HOME = `${dirname(home)}/MNT/${user}`;
