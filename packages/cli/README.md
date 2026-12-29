@@ -305,20 +305,22 @@ choice; delete the cache folder yourself after `npm rm -g @claudinho/cli`.
 ## Is it set up right? `claudinho doctor`
 
 `claudinho doctor` checks what is set up on this machine and says what to type where something is not right: what
-you follow, the saved scores, Claude Code, Cursor CLI and Codex CLI, then the statusline as it reads now.
+you follow, the saved scores, Claude Code, Cursor CLI and Codex CLI, then, once you follow something, the statusline as
+it reads now.
 
 | Mark | Meaning |
 |---|---|
 | `✓` | it works |
-| `!` | it works, but look at it |
+| `!` | look at it: part of it does not work, or `doctor` cannot tell |
 | `✗` | it was set up and is broken: the fix is under it |
 | `-` | not set up, which is not a problem |
 
-It exits 1 only when there is a `✗`. It only reads: it changes no file and asks no score provider for anything. For the
-Codex row it starts Codex's own `codex app-server` and asks it for its settings. It never runs a statusline command of
-your own. Your home folder prints as `~`, so the answer can go in a bug report. `--json` gives the same answer to a
+It exits 1 when there is a `✗` (or, as every command, when an option is one it does not know). It writes nothing itself
+and asks no score provider for anything. For the Codex row, with `codex` on your PATH, it starts Codex's own
+`codex app-server` and asks it for its settings; Codex may write in its own folder and contact its own servers, as it
+does whenever it starts. It never runs a statusline command of your own. Your home folder prints as `~`, so the answer can go in a bug report. `--json` gives the same answer to a
 program: `ok`, the versions, `checks` (each with `id`, `status`: `ok`, `warn`, `fail` or `off`, `message` and, when there
-is one, `fix`) and `line`, the statusline (null while nothing is followed).
+is one, `fix`) and `line`, the statusline (null while nothing is followed), and `disclaimer`.
 
 ## Options
 

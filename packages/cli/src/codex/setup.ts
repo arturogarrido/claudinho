@@ -166,10 +166,13 @@ export function planCodexSetup(reply: unknown, registration: Registration, remov
   return { filePath, expectedVersion: user.version, edits };
 }
 
-/** The footer's entry as `doctor` reads it from a `config/read` reply. */
+/** The footer as `doctor` reads it from a `config/read` reply. No value of an entry leaves here but two paths of ours. */
 export type FooterLook =
   | { readonly kind: 'unreadable' }
-  | { readonly kind: 'none' }
+  /** Nothing registered; `blocked`: `init codex` would refuse, and say why. */
+  | { readonly kind: 'none'; readonly blocked: boolean }
+  /** An entry that does not run a Node on our provider's file and nothing else: not one setup wrote. */
+  | { readonly kind: 'foreign'; readonly file: string }
   | {
       readonly kind: 'entry';
       /** The user config that holds it. */
@@ -177,34 +180,42 @@ export type FooterLook =
       /** What it runs: a Node, and the provider's file. */
       readonly command: string;
       readonly script: string;
-      /** `init codex` would complete it (turned off, the feature off, a name it forwards missing). */
+      /** It is this installation's, so `init codex` changes it; it refuses any other. */
+      readonly ours: boolean;
+      /** A setting, or Codex's version, keeps it from working whoever's it is. */
+      readonly blocked: boolean;
+      /** `init codex` would complete one of this installation's (turned off, the feature off, a name it forwards missing). */
       readonly unfinished: boolean;
-      /** Why `init codex` would refuse the setup around it. */
-      readonly refused?: string;
     };
 
 /**
  * Look at the footer the user config registers, whoever's it is: the entry's own command and args stand in for this
  * installation's, so the planner answers for the rest of it (the feature flag, `enabled`, the names, the tool
- * filters, another layer). `info` is the initialize result, whose version is asked only when there is an entry.
+ * filters, another layer). `info` is the initialize result, for Codex's version; `registration` is this installation's.
  */
-export function lookAtFooter(reply: unknown, info: unknown): FooterLook {
+export function lookAtFooter(reply: unknown, info: unknown, registration: Registration): FooterLook {
   const layers = obj(reply).layers;
   const user = Array.isArray(layers) ? userLayer(layers) : undefined;
   const file = obj(user?.name).file;
   if (!user || !isTable(user.config) || typeof file !== 'string') return { kind: 'unreadable' };
+  /** The planner's edits for this registration, or undefined where setup would refuse. */
+  const edits = (as: Registration): number | undefined => {
+    try {
+      requireStatuslineCodex(info);
+      return planCodexSetup(reply, as).edits.length;
+    } catch {
+      return undefined;
+    }
+  };
   const raw = obj(user.config.mcp_servers)['claudinho-footer'];
-  if (raw === undefined) return { kind: 'none' };
+  if (raw === undefined) return { kind: 'none', blocked: edits(registration) === undefined };
   const { command, args } = obj(raw);
-  const known = typeof command === 'string' && isNames(args);
-  const entry = { kind: 'entry', file, command: known ? command : '', script: known ? (args[0] ?? '') : '' } as const;
-  try {
-    if (!known) throw new Error('Codex config key claudinho-footer has no command, or args that are not a list of strings.');
-    requireStatuslineCodex(info);
-    return { ...entry, unfinished: planCodexSetup(reply, { ...codexRegistration(), command, args }).edits.length > 0 };
-  } catch (error) {
-    return { ...entry, unfinished: false, refused: (error as Error).message };
-  }
+  const script = isNames(args) && args.length === 1 ? args[0] : undefined;
+  const ours = isOurs(raw, registration);
+  const formed = ours || (/(^|[\\/])node(js)?[\d.]*(\.exe)?$/i.test(String(command)) && /(^|[\\/])codex-footer\.js$/.test(script ?? ''));
+  if (typeof command !== 'string' || script === undefined || !formed) return { kind: 'foreign', file };
+  const found = edits({ ...registration, command, args: [script] });
+  return { kind: 'entry', file, command, script, ours, blocked: found === undefined, unfinished: (found ?? 0) > 0 };
 }
 
 /** Whether a removal's read-back shows ours gone (no entry, or one that is not ours). */

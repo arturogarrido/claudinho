@@ -1,23 +1,27 @@
 /**
  * `claudinho doctor`: the checks, one row each, and how a row is printed.
  *
- * It ONLY READS. The config file, the saved scores and the editors' settings
+ * It writes nothing itself and asks no provider. The config file, the saved scores and the editors' settings
  * go through the readers the product itself uses (`readUserConfig`,
  * `readCurrentState` with `scheduleView` and `backoffInEffect`,
  * `lookAtSettings`), so doctor cannot say a file is fine that the product
- * refuses; Codex is asked for its settings as `init codex` asks. No request to
- * a provider, no refresher, no file changed, not even a probe.
+ * refuses. No refresher is started and no folder is probed by writing in it.
+ * Codex, when it is on the PATH, is started and asked for its settings as
+ * `init codex` asks: what Codex does when it starts (its own files, its own
+ * connections) is Codex's.
  *
- * A row's mark: `ok` works; `warn` works, but look at it; `fail` was set up and
+ * A row's mark: `ok` works; `warn` is to look at (part of it does not work, or
+ * doctor cannot tell); `fail` was set up and
  * is broken (the only one that makes the exit nonzero); `off` is not set up,
  * which is never a problem. It says only what it can know: where a program is,
  * never what a running editor sees.
  *
  * What it prints is meant to be pasted in an issue: the home folder prints as
- * `~`, and of an editor's settings nothing is printed but the path of a script
- * whose own path names Claudinho.
+ * `~`, and of an editor's settings nothing is printed but where they are and
+ * the path of what runs Claudinho (a file whose own path names it, or the Node
+ * and the provider's file of a Codex footer in the form setup writes).
  */
-import { accessSync, constants, existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { accessSync, constants, existsSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join } from 'node:path';
 import {
@@ -37,7 +41,7 @@ import {
   SUPPORTED,
   type UserConfig,
 } from '@claudinho/core';
-import { ageMs, backoffInEffect, cacheDir, readCurrentState } from './cache';
+import { ageMs, backoffInEffect, cacheDir, isLockFresh, readCurrentState } from './cache';
 import type { CliConfig, readSavedChoice } from './config';
 import { isKnownSource, KNOWN_SOURCES } from './data';
 import type { Painter } from './format';
@@ -58,10 +62,11 @@ import { wrap } from './wrap';
 
 export type DoctorStatus = 'ok' | 'warn' | 'fail' | 'off';
 
-/** What to do about a row: words, a command to type (never broken across lines), a remark on it. */
+/** What to do about a row: words, a command to type and the one to type after it (neither broken across lines), a remark. */
 interface Fix {
   readonly text?: string;
   readonly command?: string;
+  readonly after?: string;
   readonly note?: string;
 }
 
@@ -143,7 +148,10 @@ const pathFolders = (): string[] => (process.env.PATH ?? process.env.Path ?? '')
  * npx, a package manager's `dlx` or a script puts on the PATH for the one
  * command it runs (doctor itself can be running from one).
  */
-const installFolders = (): string[] => pathFolders().filter((f) => !/[\\/]node_modules[\\/]\.bin[\\/]*$/.test(f));
+const PROJECT_BIN = /[\\/]node_modules[\\/]\.bin[\\/]*$/;
+const installFolders = (): string[] => pathFolders().filter((f) => !PROJECT_BIN.test(f));
+/** A project's own `node_modules/.bin` on the PATH; not the throwaway one of npx, `dlx` or bunx. */
+const projectFolders = (): string[] => pathFolders().filter((f) => PROJECT_BIN.test(f) && !/[\\/](_npx|bunx-[^\\/]*|[^\\/]*dlx[^\\/]*)[\\/]/.test(f));
 
 /** nvm's version folders' `bin`, the newest eight, as the plugin looks (`nvmLookup`). */
 function nvmFolders(): string[] {
@@ -194,9 +202,10 @@ function tooOldForPlugin(version: string): boolean {
 function writable(folder: string): boolean {
   try {
     for (let at = folder; ; at = dirname(at)) {
-      const entry = statSync(at, { throwIfNoEntry: false });
+      const entry = lstatSync(at, { throwIfNoEntry: false });
       if (entry) {
-        if (!entry.isDirectory()) return false;
+        // Through a link; one to nothing throws, and is no folder.
+        if (!statSync(at).isDirectory()) return false;
         accessSync(at, constants.W_OK | constants.X_OK);
         return true;
       }
@@ -212,8 +221,14 @@ const typed = (command: string, installed: boolean): string => (installed ? comm
 
 /** The fix of an editor not set up: its `init`, after the install it needs. */
 function setUp(command: string, installed: boolean, t: Translator): Fix {
-  return installed ? { command } : { command: INSTALL, note: t('doctor.fix.then', { command }) };
+  return installed ? { command } : { command: INSTALL, after: t('doctor.fix.then', { command }) };
 }
+
+/** Run doctor again, once something was corrected by hand. */
+const again = (text: string, installed: boolean): Fix => ({ text, command: typed('claudinho doctor', installed) });
+
+/** A value that was refused, as it may be printed. */
+const refused = (value: string): string => humanLabel(tilde(value), 40);
 
 // ---- What you follow ----
 
@@ -231,7 +246,19 @@ function named(slug: string, team: Pin | undefined, t: Translator): string {
   return team ? t('doctor.following.with', { competition, team: team.name }) : competition;
 }
 
-function following({ cfg, t, teamEnv, also, read }: DoctorInput, installed: boolean): DoctorRow {
+/** The saved choice that is lost, what it says and what writes it again; undefined while there is none to lose. */
+function lostChoice({ read, t }: DoctorInput, installed: boolean): { says: string[]; fix: Fix } | undefined {
+  if (read.read.kind !== 'none' || read.read.reason === 'absent') return undefined;
+  const says = [t(LOST[read.read.reason]), shown(read.path)];
+  if (!writable(dirname(read.path))) return { says, fix: { text: t('doctor.fix.folder') } };
+  const command = typed('claudinho follow premier-league', installed);
+  const note = t('doctor.fix.rewrites');
+  const folder = lstatSync(read.path, { throwIfNoEntry: false })?.isDirectory() === true;
+  return { says, fix: { ...(folder ? { text: t('doctor.fix.delete') } : {}), command, note } };
+}
+
+function following(input: DoctorInput, installed: boolean): DoctorRow {
+  const { cfg, t, teamEnv, also, read } = input;
   const id = 'following';
   const { selection } = cfg;
   const config: UserConfig | undefined = read.read.kind === 'read' ? read.read.config : undefined;
@@ -240,25 +267,18 @@ function following({ cfg, t, teamEnv, also, read }: DoctorInput, installed: bool
     return {
       id,
       status: 'fail',
-      says: [t('doctor.following.refused', { value: humanLabel(selection.value, 40) })],
+      says: [t('doctor.following.refused', { value: refused(selection.value) })],
       fix: { text: nearest === undefined ? t('doctor.fix.unset') : t('doctor.fix.unsetOr', { alias: nearest }) },
     };
   }
+  const lost = lostChoice(input, installed);
   if (selection.kind === 'none') {
-    const reason = read.read.kind === 'none' ? read.read.reason : 'absent';
-    if (reason === 'absent') {
-      return {
-        id,
-        status: 'off',
-        says: [t('doctor.following.none')],
-        fix: { command: typed('claudinho follow premier-league', installed), note: t('doctor.fix.list', { n: String(SUPPORTED.length) }) },
-      };
-    }
+    if (lost) return { id, status: 'fail', ...lost };
     return {
       id,
-      status: 'fail',
-      says: [t(LOST[reason]), shown(read.path)],
-      fix: { command: typed('claudinho follow <competition>', installed), note: t('doctor.fix.rewrites') },
+      status: 'off',
+      says: [t('doctor.following.none')],
+      fix: { command: typed('claudinho follow premier-league', installed), note: t('doctor.fix.list', { n: String(SUPPORTED.length) }) },
     };
   }
   const pin = teamEnv === 'unset' ? cfg.pin : undefined;
@@ -278,6 +298,8 @@ function following({ cfg, t, teamEnv, also, read }: DoctorInput, installed: bool
     status = 'warn';
     says.push(t(teamEnv === 'refused' ? 'follow.teamEnvRefused' : 'follow.teamEnvWins'));
   } else if (teamEnv === 'set') says.push(t('follow.teamEnv'));
+  // Hidden while the flag or the environment chooses, and lost all the same.
+  if (lost) return { id, status: 'warn', says: [...says, ...lost.says], fix: lost.fix };
   return { id, status, says };
 }
 
@@ -295,7 +317,7 @@ function span(ms: number, t: Translator): string {
 function scores({ cfg, t, now, also }: DoctorInput, installed: boolean): DoctorRow {
   const id = 'scores';
   if (!isKnownSource(cfg.source)) {
-    return { id, status: 'fail', says: [t('err.source', { source: humanLabel(cfg.source, 40), sources: KNOWN_SOURCES.join(', ') })], fix: { text: t('doctor.fix.source') } };
+    return { id, status: 'fail', says: [t('err.source', { source: refused(cfg.source), sources: KNOWN_SOURCES.join(', ') })], ...(process.env.CLAUDINHO_SOURCE === cfg.source ? { fix: { text: t('doctor.fix.source') } } : {}) };
   }
   const dir = cacheDir();
   if (!writable(dir)) return { id, status: 'fail', says: [t('doctor.scores.folder'), shown(dir)], fix: { text: t('doctor.fix.folder') } };
@@ -304,7 +326,10 @@ function scores({ cfg, t, now, also }: DoctorInput, installed: boolean): DoctorR
   const source = liveSourceLabel(cfg.source);
   const scopes = [cfg.competition, ...also.map((e) => e.competition)].map((slug) => {
     const state = readCurrentState(cfg.source, slug);
-    return { slug, state, view: scheduleView(state?.schedule, at), backoff: backoffInEffect(state, cfg.source, slug, at) };
+    const view = scheduleView(state?.schedule, at);
+    // The refresher counts a try as failed BEFORE it asks: one it is making now has not failed.
+    const asking = view.attemptAgeMs < 60_000 && isLockFresh(at);
+    return { slug, state, view, failures: Math.max(0, view.failures - (asking ? 1 : 0)), backoff: backoffInEffect(state, cfg.source, slug, at) };
   });
   // One host serves them all: a throttle met for one holds every read.
   const until = Math.max(...scopes.map((s) => s.backoff ?? 0));
@@ -313,13 +338,15 @@ function scores({ cfg, t, now, also }: DoctorInput, installed: boolean): DoctorR
     return { id, status: 'warn', says: [t('doctor.scores.wait', { source, time })] };
   }
   const main = scopes[0] as (typeof scopes)[number];
+  const flagged = cfg.selection.chosenBy === 'flag';
   const since = (stamp: string): string => span(at - Date.parse(stamp), t);
   // The competition that failed most often in a row is the one said, by its name when it is an extra team's.
-  const failing = scopes.reduce((worst, s) => (s.view.failures > worst.view.failures ? s : worst), main);
-  const { failures, updatedAt } = failing.view;
+  const failing = scopes.reduce((worst, s) => (s.failures > worst.failures ? s : worst), main);
+  const { failures, view: { updatedAt } } = failing;
   const own = (s: typeof main, said: string): string => (s === main ? said : `${competitionLabel(s.slug)}: ${said}`);
   const today = (s: typeof main): Fix => ({
-    command: typed(s === main ? 'claudinho today' : `claudinho today --competition ${entryOf(s.slug)?.alias ?? s.slug}`, installed),
+    // What `today` answers for by itself is the main choice, unless the flag made it.
+    command: typed(s === main && !flagged ? 'claudinho today' : `claudinho today --competition ${entryOf(s.slug)?.alias ?? s.slug}`, installed),
     note: t('doctor.fix.asks', { source }),
   });
   if (failures > 0) {
@@ -330,33 +357,49 @@ function scores({ cfg, t, now, also }: DoctorInput, installed: boolean): DoctorR
   const cut = scopes.find((s) => s.state?.degraded === true && ageMs(s.state, at) < RECENT_MS);
   if (cut?.state) return { id, status: 'warn', says: [own(cut, t('doctor.scores.live', { ago: since(cut.state.updatedAt) }))], fix: today(cut) };
   if (main.slug === BUNDLE_COMPETITION) return { id, status: 'ok', says: [t('doctor.scores.bundled')] };
-  if (!main.view.updatedAt) return { id, status: 'off', says: [t('doctor.scores.none')] };
-  return { id, status: 'ok', says: [t('doctor.scores.read', { source, ago: since(main.view.updatedAt) })] };
+  // The main competition's read, else an extra team's, by its name.
+  const read = scopes.find((s) => s.view.updatedAt !== undefined);
+  if (!read?.view.updatedAt) return { id, status: 'off', says: [t('doctor.scores.none')] };
+  return { id, status: 'ok', says: [own(read, t('doctor.scores.read', { source, ago: since(read.view.updatedAt) }))] };
 }
 
 // ---- The editors ----
 
 /** A settings file the product will not touch, as a row; undefined for one it reads. */
-function refusedSettings(id: 'claude' | 'cursor', look: EditorSettings, path: string, t: Translator): DoctorRow | undefined {
+function refusedSettings(id: 'claude' | 'cursor', look: EditorSettings, path: string, installed: boolean, t: Translator): DoctorRow | undefined {
   if (look.kind === 'read') return undefined;
+  // A permission says nothing of what is set up behind it.
+  if (look.kind === 'unread' || look.kind === 'unreached') {
+    return { id, status: 'warn', says: [t('doctor.settings.denied'), shown(path)], fix: again(t('doctor.fix.permission'), installed) };
+  }
   return {
     id,
     status: 'fail',
     says: [t(look.kind === 'link' ? 'doctor.settings.link' : 'doctor.settings.unread'), shown(path)],
-    fix: { text: t('doctor.fix.settings') },
+    fix: again(t('doctor.fix.settings'), installed),
   };
 }
 
 /**
- * What `init` wrote runs `claudinho`, and this terminal's PATH holds none that was installed: broken when none is
- * anywhere an installer puts one; else to look at, since the editor may have another PATH.
+ * A `claudinho` an editor is to run, when this terminal's PATH holds none that was installed: one in an installer's
+ * folder or in a project's own is to look at (the editor may have another PATH), none at all is broken.
  */
-function noCli(id: 'claude' | 'cursor', command: string, t: Translator): DoctorRow {
-  const what = t(command === HOOK_COMMAND ? 'doctor.what.hook' : 'doctor.what.line');
+function noCli(id: 'claude' | 'cursor', what: string, t: Translator): DoctorRow {
   const elsewhere = findProgram('claudinho', pluginFolders());
-  if (elsewhere !== undefined) return { id, status: 'warn', says: [t('doctor.offPath', { what, command }), shown(dirname(elsewhere))], fix: { text: t('doctor.fix.path') } };
-  return { id, status: 'fail', says: [t('doctor.notInstalled', { what, command })], fix: { command: INSTALL } };
+  if (elsewhere !== undefined) return { id, status: 'warn', says: [t('doctor.offPath', { what }), shown(dirname(elsewhere))], fix: { text: t('doctor.fix.path') } };
+  return inProject(id, what, t) ?? { id, status: 'fail', says: [t('doctor.notInstalled', { what })], fix: { command: INSTALL } };
 }
+
+/** The only one is a project's own: found from this terminal, maybe not by an editor. */
+function inProject(id: 'claude' | 'cursor', what: string, t: Translator): DoctorRow | undefined {
+  const local = findProgram('claudinho', projectFolders());
+  if (local === undefined) return undefined;
+  return { id, status: 'warn', says: [t('doctor.inProject', { what }), shown(dirname(local))], fix: { command: INSTALL } };
+}
+
+/** What runs it, by name. */
+const runs = (command: string, t: Translator): string =>
+  t(command === HOOK_COMMAND ? 'doctor.runs.hook' : 'doctor.runs.line', { command: command === HOOK_COMMAND ? HOOK_COMMAND : DEFAULT_PROMPT_COMMAND });
 
 /** The `statusLine` command of a settings object: ours as `init` writes it, one of the user's own that names Claudinho, another program's, or none. */
 function statusLineIn(settings: Record<string, unknown>): { kind: 'ours' | 'other' | 'none' } | { kind: 'own'; command: string } {
@@ -368,31 +411,40 @@ function statusLineIn(settings: Record<string, unknown>): { kind: 'ours' | 'othe
   return RUNS_CLAUDINHO.test(command) ? { kind: 'own', command } : { kind: 'other' };
 }
 
+/** Programs that run the file named after them. */
+const INTERPRETER = /^(node|bash|sh|zsh)$/;
+
 /**
- * A command of the user's own. Read as words only when it is plain ones (no
- * quote, no shell syntax): then the file it runs, and the program a Node
- * runs, are looked for. Printed only as the path of a script that names
- * Claudinho: a command can carry anything.
+ * A command of the user's own. Read as words only when it is plain ones (no quote, no shell syntax; a `NAME=value`
+ * before it is passed over): then the file it runs, and the file a Node or a shell runs, are looked for, and a bare
+ * `claudinho` as `init`'s own is. Printed only as the path of a file that names Claudinho: a command can carry
+ * anything.
  */
-function ownCommand(id: 'claude' | 'cursor', command: string, init: string, t: Translator): DoctorRow {
-  const words = /["'`$\\|;&<>()*?=]/.test(command) ? [] : command.trim().split(/\s+/);
-  const isPath = (word: string | undefined): word is string => word !== undefined && (word.startsWith('/') || word.startsWith('~/'));
-  const [first, second] = words;
-  const files = isPath(first) ? [first, ...(basename(first) === 'node' && isPath(second) ? [second] : [])] : [];
+function ownCommand(id: 'claude' | 'cursor', command: string, init: string, cli: string | undefined, t: Translator): DoctorRow {
+  const words = command.trim().split(/\s+/);
+  while (/^\w+=/.test(words[0] ?? '')) words.shift();
+  const [first = '', second = ''] = /["'`$\\|;&<>()*?]/.test(words.join(' ')) ? [] : words;
+  if (first === 'claudinho' && cli === undefined) return noCli(id, runs(DEFAULT_PROMPT_COMMAND, t), t);
+  const isPath = (word: string): boolean => word.startsWith('/') || word.startsWith('~/');
+  const named = (path: string): string[] => (RUNS_CLAUDINHO.test(path) ? [shown(path)] : []);
+  const files = [first, ...(INTERPRETER.test(basename(first)) ? [second] : [])].filter(isPath);
   const gone = files.find((f) => !existsSync(f.startsWith('~/') ? join(homedir(), f.slice(2)) : f));
-  if (gone !== undefined) return { id, status: 'fail', says: [t('doctor.own.gone'), shown(gone)], fix: { command: init } };
-  const script = isPath(first) && RUNS_CLAUDINHO.test(first) ? first : undefined;
-  return { id, status: 'ok', says: [script ? t('doctor.own.script', { path: shown(script) }) : t('doctor.own.command'), t('doctor.own.notRun')] };
+  if (gone !== undefined) {
+    const [path] = named(gone);
+    return { id, status: 'fail', says: path ? [t('doctor.own.gone'), path] : [t('doctor.own.goneUnnamed')], fix: setUp(init, cli !== undefined, t) };
+  }
+  const [script] = isPath(first) ? named(first) : [];
+  return { id, status: 'ok', says: [script ? t('doctor.own.script', { path: script }) : t('doctor.own.command'), t('doctor.own.notRun')] };
 }
 
 function claude({ t }: DoctorInput, cli: string | undefined): DoctorRow {
   const id = 'claude';
   const path = claudeSettingsPath();
   const look = lookAtSettings(path);
-  if (look.kind !== 'read') return refusedSettings(id, look, path, t) as DoctorRow;
+  if (look.kind !== 'read') return refusedSettings(id, look, path, cli !== undefined, t) as DoctorRow;
   const { settings, there } = look;
   const commands = promptHookCommands(settings);
-  if (commands === undefined) return { id, status: 'warn', says: [t('doctor.settings.hooks'), shown(path)], fix: { text: t('doctor.fix.settings') } };
+  if (commands === undefined) return { id, status: 'warn', says: [t('doctor.settings.hooks'), shown(path)], fix: again(t('doctor.fix.settings'), cli !== undefined) };
   const line = statusLineIn(settings);
   const hook = commands.includes(HOOK_COMMAND) ? 'ours' : commands.some((c) => RUNS_CLAUDINHO.test(c)) ? 'own' : 'none';
   const plugins = settings.enabledPlugins;
@@ -400,9 +452,9 @@ function claude({ t }: DoctorInput, cli: string | undefined): DoctorRow {
   const plugin = plugins !== null && typeof plugins === 'object' && Object.entries(plugins).some(([key, on]) => key.startsWith('claudinho@') && on === true);
 
   if (plugin) {
-    const runs = cli ?? findProgram('claudinho', pluginFolders());
-    if (runs === undefined) return { id, status: 'fail', says: [t('doctor.claude.pluginNoCli')], fix: { command: INSTALL } };
-    const version = cliVersion(runs);
+    const run = cli ?? findProgram('claudinho', pluginFolders());
+    if (run === undefined) return inProject(id, t('doctor.runs.plugin'), t) ?? { id, status: 'fail', says: [t('doctor.claude.pluginNoCli')], fix: { command: INSTALL } };
+    const version = cliVersion(run);
     if (version !== undefined && tooOldForPlugin(version)) {
       return { id, status: 'fail', says: [t('doctor.claude.pluginOldCli', { version })], fix: { command: `${INSTALL}@latest` } };
     }
@@ -416,10 +468,9 @@ function claude({ t }: DoctorInput, cli: string | undefined): DoctorRow {
     return { id, status: 'ok', says: [t('doctor.claude.plugin')] };
   }
   const init = typed('claudinho init claude', cli !== undefined);
-  if (line.kind === 'own') return ownCommand(id, line.command, init, t);
-  if ((line.kind === 'ours' || hook === 'ours') && cli === undefined) {
-    return noCli(id, line.kind === 'ours' ? DEFAULT_PROMPT_COMMAND : HOOK_COMMAND, t);
-  }
+  // Before a line of the user's own: that one can run another way, the hook cannot.
+  if ((line.kind === 'ours' || hook === 'ours') && cli === undefined) return noCli(id, runs(line.kind === 'ours' ? DEFAULT_PROMPT_COMMAND : HOOK_COMMAND, t), t);
+  if (line.kind === 'own') return ownCommand(id, line.command, 'claudinho init claude', cli, t);
   if (line.kind === 'ours') {
     return hook === 'none'
       ? { id, status: 'warn', says: [t('doctor.claude.noHook')], fix: { command: init } }
@@ -450,11 +501,11 @@ function cursor({ t }: DoctorInput, cli: string | undefined): DoctorRow {
   const id = 'cursor';
   const path = cursorCliConfigPath();
   const look = lookAtSettings(path);
-  if (look.kind !== 'read') return refusedSettings(id, look, path, t) as DoctorRow;
+  if (look.kind !== 'read') return refusedSettings(id, look, path, cli !== undefined, t) as DoctorRow;
   const line = statusLineIn(look.settings);
-  if (line.kind === 'own') return ownCommand(id, line.command, typed('claudinho init cursor', cli !== undefined), t);
+  if (line.kind === 'own') return ownCommand(id, line.command, 'claudinho init cursor', cli, t);
   if (line.kind === 'ours') {
-    if (cli === undefined) return noCli(id, DEFAULT_PROMPT_COMMAND, t);
+    if (cli === undefined) return noCli(id, runs(DEFAULT_PROMPT_COMMAND, t), t);
     const command = nvmCommand(cli);
     return {
       id,
@@ -483,32 +534,41 @@ async function codex({ t }: DoctorInput, cli: string | undefined): Promise<Docto
   const init = typed('claudinho init codex', cli !== undefined);
   const silent: DoctorRow = { id, status: 'warn', says: [t('doctor.codex.silent')] };
   const { codexRegistration, lookAtFooter } = await import('./codex/setup');
+  const { CodexRejected, openCodexRpc } = await import('./codex/rpc');
   let look: ReturnType<typeof lookAtFooter>;
   try {
-    const { openCodexRpc } = await import('./codex/rpc');
     const rpc = await openCodexRpc();
     try {
-      look = lookAtFooter(await rpc.request('config/read', { includeLayers: true, cwd: process.cwd() }), rpc.info);
+      look = lookAtFooter(await rpc.request('config/read', { includeLayers: true, cwd: process.cwd() }), rpc.info, codexRegistration());
     } finally {
       await rpc.close();
     }
-  } catch {
-    return silent;
+  } catch (error) {
+    // Codex's own file: with it unread, nothing is known of a footer.
+    return error instanceof CodexRejected ? { id, status: 'warn', says: [t('doctor.codex.rejected')], fix: { text: t('doctor.fix.codexSettings') } } : silent;
   }
   if (look.kind === 'unreadable') return silent;
-  if (look.kind === 'none') return { id, status: 'off', says: [t('doctor.notSetUp')], fix: setUp('claudinho init codex', cli !== undefined, t) };
-  // `init codex` refuses an entry that is not its own, so that one is deleted by hand first.
-  const anew: Fix = { text: t('doctor.fix.codexEntry', { file: shown(look.file) }), command: init };
+  // `init codex` refuses before it writes, and says which setting, or that Codex is too old.
+  const why: Fix = { command: init, note: t('doctor.fix.why') };
+  if (look.kind === 'none') {
+    if (look.blocked) return { id, status: 'warn', says: [t('doctor.codex.blocked')], fix: why };
+    return { id, status: 'off', says: [t('doctor.notSetUp')], fix: setUp('claudinho init codex', cli !== undefined, t) };
+  }
+  const file = shown(look.file);
+  // `init codex` refuses an entry that is not its own: one that works for its owner is theirs to replace.
+  const replace: Fix = { text: t('doctor.fix.codexReplace', { file }), command: init };
+  if (look.kind === 'foreign') return { id, status: 'warn', says: [t('doctor.codex.foreign')], fix: replace };
+  const { command, script } = look;
+  const anew: Fix = { text: t('doctor.fix.codexEntry', { file }), command: init };
   const gone = (path: string): boolean => isAbsolute(path) && !existsSync(path);
-  if (gone(look.command)) return { id, status: 'fail', says: [t('doctor.codex.noNode'), shown(look.command)], fix: anew };
-  if (gone(look.script)) return { id, status: 'fail', says: [t('doctor.codex.noCli'), shown(look.script)], fix: anew };
-  if (look.refused !== undefined) return { id, status: 'warn', says: [t('doctor.codex.refused'), tilde(look.refused)] };
+  if (gone(command)) return { id, status: 'fail', says: [t('doctor.codex.noNode'), shown(command)], fix: anew };
+  if (gone(script)) return { id, status: 'fail', says: [t('doctor.codex.noCli'), shown(script)], fix: anew };
+  if (look.blocked) return { id, status: 'warn', says: [t('doctor.codex.blocked')], fix: look.ours ? why : replace };
   const mine = [codexRegistration().args[0], ...(cli ? [join(dirname(realpathSync(cli)), 'codex-footer.js')] : [])];
-  const { script } = look;
   // Judged only against a provider that is there: a shim that is no link leaves nothing to compare with.
   const known = mine.filter((path): path is string => path !== undefined && existsSync(path));
-  if (known.length > 0 && !known.some((path) => sameFile(path, script))) return { id, status: 'warn', says: [t('doctor.codex.other'), shown(script)], fix: anew };
-  if (look.unfinished) return { id, status: 'warn', says: [t('doctor.codex.incomplete')], fix: { command: init } };
+  if (known.length > 0 && !known.some((path) => sameFile(path, script))) return { id, status: 'warn', says: [t('doctor.codex.other'), shown(script)], fix: replace };
+  if (look.unfinished) return { id, status: 'warn', says: [t('doctor.codex.incomplete')], fix: look.ours ? { command: init } : replace };
   return { id, status: 'ok', says: [t('doctor.codex.on')] };
 }
 
@@ -539,7 +599,7 @@ export function platformName(platform: string): string {
 /** A row for a program: what it says on one line, and the line to type when there is one. */
 export function doctorJson({ id, status, says, fix }: DoctorRow): { id: string; status: DoctorStatus; message: string; fix?: string } {
   const message = says.reduce((said, next) => `${said}${said.endsWith(':') || next.startsWith('(') ? ' ' : '; '}${next}`);
-  const line = [fix?.text, fix?.command].filter((s) => s !== undefined).join(' ');
+  const line = [fix?.text, fix?.command, fix?.after && `(${fix.after})`].filter(Boolean).join(' ');
   return { id, status, message, ...(line ? { fix: line } : {}) };
 }
 
@@ -562,6 +622,7 @@ function fixLines(fix: Fix, width: number): string[] {
     else lines.push(part);
   };
   if (fix.command) add(fix.command, ' ');
+  if (fix.after) add(`(${fix.after})`, '   ');
   if (fix.note) add(`(${fix.note})`, '   ');
   return lines.map((l, i) => `${i === 0 ? '→' : ' '} ${l}`);
 }
@@ -583,7 +644,7 @@ export function doctorLines(row: DoctorRow, t: Translator, c: Painter, columns: 
     const [only] = fix;
     // A thing not set up is one short line, its command beside it.
     const beside = `${body[0]}   ${only}`;
-    if (row.status === 'off' && body.length === 1 && fix.length === 1 && !row.fix.note && displayWidth(beside) <= width) body[0] = beside;
+    if (row.status === 'off' && body.length === 1 && fix.length === 1 && !row.fix.after && !row.fix.note && displayWidth(beside) <= width) body[0] = beside;
     else body.push(...fix);
   }
   const label = labels[row.id];

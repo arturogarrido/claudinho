@@ -3061,7 +3061,7 @@ function followList(ctx: Ctx, path: string, config: UserConfig | undefined): voi
 
 /**
  * `claudinho doctor` — is Claudinho set up right here, and what to type when it
- * is not (`doctor.ts` holds the checks). It only reads: no request, no
+ * is not (`doctor.ts` holds the checks). It writes nothing: no request, no
  * refresher (the status line is rendered as `prompt` renders it, without its
  * trigger), no file changed. Needs no competition chosen. Returns whether
  * nothing that was set up is broken, which the program turns into the exit.
@@ -3081,7 +3081,7 @@ export async function cmdDoctor({ cfg, t, now }: Ctx): Promise<boolean> {
   if (cfg.json) {
     const rows = [...checks.here, await checks.codex()];
     const ok = doctorOk(rows);
-    emitJson({ ok, ...doctorAbout(), checks: rows.map((row) => doctorJson(row)), line });
+    emitJson({ ok, ...doctorAbout(), checks: rows.map((row) => doctorJson(row)), line, disclaimer: DISCLAIMER });
     return ok;
   }
   const print = (lines: readonly string[]): void => out(lines.join('\n'));
@@ -3102,6 +3102,7 @@ export async function cmdDoctor({ cfg, t, now }: Ctx): Promise<boolean> {
   }
   out(`  ${doctorSummary(rows, cfg.selection.kind === 'none', t)}`);
   out();
+  out(disclaimer(t, c));
   return doctorOk(rows);
 }
 

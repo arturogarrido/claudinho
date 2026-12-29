@@ -111,7 +111,7 @@ function readSettings(path: string, snippet: string): InitResult | Record<string
 /** What one look at an editor's settings file found: its object (`there`: false when no file is), or why it is not one. */
 export type EditorSettings =
   | { readonly kind: 'read'; readonly there: boolean; readonly settings: Record<string, unknown> }
-  | { readonly kind: 'link' | 'unparsed' | 'shape' };
+  | { readonly kind: 'link' | 'unreached' | 'unread' | 'unparsed' | 'shape' };
 
 /** Read an editor's settings file as an object; never throws, writes nothing. `init` and `doctor` ask it alike. */
 export function lookAtSettings(path: string): EditorSettings {
@@ -120,13 +120,21 @@ export function lookAtSettings(path: string): EditorSettings {
   let entry: ReturnType<typeof lstatSync> | undefined;
   try {
     entry = lstatSync(path);
-  } catch {
-    return { kind: 'read', there: false, settings: {} }; // nothing there: a fresh settings file
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    // Nothing there: a fresh settings file. Any other error (a folder with no permission) says nothing of the file.
+    return code === 'ENOENT' || code === 'ENOTDIR' ? { kind: 'read', there: false, settings: {} } : { kind: 'unreached' };
   }
   if (entry.isSymbolicLink() && !existsSync(path)) return { kind: 'link' };
+  let text: string;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch {
+    return { kind: 'unread' };
+  }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(path, 'utf8'));
+    parsed = JSON.parse(text);
   } catch {
     return { kind: 'unparsed' };
   }
@@ -136,6 +144,7 @@ export function lookAtSettings(path: string): EditorSettings {
 /** What `init` says of a settings file it will not touch. */
 const SETTINGS_REFUSED = {
   link: 'Settings path is a symlink to a missing file:',
+  unread: 'Could not parse',
   unparsed: 'Could not parse',
   shape: 'Not a JSON settings object:',
 } as const;
@@ -146,7 +155,9 @@ function readSettingsOr(
   refuse: (why: string) => InitResult,
 ): InitResult | Record<string, unknown> {
   const read = lookAtSettings(path);
-  return read.kind === 'read' ? read.settings : refuse(SETTINGS_REFUSED[read.kind]);
+  if (read.kind === 'read') return read.settings;
+  // A file nobody could look at is taken as a fresh one: the write then fails, with the system's own reason.
+  return read.kind === 'unreached' ? {} : refuse(SETTINGS_REFUSED[read.kind]);
 }
 
 function isInitResult(v: InitResult | Record<string, unknown>): v is InitResult {

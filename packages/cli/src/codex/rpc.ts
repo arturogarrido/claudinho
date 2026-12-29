@@ -10,6 +10,9 @@ export const REPLY_LIMIT = 2 * 1024 * 1024;
 export const REPLY_BYTES = Symbol('claudinho.codex.replyBytes');
 const TIMEOUT = 15_000;
 
+/** Codex answered a request with an error: its configuration cannot be read, usually. */
+export class CodexRejected extends Error {}
+
 /** A reply line over `REPLY_LIMIT`: the session stops, and nothing further is requested. */
 export class ReplyTooLarge extends Error {
   constructor() {
@@ -34,6 +37,9 @@ export async function openCodexRpc() {
       const killer = spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' });
       killer.on('error', () => { child.kill('SIGKILL'); });
     } else child.kill('SIGKILL');
+    // npm's `codex` is a shim over the real program, which can outlive it and hold our pipes: let go of them.
+    child.stdin.destroy();
+    child.stdout.destroy();
   };
   // Once stopped (failed, closed or exited), nothing more is read, rejected or killed: one kill, however many chunks.
   const fail = (reason: string | Error) => {
@@ -58,7 +64,7 @@ export async function openCodexRpc() {
     catch { fail('Codex returned an unreadable setup response. Update Codex and retry.'); return false; }
     if (pending && msg?.id === pending.id) {
       const current = pending; pending = undefined;
-      if (msg.error || !Object.hasOwn(msg, 'result')) current.reject(new Error(`Codex rejected ${current.method}. Configuration may be invalid, managed, or changed since it was read. Inspect it in Codex and retry.`));
+      if (msg.error || !Object.hasOwn(msg, 'result')) current.reject(new CodexRejected(`Codex rejected ${current.method}. Configuration may be invalid, managed, or changed since it was read. Inspect it in Codex and retry.`));
       else {
         // The count the limit checked, beside the result: a re-encoding of it is not what Codex sent (`0.0` becomes `0`).
         if (msg.result !== null && typeof msg.result === 'object') Object.defineProperty(msg.result, REPLY_BYTES, { value: size, enumerable: false });

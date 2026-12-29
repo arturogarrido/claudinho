@@ -3,8 +3,9 @@
 ## What it does
 
 Checks the setup on this machine, a row each for what you follow, the saved scores, Claude Code, Cursor CLI and Codex
-CLI, with what to type where a row is not right, then the statusline as it reads now. It only reads: no request to a
-score provider, no refresher, no file changed.
+CLI, with what to type where a row is not right, then, once something is followed, the statusline as it reads now. It
+writes nothing itself: no request to a score provider, no refresher. With `codex` on PATH it starts `codex app-server`,
+which may write in Codex's own folder.
 
 ## How a user reaches it
 
@@ -24,6 +25,7 @@ binary's exits, by `packages/cli/test/doctor.test.ts`.
 
 ## The gotchas paid for
 
-- Only a `✗` makes it exit 1: an editor that is not set up is no problem.
+- Of its rows only a `✗` makes it exit 1: an editor that is not set up is no problem. A refused `--competition` exits 1
+  with no row (offline: proven above).
 - npx puts its own `claudinho` on the PATH for the one command it runs: a `node_modules/.bin` folder is not an install.
 - It prints no command of the user's own and no home folder: the answer is meant to be pasted in an issue.

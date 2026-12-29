@@ -225,7 +225,7 @@ then delete the cache folder (the CLI README says
 [where it is](https://github.com/arturogarrido/claudinho/tree/main/packages/cli#where-it-is-saved)).
 
 **Something not showing?** `claudinho doctor` checks the setup on your machine (your competition, the saved scores,
-Claude Code, Cursor CLI and Codex CLI) and says what to type to fix it. It changes nothing.
+Claude Code, Cursor CLI and Codex CLI) and says what to type to fix it. It changes none of your settings.
 
 ### Claude Code plugin
 

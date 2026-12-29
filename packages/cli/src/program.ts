@@ -329,10 +329,10 @@ export function buildProgram(): Command {
 
   program
     .command('doctor')
-    .description('check the setup on this machine, and say what to type to fix it (reads only)')
+    .description('check the setup on this machine, and say what to type to fix it (changes no setting)')
     .action(async (_opts, cmd) => {
       try {
-        // Nonzero only when something that was set up is broken. Set, never `exit`: stdout may be a pipe still draining.
+        // Of its rows, only something set up and broken makes it nonzero. Set, never `exit`: stdout may be a pipe still draining.
         if (!(await cmdDoctor(ctxFrom(cmd)))) process.exitCode = 1;
       } catch (e) {
         fail(e);
