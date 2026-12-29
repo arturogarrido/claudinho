@@ -12,7 +12,7 @@
  *
  * A row's mark: `ok` works; `warn` is to look at (part of it does not work, or
  * doctor cannot tell); `fail` was set up and
- * is broken (the only one that makes the exit nonzero); `off` is not set up,
+ * is broken (the only mark that makes the exit nonzero); `off` is not set up,
  * which is never a problem. It says only what it can know: where a program is,
  * never what a running editor sees.
  *
@@ -123,18 +123,23 @@ const shown = (path: string): string => humanLabel(tilde(path), 400);
 /** A name with what Windows adds to a program's. */
 const fileNames = (name: string): string[] => (WINDOWS ? [`${name}.cmd`, `${name}.exe`, `${name}.bat`] : [name]);
 
+/** A file, not a folder, that may be read or run; false for one that cannot be looked at. */
+function usable(path: string, mode: number): boolean {
+  try {
+    if (!statSync(path).isFile()) return false;
+    accessSync(path, WINDOWS ? constants.F_OK : mode);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The first program of that name in these folders, as a shell finds it. */
 function findProgram(name: string, folders: readonly string[]): string | undefined {
   for (const folder of folders) {
     for (const file of fileNames(name)) {
       const path = join(folder, file);
-      try {
-        if (!statSync(path).isFile()) continue;
-        accessSync(path, WINDOWS ? constants.F_OK : constants.X_OK);
-        return path;
-      } catch {
-        /* not there, or not a program */
-      }
+      if (usable(path, constants.X_OK)) return path;
     }
   }
   return undefined;
@@ -219,6 +224,15 @@ function barrierTo(folder: string): { at: string; denied: boolean } | undefined 
   }
 }
 
+/** A folder itself, not a link to one; false for what cannot be looked at. */
+function isFolder(path: string): boolean {
+  try {
+    return lstatSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 /** Something in a folder's place, `at`: where a variable names it, or a place below it, the variable is what to correct, never the file. */
 function inTheWay(at: string, variable: string, t: Translator): Fix {
   const value = process.env[variable] ?? '';
@@ -234,8 +248,8 @@ function setUp(command: string, installed: boolean, t: Translator): Fix {
   return installed ? { command } : { command: INSTALL, after: t('doctor.fix.then', { command }) };
 }
 
-/** Run doctor again, once something was corrected by hand. */
-const again = (text: string, installed: boolean): Fix => ({ text, command: typed('claudinho doctor', installed) });
+/** Run doctor again, once something was corrected by hand; `flags` as it was asked. */
+const again = (text: string, installed: boolean, flags = ''): Fix => ({ text, command: typed(`claudinho doctor${flags}`, installed) });
 
 /** A value that was refused, as it may be printed. */
 const refused = (value: string): string => humanLabel(tilde(value), 40);
@@ -262,8 +276,7 @@ function lostChoice({ read, t }: DoctorInput, installed: boolean): { says: strin
   const lost = t(LOST[read.read.reason]);
   const barrier = barrierTo(dirname(read.path));
   if (barrier && !barrier.denied) return { says: [lost, shown(barrier.at)], fix: inTheWay(barrier.at, 'XDG_CONFIG_HOME', t) };
-  // Looked at only in a folder that can be looked in: elsewhere it would throw.
-  const folder = !barrier && lstatSync(read.path, { throwIfNoEntry: false })?.isDirectory() === true;
+  const folder = !barrier && isFolder(read.path);
   const first = barrier ? 'doctor.fix.folderFirst' : folder ? 'doctor.fix.delete' : undefined;
   return { says: [lost, shown(read.path)], fix: { ...(first ? { text: t(first) } : {}), command: typed('claudinho follow premier-league', installed), note: t('doctor.fix.rewrites') } };
 }
@@ -354,17 +367,19 @@ function scores({ cfg, t, now, also }: DoctorInput, installed: boolean): DoctorR
   const failing = scopes.reduce((worst, s) => (s.failures > worst.failures ? s : worst), main);
   const { failures, view: { updatedAt } } = failing;
   const own = (s: typeof main, said: string): string => (s === main ? said : `${competitionLabel(s.slug)}: ${said}`);
+  // What a command answers for by itself is the main choice, unless the flag made it.
+  const of = (s: typeof main): string => (s === main && !flagged ? '' : ` --competition ${entryOf(s.slug)?.alias ?? s.slug}`);
   const today = (s: typeof main): Fix => ({
-    // What `today` answers for by itself is the main choice, unless the flag made it.
-    command: typed(s === main && !flagged ? 'claudinho today' : `claudinho today --competition ${entryOf(s.slug)?.alias ?? s.slug}`, installed),
+    command: typed(`claudinho today${of(s)}`, installed),
     note: t('doctor.fix.asks', { source }),
   });
   // The refresher counts a try as failed BEFORE it asks, and one lock serves every competition: while it is held, the
-  // file does not say whether the last try failed.
-  if (failures > 0 && isLockFresh(at)) return { id, status: 'warn', says: [t('doctor.scores.reading')], fix: again(t('doctor.fix.minute'), installed) };
+  // last one counted may still be in flight. The ones before it did fail: two of those are a failure, lock or no lock.
+  const locked = isLockFresh(at);
+  if (locked && failures > 0 && failures < 3) return { id, status: 'warn', says: [t('doctor.scores.reading')], fix: again(t('doctor.fix.minute'), installed, of(main)) };
   if (failures > 0) {
     const last = updatedAt ? t('doctor.scores.lastGood', { ago: since(updatedAt) }) : t('doctor.scores.neverGood');
-    const said = failures === 1 ? t('doctor.scores.failedOnce') : t('doctor.scores.failed', { n: String(failures) });
+    const said = failures === 1 ? t('doctor.scores.failedOnce') : t('doctor.scores.failed', { n: String(locked ? failures - 1 : failures) });
     return { id, status: failures === 1 ? 'warn' : 'fail', says: [own(failing, `${said}; ${last}`)], fix: today(failing) };
   }
   const cut = scopes.find((s) => s.state?.degraded === true && ageMs(s.state, at) < RECENT_MS);
@@ -430,7 +445,8 @@ const INTERPRETER = /^(node|bash|sh|zsh)$/;
 /**
  * A command of the user's own. Read as words only when it is plain ones (no quote, no shell syntax; a `NAME=value`
  * before it is passed over): then the file it runs, and the file a Node or a shell runs, are looked for, and a bare
- * `claudinho` as `init`'s own is, unless the command has a PATH of its own. Printed only as the path of a file that names Claudinho: a command can carry
+ * `claudinho` as `init`'s own is, unless the command has a PATH of its own. What none of that reached was not
+ * checked, and is `warn`, never `ok`. Printed only as the path of a file that names Claudinho: a command can carry
  * anything.
  */
 function ownCommand(id: 'claude' | 'cursor', command: string, init: string, cli: string | undefined, t: Translator): DoctorRow {
@@ -441,14 +457,16 @@ function ownCommand(id: 'claude' | 'cursor', command: string, init: string, cli:
   if (first === 'claudinho' && cli === undefined && !ownPath) return noCli(id, runs(DEFAULT_PROMPT_COMMAND, t), t);
   const isPath = (word: string): boolean => word.startsWith('/') || word.startsWith('~/');
   const named = (path: string): string[] => (RUNS_CLAUDINHO.test(path) ? [shown(path)] : []);
-  const files = [first, ...(INTERPRETER.test(basename(first)) ? [second] : [])].filter(isPath);
-  const gone = files.find((f) => !existsSync(f.startsWith('~/') ? join(homedir(), f.slice(2)) : f));
+  const runsSecond = INTERPRETER.test(basename(first));
+  const can = (path: string, mode: number): boolean => !isPath(path) || usable(path.startsWith('~/') ? join(homedir(), path.slice(2)) : path, mode);
+  const gone = !can(first, constants.X_OK) ? first : runsSecond && !can(second, constants.R_OK) ? second : undefined;
   if (gone !== undefined) {
     const [path] = named(gone);
     return { id, status: 'fail', says: path ? [t('doctor.own.gone'), path] : [t('doctor.own.goneUnnamed')], fix: setUp(init, cli !== undefined, t) };
   }
+  const checked = (isPath(first) || !ownPath) && (runsSecond ? isPath(second) : isPath(first) || first === 'claudinho');
   const [script] = isPath(first) ? named(first) : [];
-  return { id, status: 'ok', says: [script ? t('doctor.own.script', { path: script }) : t('doctor.own.command'), t('doctor.own.notRun')] };
+  return { id, status: checked ? 'ok' : 'warn', says: [script ? t('doctor.own.script', { path: script }) : t('doctor.own.command'), t('doctor.own.notRun')] };
 }
 
 function claude({ t }: DoctorInput, cli: string | undefined): DoctorRow {
@@ -496,7 +514,7 @@ function claude({ t }: DoctorInput, cli: string | undefined): DoctorRow {
       ? { id, status: 'warn', says: [t('doctor.claude.noLine')], fix: { command: init } }
       : { id, status: 'ok', says: [t('doctor.claude.hook')] };
   }
-  if (hook === 'own') return { id, status: 'ok', says: [t('doctor.own.command'), t('doctor.own.notRun')] };
+  if (hook === 'own') return { id, status: 'warn', says: [t('doctor.own.command'), t('doctor.own.notRun')] };
   if (line.kind === 'other') return { id, status: 'off', says: [t('doctor.otherLine')] };
   const found = there || existsSync(dirname(path)) || findProgram('claude', pathFolders()) !== undefined;
   return found ? { id, status: 'off', says: [t('doctor.notSetUp')], fix: setUp('claudinho init claude', cli !== undefined, t) } : { id, status: 'off', says: [t('doctor.notFound')] };

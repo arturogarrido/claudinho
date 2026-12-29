@@ -318,7 +318,8 @@ it reads now.
 It exits 1 when there is a `✗` (or, as every command, when an option is one it does not know). It writes nothing itself
 and asks no score provider for anything. For the Codex row, with `codex` on your PATH, it starts Codex's own
 `codex app-server` and asks it for its settings; Codex may write in its own folder and contact its own servers, as it
-does whenever it starts. It never runs a statusline command of your own. Your home folder prints as `~`, so the answer can go in a bug report. `--json` gives the same answer to a
+does whenever it starts. It never runs a statusline command of your own: it looks for the file
+that command runs, and a command it cannot check that way is `!`. Your home folder prints as `~`, so the answer can go in a bug report. `--json` gives the same answer to a
 program: `ok`, the versions, `checks` (each with `id`, `status`: `ok`, `warn`, `fail` or `off`, `message` and, when there
 is one, `fix`) and `line`, the statusline (null while nothing is followed), and `disclaimer`.
 
