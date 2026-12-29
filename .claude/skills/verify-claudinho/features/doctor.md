@@ -27,7 +27,8 @@ binary's exits, by `packages/cli/test/doctor.test.ts`.
 
 - Of its rows only a `✗` makes it exit 1: an editor that is not set up is no problem. A refused `--competition` exits 1
   with no row (offline: proven above).
-- A statusline command or a hook the user wrote is never `✓`: doctor runs no shell. It is `-`, or `✗` when a file it
+- A statusline command or a hook the user wrote, or a hook entry of `init`'s with any field added, is never `✓`: doctor
+  runs no shell. It is `-`, or `✗` when a file it
   plainly names is gone or cannot be run.
 - npx puts its own `claudinho` on the PATH for the one command it runs: a `node_modules/.bin` folder is not an install.
 - It prints no command of the user's own and no home folder: the answer is meant to be pasted in an issue.

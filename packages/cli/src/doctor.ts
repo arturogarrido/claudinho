@@ -429,14 +429,18 @@ function inProject(id: 'claude' | 'cursor', what: string, t: Translator): Doctor
 const runs = (command: string, t: Translator): string =>
   t(command === HOOK_COMMAND ? 'doctor.runs.hook' : 'doctor.runs.line', { command: command === HOOK_COMMAND ? HOOK_COMMAND : DEFAULT_PROMPT_COMMAND });
 
-/** The `statusLine` command of a settings object: ours as `init` writes it, one of the user's own that names Claudinho, another program's, or none. */
+/**
+ * The `statusLine` of a settings object: ours as `init` writes it, one of the user's own that names Claudinho, another
+ * program's, or none. Under a type that runs no command, the text is not one to read as a command.
+ */
 function statusLineIn(settings: Record<string, unknown>): { kind: 'ours' | 'other' | 'none' } | { kind: 'own'; command: string } {
   const line = settings.statusLine;
   if (line === undefined || line === null) return { kind: 'none' };
   const command = typeof line === 'object' ? (line as { command?: unknown }).command : undefined;
   if (typeof command !== 'string') return { kind: 'other' };
-  if (command === DEFAULT_PROMPT_COMMAND) return { kind: 'ours' };
-  return RUNS_CLAUDINHO.test(command) ? { kind: 'own', command } : { kind: 'other' };
+  const isCommand = (line as { type?: unknown }).type === 'command';
+  if (isCommand && command === DEFAULT_PROMPT_COMMAND) return { kind: 'ours' };
+  return RUNS_CLAUDINHO.test(command) ? { kind: 'own', command: isCommand ? command : '' } : { kind: 'other' };
 }
 
 /**
@@ -453,8 +457,9 @@ const INTERPRETER = /^(node|bash|sh|zsh)$/;
  * A command of the user's own. It is never `ok`: whether it works is for a shell to say, and doctor runs none. What
  * can be seen to be broken is `fail`. For that it is read as words only when it is {@link PLAIN} ones (a
  * `NAME=value` before them is passed over): then the file it runs, and the file a Node or a shell runs, are
- * looked for as written, and a bare `claudinho` as `init`'s own is, unless the command has a PATH of its own. The rest
- * is `off`, not checked. Printed only as the path of a file that names Claudinho: a command can carry anything.
+ * looked for as written, and a bare `claudinho` as `init`'s own is, unless the command has a PATH of its own. A first
+ * word that is neither a path nor a Node's or a shell's bare name says nothing of the next one. The rest is `off`, not
+ * checked. Printed only as the path of a file that names Claudinho: a command can carry anything.
  */
 function ownCommand(id: 'claude' | 'cursor', command: string, init: string, cli: string | undefined, t: Translator): DoctorRow {
   const words = PLAIN.test(command) ? command.split(/[ \t]+/).filter(Boolean) : [];
@@ -464,7 +469,7 @@ function ownCommand(id: 'claude' | 'cursor', command: string, init: string, cli:
   if (first === 'claudinho' && cli === undefined && !ownPath) return noCli(id, runs(DEFAULT_PROMPT_COMMAND, t), t);
   const isPath = (word: string): boolean => word.startsWith('/') || word.startsWith('~/');
   const named = (path: string): string[] => (RUNS_CLAUDINHO.test(path) ? [shown(path)] : []);
-  const runsSecond = INTERPRETER.test(basename(first));
+  const runsSecond = INTERPRETER.test(isPath(first) ? basename(first) : first);
   // As a shell opens it: joined, `~/gone/../there` would lose the folder that is gone.
   const can = (path: string, mode: number): boolean => !isPath(path) || usable(path.replace(/^~(?=\/)/, () => homedir()), mode);
   const gone = !can(first, constants.X_OK) ? first : runsSecond && !can(second, constants.R_OK) ? second : undefined;
@@ -476,7 +481,16 @@ function ownCommand(id: 'claude' | 'cursor', command: string, init: string, cli:
   return { id, status: 'off', says: [script ? t('doctor.own.script', { path: script }) : t('doctor.own.command'), t('doctor.own.notRun')] };
 }
 
-function claude({ t }: DoctorInput, cli: string | undefined): DoctorRow {
+/** Claude Code's row: what is set up there, unless one setting turns all of it off. */
+function claude(input: DoctorInput, cli: string | undefined): DoctorRow {
+  const row = claudeSetUp(input, cli);
+  const path = claudeSettingsPath();
+  const look = lookAtSettings(path);
+  if (row.status !== 'ok' || look.kind !== 'read' || look.settings.disableAllHooks !== true) return row;
+  return { id: row.id, status: 'warn', says: [input.t('doctor.claude.disabled')], fix: { text: input.t('doctor.fix.disabled', { path: shown(path) }) } };
+}
+
+function claudeSetUp({ t }: DoctorInput, cli: string | undefined): DoctorRow {
   const id = 'claude';
   const path = claudeSettingsPath();
   const look = lookAtSettings(path);
@@ -485,12 +499,12 @@ function claude({ t }: DoctorInput, cli: string | undefined): DoctorRow {
   const hooks = promptHooks(settings);
   if (hooks === undefined) return { id, status: 'warn', says: [t('doctor.settings.hooks'), shown(path)], fix: again(t('doctor.fix.settings'), cli !== undefined) };
   const line = statusLineIn(settings);
-  // Another type runs no command, and with `args` Claude Code runs it as a file's name, with no shell: neither is the
-  // hook `init claude` writes.
-  const isOurs = (h: Record<string, unknown>): boolean => h.type === 'command' && h.command === HOOK_COMMAND && h.args === undefined;
+  // Exactly the entry `init claude` writes: any field more can keep it from running (`if`, `args`), or change how it does.
+  const isOurs = (h: Record<string, unknown>): boolean => h.type === 'command' && h.command === HOOK_COMMAND && Object.keys(h).length === 2;
+  const naming = (h: Record<string, unknown>): boolean => [h.command, ...(Array.isArray(h.args) ? h.args : [])].some((word) => typeof word === 'string' && RUNS_CLAUDINHO.test(word));
   const ourHook = hooks.some(isOurs);
   // `init claude` leaves one of the user's own beside its own: that one is still there to be said.
-  const ownHook = hooks.some((h) => !isOurs(h) && RUNS_CLAUDINHO.test(JSON.stringify(h)));
+  const ownHook = hooks.some((h) => !isOurs(h) && naming(h));
   const plugins = settings.enabledPlugins;
   // Whatever the marketplace that installed it is named.
   const plugin = plugins !== null && typeof plugins === 'object' && Object.entries(plugins).some(([key, on]) => key.startsWith('claudinho@') && on === true);
@@ -606,9 +620,9 @@ async function codex({ t }: DoctorInput, cli: string | undefined): Promise<Docto
   if (look.kind === 'foreign') return { id, status: 'warn', says: [t('doctor.codex.foreign')], fix: replace };
   const { command, script } = look;
   const anew: Fix = look.refused ? why : { text: t('doctor.fix.codexEntry', { file }), command: init };
-  const gone = (path: string): boolean => isAbsolute(path) && !existsSync(path);
-  if (gone(command)) return { id, status: 'fail', says: [t('doctor.codex.noNode'), shown(command)], fix: anew };
-  if (gone(script)) return { id, status: 'fail', says: [t('doctor.codex.noCli'), shown(script)], fix: anew };
+  const nodeRuns = isAbsolute(command) ? usable(command, constants.X_OK) : findProgram(command.replace(/\.exe$/i, ''), pathFolders()) !== undefined;
+  if (!nodeRuns) return { id, status: 'fail', says: [t('doctor.codex.noNode'), shown(command)], fix: anew };
+  if (!usable(script, constants.R_OK)) return { id, status: 'fail', says: [t('doctor.codex.noCli'), shown(script)], fix: anew };
   if (look.blocked) return { id, status: 'warn', says: [t('doctor.codex.blocked')], fix: look.ours ? why : replace };
   const mine = [codexRegistration().args[0], ...(cli ? [join(dirname(realpathSync(cli)), 'codex-footer.js')] : [])];
   // Judged only against a provider that is there: a shim that is no link leaves nothing to compare with.
