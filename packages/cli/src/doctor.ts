@@ -126,8 +126,9 @@ export function tilde(text: string): string {
     const spelled = h.split(/[\\/]+/).filter((part, i) => i === 0 || part).map(literal).join('[\\\\/]+(?:\\.[\\\\/]+)*');
     said = said.replace(new RegExp(`(?<![^\\s"'\`=:,;(])${spelled}(?![\\p{L}\\p{M}\\p{N}_.-])`, 'giu'), '~');
   }
-  // Inside the home folder a folder of that name is no person's (nvm's `node`), unless `..` leads out of it.
-  if (homes.length === 0 || (/^~([\\/]|$)/.test(said) && !/[\\/]\.\.([\\/]|$)/.test(said))) return said;
+  // Inside the home folder a folder of that name is no person's (nvm's `node`), unless `..` leads out of it, or more
+  // than the one path is there.
+  if (homes.length === 0 || (/^~([\\/]|$)/.test(said) && !/\s|[\\/]\.\.([\\/]|$)/.test(said))) return said;
   const person = new RegExp(`(?<![\\p{L}\\p{N}])(${homes.map((h) => literal(basename(h))).join('|')})(?![\\p{L}\\p{N}])`, 'iu');
   if (!person.test(said)) return said;
   const last = said.split(/[\\/]+/).at(-1) ?? '';
