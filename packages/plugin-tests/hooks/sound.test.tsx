@@ -223,17 +223,17 @@ describe('the goal\'s sound ends with the goal\'s six seconds, with no reading',
   })
 })
 
-describe('a goal\'s six seconds belong to the goal, not to its scene: a scene that changes inside them ends with them', () => {
-  // The pixel scene's key holds the board's two codes and the look's key (the pick's name and colors), each of which a
-  // reading inside the six seconds can change while the goal stays the same goal (one stamp): the goal ends six
-  // seconds after it was first shown, whatever is redrawn meanwhile.
+describe('a goal\'s six seconds belong to the goal: a reading that corrects something inside them neither replays nor stretches it', () => {
+  // The board's two codes and the look (the pick's name and colors) can each be corrected by a reading inside the six
+  // seconds while the goal stays the same goal (one stamp). Its roar is set once (plugin 0.14.1; before, the scene was
+  // set again) and ends six seconds after that set. What the live board then shows is in goal-once.test.tsx.
   const corrections: Array<[string, string]> = [
     ['the home side\'s code corrected (LAS to LSK)', momentView([liveRecord([0, 1], { home: { code: 'LSK', name: 'LASK Linz', id: 'espn:1886' } })])],
     ['the away side\'s code corrected (LIV to LFC)', momentView([liveRecord([0, 1], { away: { code: 'LFC', name: 'Liverpool', id: 'espn:364' } })])],
     ['the pick\'s name corrected (Liverpool to Liverpool FC)', momentView([liveRecord([0, 1])], [], { pick: { id: 'espn:364', code: 'LIV', name: 'Liverpool FC' } })],
   ]
   for (const [what, corrected] of corrections) {
-    test(`${what} 2.5 s into the goal: the goal redrawn, then the murmur at six seconds from its first set`, PIXEL, async ($, on) => {
+    test(`${what} 2.5 s into the goal: nothing set, then the murmur at six seconds from the goal's set`, PIXEL, async ($, on) => {
       const { sets } = engine(on)
       const { clock, command } = await world($, on, [live([0, 0]), live([0, 1]), corrected, corrected], DESKTOP)
       await clock.advance(15_000)
@@ -241,19 +241,18 @@ describe('a goal\'s six seconds belong to the goal, not to its scene: a scene th
       expect(sets[1]?.sound).toEqual(GOAL_SOUND)
       await clock.advance(2_500)
       await command('')
-      expect(sets).toHaveLength(3)
-      expect(sets[2]?.sound).toEqual(GOAL_SOUND)
+      expect(sets).toHaveLength(2)
       await clock.advance(3_400)
-      expect(sets).toHaveLength(3)
+      expect(sets).toHaveLength(2)
       await clock.advance(200)
-      expect(sets).toHaveLength(4)
-      expect(sets[3]?.sound).toEqual(LIVE_SOUND)
+      expect(sets).toHaveLength(3)
+      expect(sets[2]?.sound).toEqual(LIVE_SOUND)
     })
   }
 
-  test('the app detached and attached again inside the six seconds, a side\'s code corrected meanwhile: the goal is set again on the attach, and still ends six seconds after it was first shown', PIXEL, async ($, on) => {
-    // The attach's reading brings the corrected code, so the goal's scene has a new key and is set again (a new set,
-    // asserted), under the goal's first end: what the plugin keeps of a goal across the app leaving and coming back.
+  test('the app detached and attached again inside the six seconds, a side\'s code corrected meanwhile: the attach sets nothing, and the goal ends six seconds after it was first shown', PIXEL, async ($, on) => {
+    // The attach's reading brings the corrected code: the goal is the look last set, so it is not set again. What the
+    // plugin keeps of a goal across the app leaving and coming back.
     const corrected = momentView([liveRecord([0, 1], { home: { code: 'LSK', name: 'LASK Linz', id: 'espn:1886' } })])
     const { sets } = engine(on)
     const { clock, attach, detach } = await world($, on, [live([0, 0]), live([0, 1]), corrected, corrected], DESKTOP)
@@ -265,14 +264,12 @@ describe('a goal\'s six seconds belong to the goal, not to its scene: a scene th
     expect(sets).toHaveLength(2)
     await clock.advance(1_500)
     await attach('desktop', 'd2')
-    expect(sets).toHaveLength(3)
-    expect(sets[2]?.sound).toEqual(GOAL_SOUND)
-    expect(sets[2]?.backdrop?.scene).not.toBe(sets[1]?.backdrop?.scene)
+    expect(sets).toHaveLength(2)
     await clock.advance(3_400)
-    expect(sets).toHaveLength(3)
+    expect(sets).toHaveLength(2)
     await clock.advance(200)
-    expect(sets).toHaveLength(4)
-    expect(sets[3]?.sound).toEqual(LIVE_SOUND)
+    expect(sets).toHaveLength(3)
+    expect(sets[2]?.sound).toEqual(LIVE_SOUND)
   })
 
   test('a second goal inside the first one\'s six seconds still gets six seconds of its own', PIXEL, async ($, on) => {

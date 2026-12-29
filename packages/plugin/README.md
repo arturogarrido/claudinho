@@ -152,8 +152,8 @@ a team whose colors the plugin does not know, the look is pitch green too. It sh
 Claude Code 2.1.324 or later: the terminal and VS Code draw nothing, and in a test on Nov 22, 2026, the Claude mobile
 app showed neither its colors nor its scene. The look is set from the plugin's readings (the band's, or a
 `/claudinho` you type) while the desktop app is attached, once per team, and again only when your team changes or the
-plugin reloads (Claude Code drops the look then); with `teamScene: pixel`, also when the stadium's state or its
-scoreboard changes ([The scenes](#the-scenes)). A session with only the mobile app attached sets no look.
+plugin reloads (Claude Code drops the look then); with `teamScene: pixel`, also when the stadium's state changes or,
+outside a goal, its scoreboard ([The scenes](#the-scenes)). A session with only the mobile app attached sets no look.
 
 It is off by default because a session holds one theme: turning it on replaces the theme the session had, and the
 plugin does not bring that theme back. The band is colors only, and no scene ever draws a crest or a logo.
@@ -203,10 +203,11 @@ Turning `teamTheme` off in `/config` reloads the plugin, and Claude Code drops t
     same word with the other team's two colors, two fireworks burst in
     those colors (gold and white, on the scoreboard too, when the plugin has no colors for that team), and your fans
     stand still. The scoreboard then shows the two codes again. Each goal plays once, then the stadium is live again
-    six seconds after the goal is first shown, by a timer, with no reading of the CLI (a slow reading, the desktop app
-    attaching during the goal, or the scene redrawn during it, takes nothing from those six seconds and adds nothing
-    to them). It follows `celebrate`: with `celebrate: off` there is no goal moment for either
-    team. With Reduce motion on in your system, nothing moves and the scoreboard stays lit with the two codes.
+    six seconds after the goal is first shown, by a timer, with no reading of the CLI (a slow reading, or the desktop
+    app attaching during the goal, takes nothing from those six seconds). A team's code or name corrected during the
+    goal does not play it again: the correction shows when the stadium is live again (plugin 0.14.1). It follows
+    `celebrate`: with `celebrate: off` there is no goal moment for either team. With Reduce motion on in your system,
+    nothing moves and the scoreboard stays lit with the two codes.
 
 The scenes are drawn for a dark page: on a light one they are faint. Like the band, they show in the Claude desktop
 app (in a test on Nov 22, 2026, the Claude mobile app showed neither the colors nor a scene). Changing the scene in `/config` reloads the plugin, and the next reading sets the new one.
