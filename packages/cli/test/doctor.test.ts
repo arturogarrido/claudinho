@@ -205,7 +205,7 @@ describe('a machine where everything works', () => {
     expect((await run()).text).toContain(`  Status line now: ${all.line}\n`);
     writes = [];
     const cfg = resolveConfig({});
-    cmdPrompt({ cfg, t: makeT(cfg.lang), now: NOW });
+    cmdPrompt({ cfg, t: makeT(cfg.lang), now: NOW }, { cursor: undefined }); // given, so standard input is not read: on Windows that waits for ever
     expect(writes.join('')).toBe(`${all.line}\n`);
     expect(vi.mocked(spawn)).toHaveBeenCalledTimes(1);
   });
