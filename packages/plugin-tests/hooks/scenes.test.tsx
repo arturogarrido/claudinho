@@ -441,6 +441,18 @@ describe('the pixel corner: its state follows the pinned team\'s match', () => {
   })
 })
 
+describe('the pixel corner: another team, the same board', () => {
+  test('the pick changes and both boards are blank: the second team\'s look is set too, in its own colors', PIXEL, async ($, on) => {
+    const { sets } = engine(on)
+    const { clock } = await world($, on, [view(LINE, { pick: { id: 'espn:364', code: 'LIV', name: 'Liverpool' } }), view(LINE, ARSENAL)], DESKTOP)
+    expect(sets).toHaveLength(1)
+    await clock.advance(300_000)
+    expect(sets).toHaveLength(2)
+    expect(await drawn($, sceneOf(sets[0]))).toBe(pixelSvg({ ...LIV, state: 'idle', home: '---', away: '---' }))
+    expect(await drawn($, sceneOf(sets[1]))).toBe(pixelSvg({ ...ARS, state: 'idle', home: '---', away: '---' }))
+  })
+})
+
 describe('the pixel corner: a goal for the pinned side', () => {
   test('the pinned side scores: one goal set, drawn as the goal with a stamp; the next reading sets live again', PIXEL, async ($, on) => {
     const { sets } = engine(on)

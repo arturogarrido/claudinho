@@ -294,10 +294,11 @@ import { boardCode, pitchSvg, pixelSound, pixelSvg } from './team-scenes'
  *   readings and the timer end a goal by one clock: a reading inside those six seconds keeps the goal. A goal
  *   is set once (plugin 0.14.1): a reading inside them that corrects a code or the pick's name sets nothing, and the
  *   live board that follows shows it. A later set of the same goal (after another look, another match of the pick read
- *   between) arms the end for what is left of them, never again from the start (`goalShown`). A goal no app has shown
- *   is still on for an app that attaches when the reading that finds it BEGAN before its provisional end (six seconds
- *   from the run that saw it), however long that reading took. Before 0.13.0 the first reading after the 6
- *   seconds (counted from the run's start) set `live`. The key adds the state, the two codes, the flag and the place, and a
+ *   between) arms the end for what is left of them, never again from the start (`goalShown`). A goal no
+ *   app has shown yet ends six seconds from the run that saw it; the desktop app attaching before that keeps it on
+ *   for six seconds from then, once, so the app's first reading finds it (plugin 0.14.1,
+ *   `keepGoalForApp`). Before 0.13.0 the first reading after the 6 seconds (counted from the run's start) set `live`.
+ *   The key adds the state, the two codes, the flag and the place, and a
  *   goal's key is its stamp alone: each state is set once, and a refused set is not retried per tick.
  *
  * The pixel corner's sound (plugin 0.13.0): each set of the pixel corner carries the desktop app's theme sound for its
@@ -630,7 +631,8 @@ let sceneSerial = 0
  * a scene in (`look`: noted by every set asked for,
  * whether the engine is then called, the look already being that scene, or no app being attached to draw it), the
  * colors and the flag a reading that is no view draws its scene in (`lookWithoutView`). Two writers fill
- * it, both into the record a reading took before its first await, so a write after a forget lands in a record nobody
+ * it, and the desktop app attaching moves, once, the end of a goal no app has shown (`keepGoalForApp`, `kept`), all
+ * into the record taken before their first await, so a write after a forget lands in a record nobody
  * reads: a reading's board (`pixelBoard`: the hold and the goal) and a set asked for (`setLook`: the look, and since
  * plugin 0.13.0 the end of the goal its scene shows, by its stamp: six seconds from the first set that shows it, when
  * its key is taken, never after a forget). No timer is armed on it but the goal's end (`goalEnd`, which reads it as a
@@ -642,7 +644,7 @@ type PixelScope = { slug: string; team: string | null }
 type PixelMemory = {
   scope: PixelScope | null
   hold: { at: number; id: string; home: string; away: string } | null
-  goal: { until: number; stamp: number; id: string; by: GoalBy; word: string; other?: TeamColors } | null
+  goal: { until: number; stamp: number; id: string; by: GoalBy; word: string; other?: TeamColors; kept?: true } | null
   look: LookWant | null
 }
 let pixel: PixelMemory = { scope: null, hold: null, goal: null, look: null }
@@ -2441,8 +2443,8 @@ type LookWant = {
  * The team look a view asks for: the pick's name and colors in the view's competition (`colorsForPick`; a pick that
  * names nothing has none), and its key, the two the look is made of (the name only with colors: with none the look is
  * pitch green, whoever the pick is). With the colors, the pick's flag (`flagForPick`, by the same rule), which only
- * the pixel corner draws (its scarf) and so only the pixel corner's key adds (`pixelScene`): the band's and the pitch's
- * looks are what they were.
+ * the pixel corner draws (its scarf) and so only the pixel corner's live and idle keys add (`pixelScene`): the band's
+ * and the pitch's looks are what they were.
  */
 function lookWanted(view: View): LookWant {
   const name = pickName(view.pick)
@@ -2566,9 +2568,9 @@ type PixelReading = { mem: PixelMemory; banded: boolean; scored: Scored | null }
  * and the match), written only with a band surface; none is idle at once (the hold and its goal dropped), with a band
  * surface or not. A goal the band run saw (`scored`, either side's) is written with the hold of its match, under a
  * stamp no goal had, with whose it is, its word (the run's view's) and the other team's colors. A view that is not
- * current writes nothing; it is answered by `boardFor`, which is handed when the reading began (`began`).
+ * current writes nothing; it is answered by `boardFor`.
  */
-function pixelBoard(px: PixelReading, view: View, now: number, began: number): Board {
+function pixelBoard(px: PixelReading, view: View, now: number): Board {
   const { mem, banded, scored } = px
   if (view.current === true) {
     const m = pickedRecord(view)
@@ -2590,7 +2592,7 @@ function pixelBoard(px: PixelReading, view: View, now: number, began: number): B
       }
     }
   }
-  return banded ? boardFor(mem, now, view, began) : idleBoard(view)
+  return banded ? boardFor(mem, now, view) : idleBoard(view)
 }
 
 /**
@@ -2598,17 +2600,14 @@ function pixelBoard(px: PixelReading, view: View, now: number, began: number): B
  * old (the match id is not asked: a view that is not current often lists nothing; the memory is of one competition and
  * one pick); `goal` in place of live, with its stamp, whose goal it is, its word and the other team's colors, all from
  * the memory, while the goal shown is the held match's and before its end (so a reading inside its six seconds, a
- * command or a run that is no view, in any language, asks for the same scene). A goal no app has shown yet (its stamp
- * is not `goalShown`) is asked at the time the reading BEGAN (`began`, a band run's; `now` for any other), so an app
- * that attached while the goal was on is shown it however long that first reading took (plugin 0.14.1): the goal can
- * then start later than six seconds after it was seen, by the length of that one reading. A goal already shown is asked
- * at `now`: its end was written from its set. Else idle (`idleBoard`, of the reading's view; none: blank).
+ * command or a run that is no view, in any language, asks for the same scene). Else idle (`idleBoard`, of the
+ * reading's view; none: blank).
  */
-function boardFor(mem: PixelMemory, now: number, view: View | null, began: number = now): Board {
+function boardFor(mem: PixelMemory, now: number, view: View | null): Board {
   const held = mem.hold
   if (held !== null && now - held.at < LIVE_HOLD_MS) {
     const g = mem.goal
-    if (g !== null && g.id === held.id && (g.stamp === goalShown ? now : began) < g.until) {
+    if (g !== null && g.id === held.id && now < g.until) {
       return {
         state: 'goal',
         home: held.home,
@@ -2714,13 +2713,13 @@ function pixelScene(want: LookWant, board: Board, mem: PixelMemory): SceneWant {
  * and its drawing, from the look's colors (none: pitch green) and, for the pitch's scarf, the look's name. The pixel
  * corner's is made from what the reading brings it (`px`; none: no pixel scene), its scarf the look's flag.
  */
-function sceneWanted(view: View, want: LookWant, now: number, px: PixelReading | null, began: number): SceneWant | null {
+function sceneWanted(view: View, want: LookWant, now: number, px: PixelReading | null): SceneWant | null {
   if (teamScene === null) return null
   if (teamScene === 'pitch') {
     const colors = sceneColors(want)
     return { kind: 'pitch', key: JSON.stringify(['pitch', want.key]), alt: PITCH_ALT, draw: () => pitchSvg({ ...colors, name: want.name }) }
   }
-  return px === null ? null : pixelScene(want, pixelBoard(px, view, now, began), px.mem)
+  return px === null ? null : pixelScene(want, pixelBoard(px, view, now), px.mem)
 }
 
 /** The clock's milliseconds as a positive safe integer, or 0. */
@@ -2816,14 +2815,13 @@ async function clearOurLook($: EngineInterface): Promise<void> {
  * Under `teamScene: pixel`, the reading first takes the memory of its view's scope (`pixelFor`: another scope's is
  * forgotten, whether the view is current or not), then writes nothing while the look is off this session, and nothing
  * when the memory was forgotten during its awaits (an off, a start, a reading of another scope: it sets nothing). A
- * band run (`band`, with the goal it saw and when it began, which decides only whether a goal no app has shown is still
- * on, `boardFor`) had a surface that draws the band (its roster was asked before its spawn); any other reading (the
- * command's) asks the roster once, here (`mayRun`).
+ * band run (`band`, with the goal it saw) had a surface that draws the band (its roster was asked before its spawn);
+ * any other reading (the command's) asks the roster once, here (`mayRun`).
  *
  * The view the look and the corner read is the reading's look entry (`lookEntryOf`, decision C, plugin 0.14.0): the
  * main view, or while the line names an extra team's live match first, that entry read as a view.
  */
-async function applyLook($: EngineInterface, reading: Reading, band?: { scored: Scored | null; began: number }): Promise<void> {
+async function applyLook($: EngineInterface, reading: Reading, band?: { scored: Scored | null }): Promise<void> {
   try {
     if (!teamThemeOn) return
     if (!reading.answered || !reading.isView) {
@@ -2838,9 +2836,31 @@ async function applyLook($: EngineInterface, reading: Reading, band?: { scored: 
     if (mem !== null && mem !== pixel) return
     const want = lookWanted(view)
     const px = mem === null ? null : { mem, banded, scored: band?.scored ?? null }
-    await setLook($, want, sceneWanted(view, want, now, px, band?.began ?? now), now)
+    await setLook($, want, sceneWanted(view, want, now, px), now)
   } catch {
     // The engine's calls failed: no look this run.
+  }
+}
+
+/**
+ * A goal seen while no app was there to show it, kept for the app attaching now (plugin 0.14.1). Its provisional end
+ * (six seconds from the run that saw it) can come before the app's first reading ends, which would find it past. So, as
+ * the desktop app attaches, a goal still on that no app has shown is on for six seconds from now, once per goal: longer
+ * than a reading already running and the app's own behind it (each run of the CLI stopped at `RUN_TIMEOUT_MS`). The
+ * first of them to end, a view or none, sets the goal, for its own six seconds (`setLook`), which can so start later
+ * than six seconds after it was seen. A goal already shown keeps its end, and one past stays past. The write lands
+ * before any reading that ends meanwhile asks the board, which it does after awaits of its own. Never rejects.
+ */
+async function keepGoalForApp($: EngineInterface): Promise<void> {
+  const g = pixel.goal
+  if (g === null) return
+  try {
+    const now = await $.clock.now()
+    if (g.stamp === goalShown || g.kept === true || now >= g.until) return
+    g.until = now + GOAL_SCENE_MS
+    g.kept = true
+  } catch {
+    // The clock could not be read: the goal keeps its end.
   }
 }
 
@@ -3312,7 +3332,7 @@ async function bandRun($: EngineInterface, option: ToastsOption, force: boolean,
   }
   // The team look, last: the band, the toasts and the context are already done, and it never rejects. A band run's
   // reading had a surface that draws the band (the roster asked before the spawn).
-  await applyLook($, reading, { scored, began: now })
+  await applyLook($, reading, { scored })
   return delayAfter(reading, now)
 }
 
@@ -3382,6 +3402,8 @@ export const register: Register = (on, options) => {
   })
 
   on('session.attach', ($, e, next) => {
+    // The app that draws a look: a goal still on that no app has shown is kept for it.
+    if (drawsLook(e.surface)) void keepGoalForApp($)
     // A band surface attached: the pace if it is not running, and a run at once either way.
     if (drawsBand(e.surface) && !ensurePace($, option)) {
       $.clock.after(0, () => {

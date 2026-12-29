@@ -152,8 +152,8 @@ a team whose colors the plugin does not know, the look is pitch green too. It sh
 Claude Code 2.1.324 or later: the terminal and VS Code draw nothing, and in a test on Nov 22, 2026, the Claude mobile
 app showed neither its colors nor its scene. The look is set from the plugin's readings (the band's, or a
 `/claudinho` you type) while the desktop app is attached, once per team, and again only when your team changes or the
-plugin reloads (Claude Code drops the look then); with `teamScene: pixel`, also when the stadium's state or its
-scoreboard changes ([The scenes](#the-scenes)). A session with only the mobile app attached sets no look.
+plugin reloads (Claude Code drops the look then); with `teamScene: pixel`, also when the stadium's state changes or,
+outside a goal, its scoreboard ([The scenes](#the-scenes)). A session with only the mobile app attached sets no look.
 
 It is off by default because a session holds one theme: turning it on replaces the theme the session had, and the
 plugin does not bring that theme back. The band is colors only, and no scene ever draws a crest or a logo.
