@@ -439,21 +439,28 @@ function statusLineIn(settings: Record<string, unknown>): { kind: 'ours' | 'othe
   return RUNS_CLAUDINHO.test(command) ? { kind: 'own', command } : { kind: 'other' };
 }
 
+/**
+ * One line of plain words: letters, digits and the marks of a path or an option, with spaces and tabs between them. An
+ * allowlist, since a part of the command is printed: what is not on it (a newline, a quote, a pasted wide space) could
+ * end a word for a shell and not here, and what follows can be a secret.
+ */
+const PLAIN = /^[\p{L}\p{M}\p{N}_./~@+%:,= \t-]*$/u;
+
 /** Programs that run the file named after them. */
 const INTERPRETER = /^(node|bash|sh|zsh)$/;
 
 /**
  * A command of the user's own. It is never `ok`: whether it works is for a shell to say, and doctor runs none. What
- * can be seen to be broken is `fail`. For that it is read as words only when it is plain ones (no quote, no shell
- * syntax; a `NAME=value` before it is passed over): then the file it runs, and the file a Node or a shell runs, are
+ * can be seen to be broken is `fail`. For that it is read as words only when it is {@link PLAIN} ones (a
+ * `NAME=value` before them is passed over): then the file it runs, and the file a Node or a shell runs, are
  * looked for as written, and a bare `claudinho` as `init`'s own is, unless the command has a PATH of its own. The rest
  * is `off`, not checked. Printed only as the path of a file that names Claudinho: a command can carry anything.
  */
 function ownCommand(id: 'claude' | 'cursor', command: string, init: string, cli: string | undefined, t: Translator): DoctorRow {
-  const words = command.split(/[ \t]+/).filter(Boolean);
+  const words = PLAIN.test(command) ? command.split(/[ \t]+/).filter(Boolean) : [];
   let ownPath = false;
-  while (/^\w+=[^"'`\\|;&<>()]*$/.test(words[0] ?? '')) ownPath = words.shift()?.startsWith('PATH=') || ownPath;
-  const [first = '', second = ''] = /["'`$\\|;&<>()*?]/.test(words.join(' ')) ? [] : words;
+  while (/^\w+=/.test(words[0] ?? '')) ownPath = words.shift()?.startsWith('PATH=') || ownPath;
+  const [first = '', second = ''] = words;
   if (first === 'claudinho' && cli === undefined && !ownPath) return noCli(id, runs(DEFAULT_PROMPT_COMMAND, t), t);
   const isPath = (word: string): boolean => word.startsWith('/') || word.startsWith('~/');
   const named = (path: string): string[] => (RUNS_CLAUDINHO.test(path) ? [shown(path)] : []);
@@ -478,7 +485,9 @@ function claude({ t }: DoctorInput, cli: string | undefined): DoctorRow {
   const commands = promptHookCommands(settings);
   if (commands === undefined) return { id, status: 'warn', says: [t('doctor.settings.hooks'), shown(path)], fix: again(t('doctor.fix.settings'), cli !== undefined) };
   const line = statusLineIn(settings);
-  const hook = commands.includes(HOOK_COMMAND) ? 'ours' : commands.some((c) => RUNS_CLAUDINHO.test(c)) ? 'own' : 'none';
+  const ourHook = commands.includes(HOOK_COMMAND);
+  // `init claude` leaves one of the user's own beside its own: that one is still there to be said.
+  const ownHook = commands.some((c) => c !== HOOK_COMMAND && RUNS_CLAUDINHO.test(c));
   const plugins = settings.enabledPlugins;
   // Whatever the marketplace that installed it is named.
   const plugin = plugins !== null && typeof plugins === 'object' && Object.entries(plugins).some(([key, on]) => key.startsWith('claudinho@') && on === true);
@@ -494,29 +503,26 @@ function claude({ t }: DoctorInput, cli: string | undefined): DoctorRow {
     if (line.kind === 'ours') return { id, status: 'warn', says: [t('doctor.claude.twice')], fix: undo };
     // `init plugin` leaves a command it did not write, so it is not the fix of one.
     if (line.kind === 'own') return { id, status: 'warn', says: [t('doctor.claude.twiceOwn')], fix: { text: t('doctor.fix.statusLine', { path: shown(path) }) } };
-    if (hook !== 'none') {
-      return { id, status: 'warn', says: [t('doctor.claude.hookTwice')], fix: hook === 'ours' ? undo : { text: t('doctor.fix.hook', { path: shown(path) }) } };
+    if (ourHook || ownHook) {
+      return { id, status: 'warn', says: [t('doctor.claude.hookTwice')], fix: ourHook ? undo : { text: t('doctor.fix.hook', { path: shown(path) }) } };
     }
     return { id, status: 'ok', says: [t('doctor.claude.plugin')] };
   }
   const init = typed('claudinho init claude', cli !== undefined);
   // Before a line of the user's own: that one can run another way, the hook cannot.
-  if ((line.kind === 'ours' || hook === 'ours') && cli === undefined) return noCli(id, runs(line.kind === 'ours' ? DEFAULT_PROMPT_COMMAND : HOOK_COMMAND, t), t);
+  if ((line.kind === 'ours' || ourHook) && cli === undefined) return noCli(id, runs(line.kind === 'ours' ? DEFAULT_PROMPT_COMMAND : HOOK_COMMAND, t), t);
   if (line.kind === 'own') return ownCommand(id, line.command, 'claudinho init claude', cli, t);
   if (line.kind === 'ours') {
-    return hook === 'none'
-      ? { id, status: 'warn', says: [t('doctor.claude.noHook')], fix: { command: init } }
-      : hook === 'own'
-        ? { id, status: 'off', says: [t('doctor.cursor.on'), t('doctor.own.hook'), t('doctor.own.notRun')] }
-        : { id, status: 'ok', says: [t('doctor.claude.both')] };
+    if (ownHook) return { id, status: 'off', says: [t('doctor.cursor.on'), t('doctor.own.hook'), t('doctor.own.notRun')] };
+    return ourHook ? { id, status: 'ok', says: [t('doctor.claude.both')] } : { id, status: 'warn', says: [t('doctor.claude.noHook')], fix: { command: init } };
   }
-  if (hook === 'ours') {
+  if (ownHook) return { id, status: 'off', says: [t('doctor.own.hook'), t('doctor.own.notRun')] };
+  if (ourHook) {
     // Beside another program's status line the hook alone is a choice: `init claude` would replace that line.
     return line.kind === 'none'
       ? { id, status: 'warn', says: [t('doctor.claude.noLine')], fix: { command: init } }
       : { id, status: 'ok', says: [t('doctor.claude.hook')] };
   }
-  if (hook === 'own') return { id, status: 'off', says: [t('doctor.own.hook'), t('doctor.own.notRun')] };
   if (line.kind === 'other') return { id, status: 'off', says: [t('doctor.otherLine')] };
   const found = there || existsSync(dirname(path)) || findProgram('claude', pathFolders()) !== undefined;
   return found ? { id, status: 'off', says: [t('doctor.notSetUp')], fix: setUp('claudinho init claude', cli !== undefined, t) } : { id, status: 'off', says: [t('doctor.notFound')] };
