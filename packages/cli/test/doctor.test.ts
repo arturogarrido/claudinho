@@ -92,7 +92,11 @@ function codex(entry?: Record<string, unknown>, more: { feature?: boolean; userA
 /** What this installation registers, its two paths being files that exist. */
 type Entry = { command: string; args: string[]; env_vars: string[]; enabled: boolean };
 const once = (path: string): string => (existsSync(path) ? path : put(path, ''));
-const registered = (): Entry => ({ command: once(join(root, 'cli', 'bin', WIN ? 'node.exe' : 'node')), args: [once(join(root, 'cli', 'codex-footer.js'))], env_vars: ['HOME', 'PATH'], enabled: true });
+function runnable(path: string): string {
+  chmodSync(path, 0o755);
+  return path;
+}
+const registered = (): Entry => ({ command: runnable(once(join(root, 'cli', 'bin', WIN ? 'node.exe' : 'node'))), args: [once(join(root, 'cli', 'codex-footer.js'))], env_vars: ['HOME', 'PATH'], enabled: true });
 
 interface Row { id: string; status: string; message: string; fix?: string }
 async function run(opts: RawGlobalOpts = {}): Promise<{ text: string; ok: boolean }> {
@@ -603,17 +607,46 @@ describe('Claude Code', () => {
       { type: 'command', command: 'claudinho hook', args: [] },
       { type: 'prompt', command: 'claudinho hook' },
       { command: 'claudinho hook' },
+      { ...ours, if: 'Bash(git *)' },
+      { ...ours, async: true },
+      { ...ours, timeout: 5 },
     ]) {
       for (const hooks of [[ours, own], [own, ours], [own]]) {
         claudeSettings({ statusLine: STATUS, hooks: { UserPromptSubmit: [{ hooks }] } });
         expect((await rows()).claude?.status, JSON.stringify(hooks)).toBe('off');
       }
     }
-    claudeSettings({ statusLine: STATUS, hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'node', args: ['/x/lint.js'] }, { ...ours, timeout: 5 }] }] } });
+    claudeSettings({ statusLine: STATUS, hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'node', args: ['/x/lint.js'] }, ours] }] } });
     expect((await rows()).claude?.status).toBe('ok');
   });
+  it('a hook of another program is not read, however deep it is', async () => {
+    program('claudinho');
+    const deep = `${'['.repeat(20_000)}0${']'.repeat(20_000)}`;
+    claudeSettings(`{"statusLine":${JSON.stringify(STATUS)},"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"mcp_tool","input":${deep}},${JSON.stringify(HOOK.UserPromptSubmit[0]?.hooks[0])}]}]}}`);
+    expect((await rows()).claude?.status).toBe('ok');
+  });
+  it('a status line of another type, or of none, is not the one `init` writes', async () => {
+    program('claudinho');
+    for (const statusLine of [{ type: 'prompt', command: 'claudinho prompt' }, { command: 'claudinho prompt' }, { type: 'prompt', command: '/gone/claudinho prompt' }]) {
+      claudeSettings({ statusLine, hooks: HOOK });
+      cursorSettings({ statusLine });
+      const { claude, cursor } = await rows();
+      expect([claude?.status, cursor?.status], JSON.stringify(statusLine)).toEqual(['off', 'off']);
+    }
+    claudeSettings({ statusLine: { ...STATUS, padding: 2 }, hooks: HOOK });
+    expect((await rows()).claude?.status).toBe('ok');
+  });
+  it('`disableAllHooks` turns the status line, the hook and the plugin off: `!`, and what to remove', async () => {
+    program('claudinho');
+    for (const settings of [{ statusLine: STATUS, hooks: HOOK }, { enabledPlugins: PLUGIN }]) {
+      claudeSettings({ ...settings, disableAllHooks: true });
+      expect((await rows()).claude).toEqual({ id: 'claude', status: 'warn', message: '`disableAllHooks` is on, so Claude Code runs no hook and no status line', fix: `remove \`disableAllHooks\` from ${join('~', '.claude', 'settings.json')}` });
+      claudeSettings({ ...settings, disableAllHooks: false });
+      expect((await rows()).claude?.status).toBe('ok');
+    }
+  });
   it('a word a shell does not read as an assignment is the command: nothing after it is printed', async () => {
-    for (const command of ['1PASSWORD_ACCOUNT=work /bin/sh /private/claudinho/s3cret', '1PASSWORD_ACCOUNT=work /private/claudinho/s3cret', '=x /private/claudinho/s3cret', 'a-b=c /private/claudinho/s3cret', 'é=c /private/claudinho/s3cret']) {
+    for (const command of ['1PASSWORD_ACCOUNT=work /bin/sh /private/claudinho/s3cret', '1PASSWORD_ACCOUNT=work /private/claudinho/s3cret', '=x /private/claudinho/s3cret', 'a-b=c /private/claudinho/s3cret', 'é=c /private/claudinho/s3cret', '1PASSWORD_SHELL=/bin/sh /private/claudinho/s3cret', 'BAD-NAME=/usr/local/bin/node /private/claudinho/s3cret', '--shell=/bin/zsh /private/claudinho/s3cret', 'bin/sh /private/claudinho/s3cret']) {
       claudeSettings({ statusLine: { type: 'command', command } });
       const { claude, all } = await rows();
       expect(claude?.status, command).toBe('off');
@@ -924,10 +957,26 @@ describe('Codex CLI', () => {
   it('a Node, or a Claudinho, that is gone is `✗`, naming the file and the entry to delete', async () => {
     codex({ ...registered(), command: join(home, 'gone', 'node') });
     const { codex: row } = await rows();
-    expect(row).toMatchObject({ status: 'fail', message: `the footer runs a Node that is gone: ${join('~', 'gone', 'node')}` });
+    expect(row).toMatchObject({ status: 'fail', message: `the footer runs a Node that is gone or cannot be run: ${join('~', 'gone', 'node')}` });
     expect(row?.fix).toBe(`delete the claudinho-footer entry in ${join('~', '.codex', 'config.toml')}, then run: claudinho init codex`);
     codex({ ...registered(), args: [join(home, 'gone', 'codex-footer.js')] });
     expect((await rows()).codex?.message).toBe(`the footer runs a Claudinho that is gone: ${join('~', 'gone', 'codex-footer.js')}`);
+  });
+  it('so is a Node that is a folder, one no PATH has, and one that may not be run', async () => {
+    const folder = join(home, 'versions', 'node');
+    mkdirSync(folder, { recursive: true });
+    const plain = put(join(home, 'plain', 'node'), '');
+    chmodSync(plain, 0o644);
+    for (const command of [folder, 'node18', ...(WIN ? [] : [plain])]) {
+      codex({ ...registered(), command });
+      expect((await rows()).codex?.status, command).toBe('fail');
+    }
+    program('node18');
+    codex({ ...registered(), command: 'node18' });
+    expect((await rows()).codex?.status).toBe('ok');
+    mkdirSync(join(home, 'dir', 'codex-footer.js'), { recursive: true });
+    codex({ ...registered(), args: [join(home, 'dir', 'codex-footer.js')] });
+    expect((await rows()).codex?.status).toBe('fail');
   });
   it('one that runs another Claudinho than the installed one or this one is `!`', async () => {
     if (WIN) return;
@@ -978,13 +1027,13 @@ describe('Codex CLI', () => {
     }
   });
   it('one that is not whole and runs another Node is not one `init codex` changes: its entry goes first', async () => {
-    codex({ ...registered(), command: put(join(home, 'other', 'node'), ''), enabled: false });
+    codex({ ...registered(), command: runnable(put(join(home, 'other', 'node'), '')), enabled: false });
     const { codex: row } = await rows();
     expect(row?.status).toBe('warn');
     expect(row?.fix).toContain('delete the claudinho-footer entry');
-    codex({ ...registered(), command: put(join(home, 'other', 'node'), ''), disabled_tools: ['football_footer'] });
+    codex({ ...registered(), command: runnable(put(join(home, 'other', 'node'), '')), disabled_tools: ['football_footer'] });
     expect((await rows()).codex?.fix).toContain('delete the claudinho-footer entry');
-    codex({ ...registered(), command: put(join(home, 'other', 'node'), '') });
+    codex({ ...registered(), command: runnable(put(join(home, 'other', 'node'), '')) });
     expect((await rows()).codex?.status).toBe('ok');
   });
   it('an address or a flag that ends in our file name is no path of ours, nor is a Node named from wherever Codex is', async () => {
@@ -997,7 +1046,7 @@ describe('Codex CLI', () => {
     }
   });
   it('nothing is to be deleted while `init codex` would refuse to write it again', async () => {
-    const other = { ...registered(), command: put(join(home, 'other', 'node'), '') };
+    const other = { ...registered(), command: runnable(put(join(home, 'other', 'node'), '')) };
     const wrapper = { command: 'wrapper', args: [] };
     const moved = { ...registered(), args: [join(root, 'gone', 'codex-footer.js')] };
     for (const entry of [other, wrapper, moved]) {
@@ -1078,9 +1127,9 @@ describe('the whole of it', () => {
   });
 
   it.each([
-    ['es', '  ✗ Claude Code   el plugin está activado, pero no se encontró ningún Claudinho', 'su línea de estado ejecuta `claudinho prompt`', 'el pie usa un Node que ya no existe:', '3 problemas.'],
-    ['pt', '  ✗ Claude Code   o plugin está ativado, mas nenhum Claudinho instalado foi', 'a linha de status dele executa `claudinho prompt`', 'o rodapé usa um Node que não existe mais:', '3 problemas.'],
-    ['fr', "  ✗ Claude Code   le plugin est activé, mais aucun Claudinho installé n'a été", "sa ligne d'état exécute `claudinho prompt`", "le pied de page utilise un Node qui n'existe plus :", '3 problèmes.'],
+    ['es', '  ✗ Claude Code   el plugin está activado, pero no se encontró ningún Claudinho', 'su línea de estado ejecuta `claudinho prompt`', 'el pie usa un Node que ya no existe o no se puede ejecutar:', '3 problemas.'],
+    ['pt', '  ✗ Claude Code   o plugin está ativado, mas nenhum Claudinho instalado foi', 'a linha de status dele executa `claudinho prompt`', 'o rodapé usa um Node que não existe mais ou não pode ser', '3 problemas.'],
+    ['fr', "  ✗ Claude Code   le plugin est activé, mais aucun Claudinho installé n'a été", "sa ligne d'état exécute `claudinho prompt`", "le pied de page utilise un Node qui n'existe plus ou ne peut", '3 problèmes.'],
   ])('%s is that language, not another', async (lang, ...said) => {
     broken(false);
     const { text } = await run({ lang });
