@@ -24,7 +24,8 @@ vi.mock('node:child_process', async (original) => {
 });
 import { spawn } from 'node:child_process';
 import { CACHE_VERSION, cachePath, claimLock, releaseLock, writeBackoffNote } from '../src/cache';
-import { CodexRejected } from '../src/codex/rpc';
+import { CodexRejected, REPLY_BYTES, REPLY_LIMIT } from '../src/codex/rpc';
+import { runRefresh } from '../src/refresh';
 import { cmdDoctor, cmdPrompt } from '../src/commands';
 import { resolveConfig, type RawGlobalOpts } from '../src/config';
 import { makeT } from '../src/i18n';
@@ -73,11 +74,11 @@ const HOOK = { UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'claudin
 const PLUGIN = { 'claudinho@claudinho': true };
 
 /** Codex installed, answering `config/read` with this footer entry (none: nothing registered) and this feature flag. */
-function codex(entry?: Record<string, unknown>, more: { feature?: boolean; userAgent?: string; project?: unknown } = {}): { request: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> } {
+function codex(entry?: Record<string, unknown>, more: { feature?: boolean; userAgent?: string; project?: unknown; bytes?: number } = {}): { request: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> } {
   program('codex');
   const file = join(home, '.codex', 'config.toml');
   const config = { features: { tui_extensions_statusline: more.feature ?? true }, ...(entry ? { mcp_servers: { 'claudinho-footer': entry } } : {}) };
-  const request = vi.fn(async () => ({ layers: [{ name: { type: 'user', file, profile: null }, version: 'v1', config }, ...(more.project ? [{ name: { type: 'project' }, version: 'v1', config: more.project }] : [])] }));
+  const request = vi.fn(async () => ({ layers: [{ name: { type: 'user', file, profile: null }, version: 'v1', config }, ...(more.project ? [{ name: { type: 'project' }, version: 'v1', config: more.project }] : [])], ...(more.bytes ? { [REPLY_BYTES]: more.bytes } : {}) }));
   const close = vi.fn(async () => {});
   rpc.open.mockResolvedValue({ request, close, info: { userAgent: more.userAgent ?? 'codex/0.174.0 (x)' } });
   return { request, close };
@@ -317,7 +318,7 @@ describe('Following', () => {
     const dir = dirname(follow('{'));
     chmodSync(dir, 0o500);
     try {
-      expect((await rows()).following).toMatchObject({ status: 'fail', fix: 'give your user permission to write in it' });
+      expect((await rows()).following).toMatchObject({ status: 'fail', fix: 'give your user permission to write in its folder, then run: npx -y @claudinho/cli follow premier-league' });
     } finally {
       chmodSync(dir, 0o700);
     }
@@ -328,6 +329,12 @@ describe('Following', () => {
     const { following, scores } = await rows();
     expect(following?.message).toBe('CLAUDINHO_COMPETITION is "~", which is no competition');
     expect(scores?.message).toBe('Unknown data source ~. Available: espn.');
+    const said: string[] = [];
+    errSpy.mockImplementation((s) => said.push(String(s)) > 0);
+    process.env.CLAUDINHO_TZ = home;
+    await rows({ lang: home });
+    expect(said).toEqual([expect.stringContaining('language ~;'), expect.stringContaining('timezone ~;')]);
+    await expect(run({ competition: home })).rejects.toThrow('"~"');
   });
   it('--competition answers for this command alone, and a value it does not know is the refusal every command gives', async () => {
     follow(LIGA);
@@ -359,13 +366,27 @@ describe('Scores', () => {
     snapshot('esp.1', slice({ failures: 2, updatedAt: ago(28) }));
     expect((await rows()).scores).toMatchObject({ status: 'fail', message: 'LALIGA: the last 2 tries to read the fixtures failed; the last good one was 28 min ago' });
   });
-  it('a try being made now is not one that failed: the refresher counts it before it asks', async () => {
-    snapshot('mex.1', slice({ failures: 2, updatedAt: ago(70), attemptedAt: new Date(NOW.getTime() - 2000).toISOString() }));
-    const { scores } = await rows();
-    expect(scores?.status).toBe('fail');
+  it('a try being made now is not one that failed: asked while the real refresher asks, and once it has failed', async () => {
+    snapshot('mex.1', slice({ failures: 1, updatedAt: ago(70), attemptedAt: ago(30) }));
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+    try {
+      let during: ReturnType<typeof rows> | undefined;
+      fetchSpy.mockImplementation(async () => {
+        during ??= rows();
+        await during;
+        throw new Error('the network is down');
+      });
+      await runRefresh({ source: 'espn', competition: 'mex.1', now: NOW, jitterMs: 0 });
+      expect((await during)?.scores).toMatchObject({ status: 'warn', message: 'the last try to read the fixtures failed; the last good one was 1 h ago' });
+      expect((await rows()).scores).toMatchObject({ status: 'fail', message: expect.stringContaining('the last 2 tries') });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("another competition's cycle, or a later one, takes nothing from a try that failed", async () => {
+    snapshot('mex.1', slice({ failures: 2, updatedAt: ago(70), attemptedAt: new Date(NOW.getTime() - 20_000).toISOString() }));
     const token = claimLock(NOW.getTime() - 3000);
-    expect(token).toBeDefined();
-    expect((await rows()).scores).toMatchObject({ status: 'warn', message: 'the last try to read the fixtures failed; the last good one was 1 h ago' });
+    expect((await rows()).scores).toMatchObject({ status: 'fail', message: 'the last 2 tries to read the fixtures failed; the last good one was 1 h ago' });
     if (token) releaseLock(token);
   });
   it('the command asks of the competition that failed: the one the flag chose too', async () => {
@@ -412,15 +433,17 @@ describe('Scores', () => {
     expect(scores?.status).toBe('fail');
     expect(scores?.fix).toBeUndefined();
   });
-  it.skipIf(WIN)('a cache folder that is a link to nothing, or a file, cannot be written', async () => {
+  it.skipIf(WIN)('a file, or a link to nothing, in the cache folder\'s place is named, to be moved: no permission helps', async () => {
+    const at = async (path: string) => {
+      expect((await rows()).scores).toMatchObject({ status: 'fail', message: `the folder for the saved scores cannot be written: ${path}`, fix: 'it is not a folder, or it is a link to nothing: delete it or move it away' });
+      rmSync(join(home, '.cache'), { recursive: true });
+    };
     symlinkSync(join(root, 'gone'), join(home, '.cache'));
-    expect((await rows()).scores?.status).toBe('fail');
-    rmSync(join(home, '.cache'));
+    await at('~/.cache');
     chmodSync(put(join(home, '.cache'), ''), 0o755);
-    expect((await rows()).scores?.status).toBe('fail');
-    rmSync(join(home, '.cache'));
+    await at('~/.cache');
     chmodSync(put(join(home, '.cache', 'claudinho'), ''), 0o755);
-    expect((await rows()).scores?.status).toBe('fail');
+    await at('~/.cache/claudinho');
   });
   it.skipIf(WIN || process.getuid?.() === 0)('a folder for the saved scores that cannot be written is `✗`, found without writing', async () => {
     const dir = join(home, '.cache', 'claudinho');
@@ -468,6 +491,24 @@ describe('Claude Code', () => {
       claudeSettings({ statusLine: { type: 'command', command } });
       expect((await rows()).claude, command).toMatchObject({ status: 'fail', fix: 'npm i -g @claudinho/cli' });
     }
+  });
+  it('a PATH of its own, or shell syntax before it, leaves a command of yours unjudged', async () => {
+    for (const command of ['PATH=/alt/bin:$PATH claudinho prompt', 'PATH=/alt/bin claudinho prompt', 'A=1 PATH=/alt/bin claudinho prompt', 'A=$B claudinho prompt']) {
+      claudeSettings({ statusLine: { type: 'command', command } });
+      expect((await rows()).claude, command).toMatchObject({ status: 'ok', message: 'a command of your own runs Claudinho (doctor does not run it)' });
+    }
+  });
+  it('a folder at the settings path is broken, and no permission mends it', async () => {
+    mkdirSync(join(home, '.claude', 'settings.json'), { recursive: true });
+    expect((await rows()).claude).toMatchObject({ status: 'fail', message: expect.stringContaining('cannot be read as a JSON object') });
+  });
+  it.skipIf(WIN)("nvm is read as the plugin reads it: folders alone, of its first 256 entries", async () => {
+    claudeSettings({ enabledPlugins: PLUGIN });
+    const nvm = join(home, '.nvm', 'versions', 'node');
+    program('claudinho', join(root, 'elsewhere', 'bin'));
+    mkdirSync(nvm, { recursive: true });
+    symlinkSync(join(root, 'elsewhere'), join(nvm, 'v22.1.0'));
+    expect((await rows()).claude?.status).toBe('fail');
   });
   it("one in a project's own folder is to look at, for the plugin and the status line alike", async () => {
     const own = join(home, 'work', 'node_modules', '.bin');
@@ -775,6 +816,34 @@ describe('Codex CLI', () => {
     codex({ ...registered(), command: put(join(home, 'other', 'node'), '') });
     expect((await rows()).codex?.status).toBe('ok');
   });
+  it('an address or a flag that ends in our file name is no path of ours, nor is a Node named from wherever Codex is', async () => {
+    const [script = ''] = registered().args;
+    for (const entry of [{ ...registered(), args: ['--import=https://user:s3cret@example.invalid/codex-footer.js'] }, { command: './s3cret/node', args: [script] }, { ...registered(), args: ['s3cret/codex-footer.js'] }]) {
+      codex(entry);
+      const { codex: row, all } = await rows();
+      expect(row).toMatchObject({ status: 'warn', message: expect.stringContaining('a form Claudinho did not write') });
+      expect(JSON.stringify(all)).not.toContain('s3cret');
+    }
+  });
+  it('nothing is to be deleted while `init codex` would refuse to write it again', async () => {
+    const other = { ...registered(), command: put(join(home, 'other', 'node'), '') };
+    const wrapper = { command: 'wrapper', args: [] };
+    const moved = { ...registered(), args: [join(root, 'gone', 'codex-footer.js')] };
+    for (const entry of [other, wrapper, moved]) {
+      for (const more of [{ project: { features: { tui_extensions_statusline: false } } }, { userAgent: 'codex/0.170.0' }]) {
+        codex(entry, more);
+        expect((await rows()).codex?.fix).toBe('claudinho init codex');
+        expect((await run()).text).toContain('(it changes nothing, and says what stops it)');
+      }
+    }
+  });
+  it('a configuration too large for setup to write in is said, only where setup would write', async () => {
+    const large = { bytes: REPLY_LIMIT - 100 * 1024 };
+    codex(undefined, large);
+    expect((await rows()).codex).toMatchObject({ status: 'warn', fix: 'claudinho init codex' });
+    codex(registered(), large);
+    expect((await rows()).codex?.status).toBe('ok');
+  });
   it('a Codex that refuses its own settings is not one that did not answer', async () => {
     program('codex');
     const close = vi.fn(async () => {});
@@ -879,9 +948,16 @@ describe('the whole of it', () => {
     }
     broken();
     for (const lang of ['en', 'es', 'pt', 'fr']) {
-      const { text } = await run({ lang });
-      // The last line is the disclaimer, printed as every command prints it.
-      for (const line of text.trimEnd().split('\n').slice(0, -1)) if (!/[/\\]/.test(line)) expect(displayWidth(line), line).toBeLessThanOrEqual(80);
+      for (const failures of [0, 3]) {
+        // Failed tries: the row with the longest remark.
+        snapshot('mex.1', { schedule: { index: [], attemptedAt: ago(5), failures, complete: true } });
+        const { text } = await run({ lang });
+        // The last line is the disclaimer, printed as every command prints it.
+        for (const line of text.trimEnd().split('\n').slice(0, -1)) {
+          if (!/[/\\]/.test(line)) expect(displayWidth(line), line).toBeLessThanOrEqual(80);
+          expect(line).not.toMatch(/^\s*[:;]/);
+        }
+      }
     }
   });
 });
