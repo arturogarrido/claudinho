@@ -261,13 +261,13 @@ function claudeHookCommands(settings: Record<string, unknown>): string[] {
   );
 }
 
-/** The commands of Claude Code's `UserPromptSubmit` hooks, or undefined when `hooks` has a shape `init` would refuse. */
-export function promptHookCommands(settings: Record<string, unknown>): string[] | undefined {
+/** Claude Code's `UserPromptSubmit` hooks, as they are written, or undefined when `hooks` has a shape `init` would refuse. */
+export function promptHooks(settings: Record<string, unknown>): Record<string, unknown>[] | undefined {
   if (settings.hooks === undefined) return [];
   if (!isSettingsObject(settings.hooks)) return undefined;
   const slot = settings.hooks[CLAUDE_HOOK_EVENT];
   if (slot !== undefined && (!Array.isArray(slot) || !validHookMatchers(slot))) return undefined;
-  return claudeHookCommands(settings);
+  return ((slot ?? []) as ClaudeHookMatcher[]).flatMap((m) => m.hooks ?? []);
 }
 
 /**

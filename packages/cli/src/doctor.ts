@@ -53,7 +53,7 @@ import {
   type EditorSettings,
   HOOK_COMMAND,
   lookAtSettings,
-  promptHookCommands,
+  promptHooks,
   RUNS_CLAUDINHO,
 } from './install';
 import { readSmallFile } from './paths';
@@ -459,7 +459,7 @@ const INTERPRETER = /^(node|bash|sh|zsh)$/;
 function ownCommand(id: 'claude' | 'cursor', command: string, init: string, cli: string | undefined, t: Translator): DoctorRow {
   const words = PLAIN.test(command) ? command.split(/[ \t]+/).filter(Boolean) : [];
   let ownPath = false;
-  while (/^\w+=/.test(words[0] ?? '')) ownPath = words.shift()?.startsWith('PATH=') || ownPath;
+  while (/^[A-Za-z_]\w*=/.test(words[0] ?? '')) ownPath = words.shift()?.startsWith('PATH=') || ownPath;
   const [first = '', second = ''] = words;
   if (first === 'claudinho' && cli === undefined && !ownPath) return noCli(id, runs(DEFAULT_PROMPT_COMMAND, t), t);
   const isPath = (word: string): boolean => word.startsWith('/') || word.startsWith('~/');
@@ -482,12 +482,14 @@ function claude({ t }: DoctorInput, cli: string | undefined): DoctorRow {
   const look = lookAtSettings(path);
   if (look.kind !== 'read') return refusedSettings(id, look, path, cli !== undefined, t) as DoctorRow;
   const { settings, there } = look;
-  const commands = promptHookCommands(settings);
-  if (commands === undefined) return { id, status: 'warn', says: [t('doctor.settings.hooks'), shown(path)], fix: again(t('doctor.fix.settings'), cli !== undefined) };
+  const hooks = promptHooks(settings);
+  if (hooks === undefined) return { id, status: 'warn', says: [t('doctor.settings.hooks'), shown(path)], fix: again(t('doctor.fix.settings'), cli !== undefined) };
   const line = statusLineIn(settings);
-  const ourHook = commands.includes(HOOK_COMMAND);
+  // With `args`, Claude Code runs `command` as a file's name, with no shell: that is not the hook `init claude` writes.
+  const isOurs = (h: Record<string, unknown>): boolean => h.command === HOOK_COMMAND && h.args === undefined;
+  const ourHook = hooks.some(isOurs);
   // `init claude` leaves one of the user's own beside its own: that one is still there to be said.
-  const ownHook = commands.some((c) => c !== HOOK_COMMAND && RUNS_CLAUDINHO.test(c));
+  const ownHook = hooks.some((h) => !isOurs(h) && RUNS_CLAUDINHO.test(JSON.stringify(h)));
   const plugins = settings.enabledPlugins;
   // Whatever the marketplace that installed it is named.
   const plugin = plugins !== null && typeof plugins === 'object' && Object.entries(plugins).some(([key, on]) => key.startsWith('claudinho@') && on === true);
