@@ -31,4 +31,4 @@ binary's exits, by `packages/cli/test/doctor.test.ts`.
   runs no shell. It is `-`, or `✗` when a file it
   plainly names is gone or cannot be run.
 - npx puts its own `claudinho` on the PATH for the one command it runs: a `node_modules/.bin` folder is not an install.
-- It prints no command of the user's own and no home folder: the answer is meant to be pasted in an issue.
+- It prints nothing of what an editor's settings run, a path included, and no home folder: the answer is meant to be pasted in an issue.

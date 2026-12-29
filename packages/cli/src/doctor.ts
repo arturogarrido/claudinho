@@ -114,14 +114,15 @@ function real(path: string): string | undefined {
 /**
  * Text as it may be pasted in an issue, on one line: the home folder, where a path starts with it, is `~`, in any letter
  * case and with doubled separators or `.` folders. Where the user's name is still a word of it (`/Users/Shared/../ana`,
- * `/Users/ana.bak`), only the last part is kept, and not that when it holds the name. Cleaned first: a character that
- * cleaning drops must not hide the name from this.
+ * `/Users/ana.bak`), only the last part is kept, and not that when it holds the name. Both are read as they are printed:
+ * a character that cleaning drops, or a space that wrapping makes a plain one, must not hide the name from this.
  */
 export function tilde(text: string): string {
+  const printed = (raw: string): string => humanLabel(raw, 400).replace(/\s+/g, ' ');
   const home = homedir();
-  const homes = [...new Set([home, real(home) ?? home])].filter((h) => basename(h)).sort((a, b) => b.length - a.length);
-  const literal = (name: string): string => name.normalize('NFC').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  let said = humanLabel(text, 400).normalize('NFC');
+  const homes = [...new Set([home, real(home) ?? home].map(printed))].filter((h) => basename(h)).sort((a, b) => b.length - a.length);
+  const literal = (name: string): string => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  let said = printed(text);
   for (const h of homes) {
     const spelled = h.split(/[\\/]+/).filter((part, i) => i === 0 || part).map(literal).join('[\\\\/]+(?:\\.[\\\\/]+)*');
     said = said.replace(new RegExp(`(?<![^\\s"'\`=:,;(])${spelled}(?![\\p{L}\\p{M}\\p{N}_.-])`, 'giu'), '~');
@@ -137,13 +138,6 @@ export function tilde(text: string): string {
 
 /** A path as a person reads it. */
 const shown = tilde;
-
-/**
- * The path of a file out of an editor's settings, when it can be nothing else: letters, digits and the marks of a path.
- * Anything more (a space, `=`, `:`, `?`) can be a whole command, or an address, with a secret in it.
- */
-const PATH_ALONE = /^([A-Za-z]:)?[\p{L}\p{M}\p{N}_./\\~@+-]+$/u;
-const fromSettings = (path: string): string[] => (PATH_ALONE.test(path) ? [shown(path)] : []);
 
 /** A name with what Windows adds to a program's; one that has it already is looked for as it is. */
 const fileNames = (name: string): string[] => (WINDOWS && !/\.(exe|cmd|bat)$/i.test(name) ? [`${name}.cmd`, `${name}.exe`, `${name}.bat`] : [name]);
@@ -470,8 +464,8 @@ function statusLineIn(settings: Record<string, unknown>): { kind: 'ours' | 'othe
 
 /**
  * One line of plain words: letters, digits and the marks of a path or an option, with spaces and tabs between them. An
- * allowlist, since a part of the command is printed: what is not on it (a newline, a quote, a pasted wide space) could
- * end a word for a shell and not here, and what follows can be a secret.
+ * allowlist: what is not on it (a newline, a quote, a pasted wide space) can end a word for a shell and not here, and a
+ * file nobody runs would be said to be gone.
  */
 const PLAIN = /^[\p{L}\p{M}\p{N}_./~@+%:,= \t-]*$/u;
 
@@ -484,7 +478,7 @@ const INTERPRETER = /^(node|bash|sh|zsh)$/;
  * `NAME=value` before them is passed over): then the file it runs, and the file a Node or a shell runs, are
  * looked for as written, and a bare `claudinho` as `init`'s own is, unless the command has a PATH of its own. A first
  * word that is neither a path nor a Node's or a shell's bare name says nothing of the next one. The rest is `off`, not
- * checked. Printed only as the path of a file that names Claudinho: a command can carry anything.
+ * checked. Nothing of the command is printed, its file's path included: it can carry anything.
  */
 function ownCommand(id: 'claude' | 'cursor', command: string, init: string, cli: string | undefined, t: Translator): DoctorRow {
   const words = PLAIN.test(command) ? command.split(/[ \t]+/).filter(Boolean) : [];
@@ -493,17 +487,12 @@ function ownCommand(id: 'claude' | 'cursor', command: string, init: string, cli:
   const [first = '', second = ''] = words;
   if (first === 'claudinho' && cli === undefined && !ownPath) return noCli(id, runs(DEFAULT_PROMPT_COMMAND, t), t);
   const isPath = (word: string): boolean => word.startsWith('/') || word.startsWith('~/');
-  const named = (path: string): string[] => (RUNS_CLAUDINHO.test(path) ? fromSettings(path) : []);
   const runsSecond = INTERPRETER.test(isPath(first) ? basename(first) : first);
   // As a shell opens it: joined, `~/gone/../there` would lose the folder that is gone.
   const can = (path: string, mode: number): boolean => !isPath(path) || usable(path.replace(/^~(?=\/)/, () => homedir()), mode);
-  const gone = !can(first, constants.X_OK) ? first : runsSecond && !can(second, constants.R_OK) ? second : undefined;
-  if (gone !== undefined) {
-    const [path] = named(gone);
-    return { id, status: 'fail', says: path ? [t('doctor.own.gone'), path] : [t('doctor.own.goneUnnamed')], fix: setUp(init, cli !== undefined, t) };
-  }
-  const [script] = isPath(first) ? named(first) : [];
-  return { id, status: 'off', says: [script ? t('doctor.own.script', { path: script }) : t('doctor.own.command'), t('doctor.own.notRun')] };
+  const gone = !can(first, constants.X_OK) || (runsSecond && !can(second, constants.R_OK));
+  if (gone) return { id, status: 'fail', says: [t('doctor.own.gone')], fix: setUp(init, cli !== undefined, t) };
+  return { id, status: 'off', says: [t('doctor.own.command'), t('doctor.own.notRun')] };
 }
 
 /** Claude Code's row: what is set up there, unless one setting turns all of it off. */
@@ -644,20 +633,15 @@ async function codex({ t }: DoctorInput, cli: string | undefined): Promise<Docto
   if (look.kind === 'foreign') return { id, status: 'warn', says: [t('doctor.codex.foreign')], fix: replace };
   const { command, script } = look;
   const anew: Fix = look.refused ? why : { text: t('doctor.fix.codexEntry', { file }), command: init };
-  /** What the entry runs, by its path when that is one and no more. */
-  const runs = (key: string, path: string): string[] => {
-    const said = fromSettings(path);
-    return said.length > 0 ? [t(key), ...said] : [t(key).replace(/\s?:$/, '')];
-  };
   const nodeRuns = isAbsolute(command) ? usable(command, constants.X_OK) : findProgram(command, pathFolders()) !== undefined;
-  if (!nodeRuns) return { id, status: 'fail', says: runs('doctor.codex.noNode', command), fix: anew };
-  if (!usable(script, constants.R_OK)) return { id, status: 'fail', says: runs('doctor.codex.noCli', script), fix: anew };
+  if (!nodeRuns) return { id, status: 'fail', says: [t('doctor.codex.noNode')], fix: anew };
+  if (!usable(script, constants.R_OK)) return { id, status: 'fail', says: [t('doctor.codex.noCli')], fix: anew };
   if (look.blocked) return { id, status: 'warn', says: [t('doctor.codex.blocked')], fix: look.ours ? why : replace };
   const installed = cli && real(cli);
   const mine = [codexRegistration().args[0], ...(installed ? [join(dirname(installed), 'codex-footer.js')] : [])];
   // Judged only against a provider that is there: a shim that is no link leaves nothing to compare with.
   const known = mine.filter((path): path is string => path !== undefined && existsSync(path));
-  if (known.length > 0 && !known.some((path) => sameFile(path, script))) return { id, status: 'warn', says: runs('doctor.codex.other', script), fix: replace };
+  if (known.length > 0 && !known.some((path) => sameFile(path, script))) return { id, status: 'warn', says: [t('doctor.codex.other')], fix: replace };
   if (look.unfinished) return { id, status: 'warn', says: [t('doctor.codex.incomplete')], fix: look.ours ? { command: init } : replace };
   return { id, status: 'ok', says: [t('doctor.codex.on')] };
 }
