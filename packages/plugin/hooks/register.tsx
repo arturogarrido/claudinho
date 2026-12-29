@@ -2806,7 +2806,8 @@ async function clearOurLook($: EngineInterface): Promise<void> {
  * The team look set from a run's reading, once per look: under `teamTheme: on`, a view, the look not turned off this
  * session, a look not tried since the start or the last off, and the desktop app in the roster (`setLook`). A
  * reading that is no view (a failed run, the first-run object, an answer the plugin does not read) sets nothing, but
- * for the pixel corner's hold (`lookWithoutView`). Never rejects, never toasts.
+ * for the pixel corner's hold (`lookWithoutView`); the first-run object, which says that no competition is followed any
+ * more, first drops a goal no app has shown (plugin 0.14.1). Never rejects, never toasts.
  *
  * Under `teamScene: pitch` or `pixel` (`sceneWanted`), the look's key is the scene's, the set carries the look's colors
  * and the scene under a name no earlier set had; the clock is read once, first, for the pixel corner's state and the
@@ -2825,6 +2826,7 @@ async function applyLook($: EngineInterface, reading: Reading, band?: { scored: 
   try {
     if (!teamThemeOn) return
     if (!reading.answered || !reading.isView) {
+      if (reading.answered && reading.firstRun && pixel.goal !== null && pixel.goal.stamp !== goalShown) pixel.goal = null
       await lookWithoutView($)
       return
     }
@@ -2847,9 +2849,10 @@ async function applyLook($: EngineInterface, reading: Reading, band?: { scored: 
  * (six seconds from the run that saw it) can come before the app's first reading ends, which would find it past. So, as
  * the desktop app attaches, a goal still on that no app has shown is on for six seconds from now, once per goal: longer
  * than a reading already running and the app's own behind it (each run of the CLI stopped at `RUN_TIMEOUT_MS`). The
- * first of them to end, a view or none, sets the goal, for its own six seconds (`setLook`), which can so start later
- * than six seconds after it was seen. A goal already shown keeps its end, and one past stays past. The write lands
- * before any reading that ends meanwhile asks the board, which it does after awaits of its own. Never rejects.
+ * first view to end inside them sets the goal, or a reading that is no view where the live board is still the look last
+ * tried (`lookWithoutView`), for its own six seconds (`setLook`), which can so start later than six seconds after it
+ * was seen. A goal already shown keeps its end, and one past stays past. The write lands before any reading that ends
+ * meanwhile asks the board, which it does after awaits of its own. Never rejects.
  */
 async function keepGoalForApp($: EngineInterface): Promise<void> {
   const g = pixel.goal

@@ -1,7 +1,7 @@
 import { describe, expect, test, type TestBody } from 'claude-code/testing'
 import { GOAL_SOUND, LIVE_SOUND } from './sound.approved'
 import { pixelSvg } from './team-scenes'
-import { held, liveRecord, momentView, world } from './world'
+import { FIRST_RUN, held, liveRecord, momentView, world } from './world'
 
 /**
  * A pixel goal plays once, whole, in the desktop app (plugin 0.14.1): a reading inside its six seconds that corrects
@@ -194,5 +194,31 @@ describe('an app that attaches while a goal is on is shown it', () => {
     await release()
     expect(sets).toHaveLength(1)
     expect(sets[0]?.sound).toEqual(LIVE_SOUND)
+  })
+
+  test('back 5 s into a goal, no competition followed any more: the goal is not shown', PIXEL, async ($, on) => {
+    const { sets } = engine(on)
+    const { clock, attach, detach, release } = await world($, on, [live([0, 0]), live([0, 0]), live([0, 1]), held(FIRST_RUN)], DESKTOP)
+    await attach('terminal', 't1')
+    await detach('desktop')
+    await clock.advance(15_000)
+    await clock.advance(5_000)
+    await attach('desktop', 'd2')
+    await clock.advance(1_496)
+    await release()
+    expect(sets).toHaveLength(1)
+    expect(sets[0]?.sound).toEqual(LIVE_SOUND)
+  })
+
+  test('a goal already shown, then no competition followed any more: it still ends six seconds after its set', PIXEL, async ($, on) => {
+    const { sets } = engine(on)
+    const { clock, command } = await world($, on, [live([0, 0]), live([0, 1]), FIRST_RUN], DESKTOP)
+    await clock.advance(15_000)
+    await clock.advance(2_000)
+    await command('')
+    expect(sets).toHaveLength(2)
+    await clock.advance(4_000)
+    expect(sets).toHaveLength(3)
+    expect(sets[2]?.sound).toEqual(LIVE_SOUND)
   })
 })

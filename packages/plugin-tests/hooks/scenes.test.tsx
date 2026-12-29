@@ -12,7 +12,7 @@ import { START, liveRecord, momentView, view, world } from './world'
  * scoreboard with the two teams' codes, never a score). The pixel corner has three states: `live` (the picked team's
  * match is in play, by a current view), `idle` (an empty stadium; the board shows the next fixture's codes only when
  * the picked team is one of its sides, else it is blank) and `goal` (either side of the picked team's match scored:
- * once per goal, for six seconds, then `live` again at the next reading; the pick's goal and the other side's are two
+ * once per goal, for six seconds, then `live` again; the pick's goal and the other side's are two
  * drawings). Since 0.10.0 a national team's fan holds a scarf in its flag's colors. The cases from "0.10.0" down state
  * those three changes. Since 0.11.0 the field is green for every team, with a goal area's two lines, and at a goal the
  * board alternates the word GOOOAL and the scoring team's colors, still never a score: the cases from "0.11.0" down.
@@ -454,7 +454,7 @@ describe('the pixel corner: another team, the same board', () => {
 })
 
 describe('the pixel corner: a goal for the pinned side', () => {
-  test('the pinned side scores: one goal set, drawn as the goal with a stamp; the next reading sets live again', PIXEL, async ($, on) => {
+  test('the pinned side scores: one goal set, drawn as the goal with a stamp; then live again, once', PIXEL, async ($, on) => {
     const { sets } = engine(on)
     const { clock } = await world($, on, [live([0, 0]), live([0, 1])], DESKTOP)
     await clock.advance(15_000)
