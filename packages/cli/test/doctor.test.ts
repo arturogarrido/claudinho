@@ -57,6 +57,12 @@ function program(name: string, folder = bin): string {
   if (!WIN) chmodSync(path, 0o755);
   return path;
 }
+/** A script of the user's own, one that may be run. */
+function script(path: string): string {
+  put(path, '#!/bin/sh\n');
+  chmodSync(path, 0o755);
+  return path;
+}
 const claudeSettings = (value: unknown): string => put(join(home, '.claude', 'settings.json'), typeof value === 'string' ? value : JSON.stringify(value));
 const cursorSettings = (value: unknown): string => put(join(home, '.cursor', 'cli-config.json'), typeof value === 'string' ? value : JSON.stringify(value));
 const follow = (value: unknown): string => put(join(home, '.config', 'claudinho', 'config.json'), typeof value === 'string' ? value : JSON.stringify(value));
@@ -149,7 +155,7 @@ describe('a machine where everything works', () => {
     for (const slug of ['mex.1', 'eng.1', 'esp.1']) snapshot(slug, { schedule: { index: [], updatedAt: ago(28), attemptedAt: ago(28), failures: 0, complete: true } });
     claudeSettings({ enabledPlugins: PLUGIN });
     cursorSettings({ statusLine: { type: 'command', command: '~/.cursor/claudinho-dev-prompt.sh' } });
-    put(join(home, '.cursor', 'claudinho-dev-prompt.sh'), '');
+    script(join(home, '.cursor', 'claudinho-dev-prompt.sh'));
     codex(registered());
   });
 
@@ -344,6 +350,16 @@ describe('Following', () => {
       expect((await rows()).following?.fix, place).toBe('XDG_CONFIG_HOME names that place, and it is no folder: correct it or unset it');
     }
   });
+  it.skipIf(WIN)('a config path too long to look at is said, never thrown', async () => {
+    // Its folder's path fits the system's bound, and the file's does not.
+    const bound = (process.platform === 'linux' ? 4096 : 1024) - 6 - '/claudinho'.length;
+    let folder = home;
+    while (bound - folder.length > 202) folder = join(folder, 'n'.repeat(100));
+    process.env.XDG_CONFIG_HOME = join(folder, 'n'.repeat(bound - folder.length - 1));
+    const { following, all } = await rows();
+    expect(following).toMatchObject({ status: 'fail', message: expect.stringMatching(/^the config file cannot be read.*: ~\//) });
+    expect(all.checks).toHaveLength(5);
+  });
   it('a refused value never prints the home folder', async () => {
     process.env.CLAUDINHO_COMPETITION = home;
     process.env.CLAUDINHO_SOURCE = home;
@@ -408,6 +424,11 @@ describe('Scores', () => {
     snapshot('mex.1', slice({ failures: 2, updatedAt: ago(70), attemptedAt: ago(1) }));
     const token = claimLock(NOW.getTime() - 3000);
     expect((await rows()).scores).toMatchObject({ status: 'warn', message: 'a read of the fixtures began moments ago, so the last tries were not judged' });
+    // Of three counted, two did fail whoever holds the lock: that is said, and the exit with it.
+    snapshot('mex.1', slice({ failures: 3, updatedAt: ago(70), attemptedAt: ago(1) }));
+    const { scores, all } = await rows();
+    expect(scores).toMatchObject({ status: 'fail', message: 'the last 2 tries to read the fixtures failed; the last good one was 1 h ago' });
+    expect(all.ok).toBe(false);
     snapshot('mex.1', slice({ failures: 0, updatedAt: ago(1) }));
     expect((await rows()).scores?.status).toBe('ok');
     if (token) releaseLock(token);
@@ -420,6 +441,11 @@ describe('Scores', () => {
     expect((await rows({ competition: 'laliga' })).scores?.fix).toBe('npx -y @claudinho/cli today --competition laliga');
     follow({ ...LIGA, also: ALSO });
     expect((await rows()).scores?.fix).toBe('npx -y @claudinho/cli today --competition laliga');
+    // To be asked again as it was asked: without the flag it would answer for another competition.
+    snapshot('esp.1', slice({ failures: 1 }));
+    claimLock(NOW.getTime());
+    expect((await rows({ competition: 'laliga' })).scores?.fix).toBe('wait a minute, then run: npx -y @claudinho/cli doctor --competition laliga');
+    expect((await rows()).scores?.fix).toBe('wait a minute, then run: npx -y @claudinho/cli doctor');
   });
   it("an extra team's read is said while the main competition has none", async () => {
     follow({ ...LIGA, also: ALSO });
@@ -512,7 +538,7 @@ describe('Claude Code', () => {
     expect((await rows()).claude).toMatchObject({ status: 'fail', fix: 'npm i -g @claudinho/cli' });
   });
   it('a line of your own does not hide a hook with no Claudinho to run, nor is a bare `claudinho` in one found by itself', async () => {
-    put(join(home, 'claudinho-line.sh'), '');
+    script(join(home, 'claudinho-line.sh'));
     claudeSettings({ statusLine: { type: 'command', command: '~/claudinho-line.sh' }, hooks: HOOK });
     expect((await rows()).claude).toMatchObject({ status: 'fail', message: expect.stringContaining('its hook runs `claudinho hook`') });
     claudeSettings({ hooks: HOOK });
@@ -524,11 +550,32 @@ describe('Claude Code', () => {
   });
   it('a PATH of its own, or shell syntax, leaves a bare `claudinho` of yours unjudged; a file named whole is looked for all the same', async () => {
     claudeSettings({ statusLine: { type: 'command', command: 'PATH=/alt/bin /gone/claudinho prompt' } });
-    expect((await rows()).claude).toMatchObject({ status: 'fail', message: 'its status line runs a file that is gone: /gone/claudinho' });
-    for (const command of ['PATH=/alt/bin:$PATH claudinho prompt', 'PATH=/alt/bin claudinho prompt', 'PATH=/alt/bin A=1 claudinho prompt', 'A=$(b) claudinho prompt', 'claudinho prompt | cut -c1-40']) {
+    expect((await rows()).claude).toMatchObject({ status: 'fail', message: 'its status line runs a file that is gone or cannot be run: /gone/claudinho' });
+    for (const command of ['PATH=/alt/bin:$PATH claudinho prompt', 'PATH=/alt/bin claudinho prompt', 'PATH=/alt/bin A=1 claudinho prompt', 'A=$(b) claudinho prompt', 'claudinho prompt | cut -c1-40', 'PATH="/alt/bin" /gone/claudinho prompt', 'npx claudinho prompt', 'bash -x claudinho.sh', `PATH=/alt/bin node ${put(join(home, 'claudinho.js'), '')}`]) {
       claudeSettings({ statusLine: { type: 'command', command } });
-      expect((await rows()).claude, command).toMatchObject({ status: 'ok', message: 'a command of your own runs Claudinho (doctor does not run it)' });
+      expect((await rows()).claude, command).toMatchObject({ status: 'warn', message: 'a command of your own runs Claudinho (doctor does not run it)' });
     }
+  });
+  it('a hook of your own was not checked either', async () => {
+    program('claudinho');
+    claudeSettings({ hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', command: '/gone/claudinho hook' }] }] } });
+    expect((await rows()).claude).toMatchObject({ status: 'warn', message: 'a command of your own runs Claudinho (doctor does not run it)' });
+  });
+  it.skipIf(WIN)('a file that is there and is no program, or a folder, is not `✓`; what a shell runs needs only to be a file', async () => {
+    program('claudinho');
+    const path = put(join(home, 'bin', 'claudinho.sh'), '');
+    const own = async (command: string) => {
+      claudeSettings({ statusLine: { type: 'command', command } });
+      return (await rows()).claude?.status;
+    };
+    expect(await own(path)).toBe('fail');
+    expect(await own(`PATH=/alt/bin ${path}`)).toBe('fail');
+    expect(await own(`bash ${path}`)).toBe('ok');
+    expect(await own(`PATH=/alt/bin /bin/sh ${path}`)).toBe('ok');
+    expect(await own(`bash ${dirname(path)} claudinho`)).toBe('fail');
+    chmodSync(path, 0o755);
+    expect(await own(`PATH=/alt/bin ${path}`)).toBe('ok');
+    expect(await own(`${dirname(path)} claudinho`)).toBe('fail');
   });
   it('a folder at the settings path is broken, and no permission mends it', async () => {
     mkdirSync(join(home, '.claude', 'settings.json'), { recursive: true });
@@ -714,13 +761,13 @@ describe('Cursor CLI', () => {
     rmSync(join(nvm, 'claudinho'));
     expect((await rows()).cursor).toMatchObject({ status: 'fail', fix: 'npm i -g @claudinho/cli (then: claudinho init cursor)' });
     program('claudinho', nvm);
-    expect((await rows()).cursor?.message).toBe('its status line runs a file that is gone');
+    expect((await rows()).cursor?.message).toBe('its status line runs a file that is gone or cannot be run');
   });
   it('a script of your own that is gone is `✗`; a command of your own is never printed', async () => {
     program('claudinho');
     cursorSettings({ statusLine: { type: 'command', command: '~/bin/claudinho-line.sh --key s3cret' } });
     let { cursor, all } = await rows();
-    if (!WIN) expect(cursor).toMatchObject({ status: 'fail', message: 'its status line runs a file that is gone: ~/bin/claudinho-line.sh' });
+    if (!WIN) expect(cursor).toMatchObject({ status: 'fail', message: 'its status line runs a file that is gone or cannot be run: ~/bin/claudinho-line.sh' });
     expect(JSON.stringify(all)).not.toContain('s3cret');
     cursorSettings({ statusLine: { type: 'command', command: 'TOKEN=s3cret claudinho prompt' } });
     ({ cursor, all } = await rows());
@@ -729,11 +776,11 @@ describe('Cursor CLI', () => {
   });
   it.skipIf(WIN)('of a script of your own that is there, only its path is said; the program a Node runs is looked for too', async () => {
     program('claudinho');
-    put(join(home, 'bin', 'claudinho-line.sh'), '');
+    script(join(home, 'bin', 'claudinho-line.sh'));
     cursorSettings({ statusLine: { type: 'command', command: '~/bin/claudinho-line.sh --key s3cret' } });
     expect((await rows()).cursor).toMatchObject({ status: 'ok', message: 'your own script: ~/bin/claudinho-line.sh (doctor does not run it)' });
     // A path that does not name Claudinho is not printed, there or gone.
-    for (const command of ['~/bin/s3cret.sh claudinho', `${put(join(home, 'bin', 's3cret.sh'), '')} claudinho`, '~/s3cret/wrapper claudinho prompt', 'node ~/s3cret/x.js claudinho', 'bash ~/s3cret/line.sh claudinho']) {
+    for (const command of ['~/bin/s3cret.sh claudinho', `${script(join(home, 'bin', 's3cret.sh'))} claudinho`, '~/s3cret/wrapper claudinho prompt', 'node ~/s3cret/x.js claudinho', 'bash ~/s3cret/line.sh claudinho']) {
       cursorSettings({ statusLine: { type: 'command', command } });
       const { cursor, all } = await rows();
       expect(cursor?.status, command).toBe(command.includes('s3cret.sh') ? 'ok' : 'fail');
@@ -742,15 +789,15 @@ describe('Cursor CLI', () => {
     cursorSettings({ statusLine: { type: 'command', command: '~/bin/claudinho-line.sh /gone/claudinho.cfg' } });
     expect((await rows()).cursor?.status).toBe('ok');
     cursorSettings({ statusLine: { type: 'command', command: 'node /gone/claudinho.js prompt' } });
-    expect((await rows()).cursor).toMatchObject({ status: 'fail', message: 'its status line runs a file that is gone: /gone/claudinho.js' });
+    expect((await rows()).cursor).toMatchObject({ status: 'fail', message: 'its status line runs a file that is gone or cannot be run: /gone/claudinho.js' });
     cursorSettings({ statusLine: { type: 'command', command: `${program('node')} ~/gone/claudinho prompt` } });
-    expect((await rows()).cursor).toMatchObject({ status: 'fail', message: 'its status line runs a file that is gone: ~/gone/claudinho' });
+    expect((await rows()).cursor).toMatchObject({ status: 'fail', message: 'its status line runs a file that is gone or cannot be run: ~/gone/claudinho' });
   });
-  it('a command with quotes or shell syntax is not read as words: nothing is said to be gone', async () => {
+  it('a command with quotes or shell syntax is not read as words: nothing is said to be gone, nor to work', async () => {
     program('claudinho');
     for (const command of ['/gone/claudinho prompt || true', '/gone/my\\ tools/claudinho prompt', '/gone/x "claudinho" prompt']) {
       cursorSettings({ statusLine: { type: 'command', command } });
-      expect((await rows()).cursor?.status, command).toBe('ok');
+      expect((await rows()).cursor?.status, command).toBe('warn');
     }
   });
   it.skipIf(WIN)('a home folder with a space gives no command to paste: it would not work as printed', async () => {
@@ -932,7 +979,7 @@ describe('the whole of it', () => {
     process.env.HOME = link;
     program('claudinho');
     for (const [at, said] of [[home, '~/claudinho.sh'], [link, '~/claudinho.sh'], [`${home}-two`, `${home}-two/claudinho.sh`]] as const) {
-      put(join(at, 'claudinho.sh'), '');
+      script(join(at, 'claudinho.sh'));
       cursorSettings({ statusLine: { type: 'command', command: join(at, 'claudinho.sh') } });
       expect((await rows()).cursor?.message).toBe(`your own script: ${said} (doctor does not run it)`);
     }
