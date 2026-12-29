@@ -102,39 +102,50 @@ const MAX_MANIFEST_BYTES = 64 * 1024;
 
 // ---- This machine ----
 
-/**
- * Text with the home folder as `~`, so what is pasted in an issue does not name the user: in any letter case, and with
- * doubled separators and `.` folders. Where the user's name is still a folder of it (a way there no spelling shows, as
- * `/Users/Shared/../ana`), only its last part is kept, and not that when it is the name.
- */
-export function tilde(text: string): string {
-  const homes = new Set([homedir()]);
+/** Where a path really is, as the system resolves it (a link, then its `..`); undefined for what cannot be reached. */
+function real(path: string): string | undefined {
   try {
-    homes.add(realpathSync(homedir()));
+    return realpathSync.native(path);
   } catch {
-    /* a home that is not there has one spelling */
+    return undefined;
   }
-  const literal = (name: string): string => name.normalize('NFC').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const between = '[\\\\/]+(?:\\.[\\\\/]+)*';
-  const end = `(?=[\\\\/"'\\s:]|$)`;
-  let said = text.normalize('NFC');
-  for (const home of [...homes].filter((h) => h.length > 1).sort((a, b) => b.length - a.length)) {
-    said = said.replace(new RegExp(home.split(/[\\/]+/).filter((part, i) => i === 0 || part).map(literal).join(between) + end, 'gi'), '~');
-  }
-  // Past a leading `~` a folder of that name is no person's (nvm's `node`), unless `..` leads out of it.
-  if (said.startsWith('~') && !/[\\/]\.\.[\\/]/.test(said)) return said;
-  const names = [...homes].map((home) => basename(home)).filter(Boolean);
-  const person = new RegExp(`[\\\\/](${names.map(literal).join('|')})${end}`, 'i');
-  if (names.length === 0 || !person.test(said)) return said;
-  const last = said.split(/[\\/]+/).at(-1) ?? '';
-  return person.test(`/${last}`) ? '…' : `…/${last}`;
 }
 
-/** A path as a person reads it, on one line. */
-const shown = (path: string): string => humanLabel(tilde(path), 400);
+/**
+ * Text as it may be pasted in an issue, on one line: the home folder, where a path starts with it, is `~`, in any letter
+ * case and with doubled separators or `.` folders. Where the user's name is still a word of it (`/Users/Shared/../ana`,
+ * `/Users/ana.bak`), only the last part is kept, and not that when it holds the name. Cleaned first: a character that
+ * cleaning drops must not hide the name from this.
+ */
+export function tilde(text: string): string {
+  const home = homedir();
+  const homes = [...new Set([home, real(home) ?? home])].filter((h) => basename(h)).sort((a, b) => b.length - a.length);
+  const literal = (name: string): string => name.normalize('NFC').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  let said = humanLabel(text, 400).normalize('NFC');
+  for (const h of homes) {
+    const spelled = h.split(/[\\/]+/).filter((part, i) => i === 0 || part).map(literal).join('[\\\\/]+(?:\\.[\\\\/]+)*');
+    said = said.replace(new RegExp(`(?<![^\\s"'\`=:,;(])${spelled}(?![\\p{L}\\p{M}\\p{N}_.-])`, 'giu'), '~');
+  }
+  // Inside the home folder a folder of that name is no person's (nvm's `node`), unless `..` leads out of it.
+  if (homes.length === 0 || (/^~([\\/]|$)/.test(said) && !/[\\/]\.\.([\\/]|$)/.test(said))) return said;
+  const person = new RegExp(`(?<![\\p{L}\\p{N}])(${homes.map((h) => literal(basename(h))).join('|')})(?![\\p{L}\\p{N}])`, 'iu');
+  if (!person.test(said)) return said;
+  const last = said.split(/[\\/]+/).at(-1) ?? '';
+  return person.test(last) ? '…' : `…/${last}`;
+}
 
-/** A name with what Windows adds to a program's. */
-const fileNames = (name: string): string[] => (WINDOWS ? [`${name}.cmd`, `${name}.exe`, `${name}.bat`] : [name]);
+/** A path as a person reads it. */
+const shown = tilde;
+
+/**
+ * The path of a file out of an editor's settings, when it can be nothing else: letters, digits and the marks of a path.
+ * Anything more (a space, `=`, `:`, `?`) can be a whole command, or an address, with a secret in it.
+ */
+const PATH_ALONE = /^([A-Za-z]:)?[\p{L}\p{M}\p{N}_./\\~@+-]+$/u;
+const fromSettings = (path: string): string[] => (PATH_ALONE.test(path) ? [shown(path)] : []);
+
+/** A name with what Windows adds to a program's; one that has it already is looked for as it is. */
+const fileNames = (name: string): string[] => (WINDOWS && !/\.(exe|cmd|bat)$/i.test(name) ? [`${name}.cmd`, `${name}.exe`, `${name}.bat`] : [name]);
 
 /** A file, not a folder, that may be read or run; false for one that cannot be looked at. */
 function usable(path: string, mode: number): boolean {
@@ -151,7 +162,7 @@ function usable(path: string, mode: number): boolean {
 function findProgram(name: string, folders: readonly string[]): string | undefined {
   for (const folder of folders) {
     for (const file of fileNames(name)) {
-      const path = `${folder.replace(/[\\/]+$/, '')}${sep}${file}`;
+      const path = `${folder.replace(WINDOWS ? /[\\/]+$/ : /\/+$/, '')}${sep}${file}`;
       if (usable(path, constants.X_OK)) return path;
     }
   }
@@ -201,7 +212,7 @@ function pluginFolders(): string[] {
 /** The version of the `@claudinho/cli` a program is, from the manifest beside it; undefined for a shim that is no link to it. */
 function cliVersion(program: string): string | undefined {
   try {
-    const bytes = readSmallFile(join(dirname(realpathSync(program)), '..', 'package.json'), MAX_MANIFEST_BYTES);
+    const bytes = readSmallFile(join(dirname(realpathSync.native(program)), '..', 'package.json'), MAX_MANIFEST_BYTES);
     const manifest = bytes ? (JSON.parse(bytes.toString('utf8')) as { name?: unknown; version?: unknown } | null) : null;
     return manifest?.name === '@claudinho/cli' && typeof manifest.version === 'string' ? humanLabel(manifest.version, 20) : undefined;
   } catch {
@@ -481,7 +492,7 @@ function ownCommand(id: 'claude' | 'cursor', command: string, init: string, cli:
   const [first = '', second = ''] = words;
   if (first === 'claudinho' && cli === undefined && !ownPath) return noCli(id, runs(DEFAULT_PROMPT_COMMAND, t), t);
   const isPath = (word: string): boolean => word.startsWith('/') || word.startsWith('~/');
-  const named = (path: string): string[] => (RUNS_CLAUDINHO.test(path) ? [shown(path)] : []);
+  const named = (path: string): string[] => (RUNS_CLAUDINHO.test(path) ? fromSettings(path) : []);
   const runsSecond = INTERPRETER.test(isPath(first) ? basename(first) : first);
   // As a shell opens it: joined, `~/gone/../there` would lose the folder that is gone.
   const can = (path: string, mode: number): boolean => !isPath(path) || usable(path.replace(/^~(?=\/)/, () => homedir()), mode);
@@ -560,10 +571,12 @@ function claudeSetUp({ t }: DoctorInput, cli: string | undefined): DoctorRow {
 
 /** The full command for an editor that may not find nvm's Node: nvm's folders are on a terminal's PATH alone. */
 function nvmCommand(cli: string): string | undefined {
-  if (!cli.includes('/.nvm/versions/node/')) return undefined;
+  const home = `${homedir()}/`;
+  // `~` stands for that folder alone, as a shell reads it: any other way there is left to the person.
+  if (!cli.startsWith(`${home}.nvm/versions/node/`) || cli.includes('/../')) return undefined;
   const node = findProgram('node', [dirname(cli)]);
-  const command = node && tilde(`${node} ${cli} prompt`);
-  // A path that would need quoting is left to the person.
+  const command = node && `~/${node.slice(home.length)} ~/${cli.slice(home.length)} prompt`;
+  // So is a path that would need quoting.
   return command && /^[\w./~@+ -]+$/.test(command) && command.split(' ').length === 3 ? command : undefined;
 }
 
@@ -593,11 +606,8 @@ function cursor({ t }: DoctorInput, cli: string | undefined): DoctorRow {
 
 /** Whether two paths are one file. */
 function sameFile(a: string, b: string): boolean {
-  try {
-    return realpathSync(a) === realpathSync(b);
-  } catch {
-    return false;
-  }
+  const at = real(a);
+  return at !== undefined && at === real(b);
 }
 
 async function codex({ t }: DoctorInput, cli: string | undefined): Promise<DoctorRow> {
@@ -633,14 +643,20 @@ async function codex({ t }: DoctorInput, cli: string | undefined): Promise<Docto
   if (look.kind === 'foreign') return { id, status: 'warn', says: [t('doctor.codex.foreign')], fix: replace };
   const { command, script } = look;
   const anew: Fix = look.refused ? why : { text: t('doctor.fix.codexEntry', { file }), command: init };
-  const nodeRuns = isAbsolute(command) ? usable(command, constants.X_OK) : findProgram(WINDOWS ? command.replace(/\.exe$/i, '') : command, pathFolders()) !== undefined;
-  if (!nodeRuns) return { id, status: 'fail', says: [t('doctor.codex.noNode'), shown(command)], fix: anew };
-  if (!usable(script, constants.R_OK)) return { id, status: 'fail', says: [t('doctor.codex.noCli'), shown(script)], fix: anew };
+  /** What the entry runs, by its path when that is one and no more. */
+  const runs = (key: string, path: string): string[] => {
+    const said = fromSettings(path);
+    return said.length > 0 ? [t(key), ...said] : [t(key).replace(/\s?:$/, '')];
+  };
+  const nodeRuns = isAbsolute(command) ? usable(command, constants.X_OK) : findProgram(command, pathFolders()) !== undefined;
+  if (!nodeRuns) return { id, status: 'fail', says: runs('doctor.codex.noNode', command), fix: anew };
+  if (!usable(script, constants.R_OK)) return { id, status: 'fail', says: runs('doctor.codex.noCli', script), fix: anew };
   if (look.blocked) return { id, status: 'warn', says: [t('doctor.codex.blocked')], fix: look.ours ? why : replace };
-  const mine = [codexRegistration().args[0], ...(cli ? [join(dirname(realpathSync(cli)), 'codex-footer.js')] : [])];
+  const installed = cli && real(cli);
+  const mine = [codexRegistration().args[0], ...(installed ? [join(dirname(installed), 'codex-footer.js')] : [])];
   // Judged only against a provider that is there: a shim that is no link leaves nothing to compare with.
   const known = mine.filter((path): path is string => path !== undefined && existsSync(path));
-  if (known.length > 0 && !known.some((path) => sameFile(path, script))) return { id, status: 'warn', says: [t('doctor.codex.other'), shown(script)], fix: replace };
+  if (known.length > 0 && !known.some((path) => sameFile(path, script))) return { id, status: 'warn', says: runs('doctor.codex.other', script), fix: replace };
   if (look.unfinished) return { id, status: 'warn', says: [t('doctor.codex.incomplete')], fix: look.ours ? { command: init } : replace };
   return { id, status: 'ok', says: [t('doctor.codex.on')] };
 }
