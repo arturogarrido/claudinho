@@ -1,10 +1,10 @@
 /**
  * `claudinho doctor`: is Claudinho set up right on this machine, and what to
  * type when it is not. Held here: what each row says in each state it can
- * tell, its mark (`✓` works, `!` look at it, `✗` was set up and is broken, `-`
+ * tell, its mark (`✓` set up, with nothing wrong seen, `!` look at it, `✗` was set up and is broken, `-`
  * not set up), the exit (of its rows, nonzero only with a `✗`), and what it must never do:
- * change a file, ask the network, start a refresher, print the home folder, or
- * say a thing it cannot know.
+ * change a file, ask the network, start a refresher, print the home folder or
+ * what an editor's settings run, or say a thing it cannot know.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -28,6 +28,7 @@ import { CodexRejected, REPLY_BYTES, REPLY_LIMIT } from '../src/codex/rpc';
 import { runRefresh } from '../src/refresh';
 import { cmdDoctor, cmdPrompt } from '../src/commands';
 import { resolveConfig, type RawGlobalOpts } from '../src/config';
+import { tilde } from '../src/doctor';
 import { makeT } from '../src/i18n';
 
 const NOW = new Date('2026-12-28T20:00:00.000Z');
@@ -174,7 +175,7 @@ describe('a machine where everything works', () => {
         '                  also Tottenham Hotspur (Premier League), Osasuna (LALIGA)',
         '  ✓ Scores        fixtures read from ESPN 28 min ago',
         '  ✓ Claude Code   the plugin is on',
-        '  - Cursor CLI    your own script: ~/.cursor/claudinho-dev-prompt.sh',
+        '  - Cursor CLI    a command of your own runs Claudinho',
         '                  (doctor does not run it)',
         '  ✓ Codex CLI     the footer is set up',
         '',
@@ -554,7 +555,7 @@ describe('Claude Code', () => {
   });
   it('a PATH of its own, or shell syntax, leaves a bare `claudinho` of yours unjudged; a file named whole is looked for all the same', async () => {
     claudeSettings({ statusLine: { type: 'command', command: 'PATH=/alt/bin /gone/claudinho prompt' } });
-    expect((await rows()).claude).toMatchObject({ status: 'fail', message: 'its status line runs a file that is gone or cannot be run: /gone/claudinho' });
+    expect((await rows()).claude).toMatchObject({ status: 'fail', message: 'its status line runs a file that is gone or cannot be run' });
     for (const command of ['PATH=/alt/bin:$PATH claudinho prompt', 'PATH=/alt/bin claudinho prompt', 'PATH=/alt/bin A=1 claudinho prompt', 'A=$(b) claudinho prompt', 'claudinho prompt | cut -c1-40', 'PATH="/alt/bin" /gone/claudinho prompt', 'npx claudinho prompt', 'bash -x claudinho.sh', `PATH=/alt/bin node ${put(join(home, 'claudinho.js'), '')}`, 'bash claudinho']) {
       claudeSettings({ statusLine: { type: 'command', command } });
       expect((await rows()).claude, command).toMatchObject({ status: 'off', message: 'a command of your own runs Claudinho (doctor does not run it)' });
@@ -913,19 +914,18 @@ describe('Cursor CLI', () => {
     program('claudinho');
     cursorSettings({ statusLine: { type: 'command', command: '~/bin/claudinho-line.sh --key s3cret' } });
     let { cursor, all } = await rows();
-    if (!WIN) expect(cursor).toMatchObject({ status: 'fail', message: 'its status line runs a file that is gone or cannot be run: ~/bin/claudinho-line.sh' });
+    if (!WIN) expect(cursor).toMatchObject({ status: 'fail', message: 'its status line runs a file that is gone or cannot be run' });
     expect(JSON.stringify(all)).not.toContain('s3cret');
     cursorSettings({ statusLine: { type: 'command', command: 'TOKEN=s3cret claudinho prompt' } });
     ({ cursor, all } = await rows());
     expect(cursor).toMatchObject({ status: 'off', message: 'a command of your own runs Claudinho (doctor does not run it)' });
     expect(JSON.stringify(all)).not.toContain('s3cret');
   });
-  it.skipIf(WIN)('of a script of your own that is there, only its path is said; the program a Node runs is looked for too', async () => {
+  it.skipIf(WIN)('a script of your own that is there is `-`; the program a Node runs is looked for too', async () => {
     program('claudinho');
     script(join(home, 'bin', 'claudinho-line.sh'));
     cursorSettings({ statusLine: { type: 'command', command: '~/bin/claudinho-line.sh --key s3cret' } });
-    expect((await rows()).cursor).toMatchObject({ status: 'off', message: 'your own script: ~/bin/claudinho-line.sh (doctor does not run it)' });
-    // A path that does not name Claudinho is not printed, there or gone.
+    expect((await rows()).cursor).toMatchObject({ status: 'off', message: 'a command of your own runs Claudinho (doctor does not run it)' });
     for (const command of ['~/bin/s3cret.sh claudinho', `${script(join(home, 'bin', 's3cret.sh'))} claudinho`, '~/s3cret/wrapper claudinho prompt', 'node ~/s3cret/x.js claudinho', 'bash ~/s3cret/line.sh claudinho']) {
       cursorSettings({ statusLine: { type: 'command', command } });
       const { cursor, all } = await rows();
@@ -935,9 +935,9 @@ describe('Cursor CLI', () => {
     cursorSettings({ statusLine: { type: 'command', command: '~/bin/claudinho-line.sh /gone/claudinho.cfg' } });
     expect((await rows()).cursor?.status).toBe('off');
     cursorSettings({ statusLine: { type: 'command', command: 'node /gone/claudinho.js prompt' } });
-    expect((await rows()).cursor).toMatchObject({ status: 'fail', message: 'its status line runs a file that is gone or cannot be run: /gone/claudinho.js' });
+    expect((await rows()).cursor).toMatchObject({ status: 'fail', message: 'its status line runs a file that is gone or cannot be run' });
     cursorSettings({ statusLine: { type: 'command', command: `${program('node')} ~/gone/claudinho prompt` } });
-    expect((await rows()).cursor).toMatchObject({ status: 'fail', message: 'its status line runs a file that is gone or cannot be run: ~/gone/claudinho' });
+    expect((await rows()).cursor).toMatchObject({ status: 'fail', message: 'its status line runs a file that is gone or cannot be run' });
   });
   it('a command with quotes or shell syntax is not read as words: nothing is said to be gone, nor to work', async () => {
     program('claudinho');
@@ -975,13 +975,13 @@ describe('Codex CLI', () => {
     codex();
     expect((await rows()).codex).toEqual({ id: 'codex', status: 'off', message: 'not set up', fix: 'claudinho init codex' });
   });
-  it('a Node, or a Claudinho, that is gone is `✗`, naming the file and the entry to delete', async () => {
+  it('a Node, or a Claudinho, that is gone is `✗`, naming the entry to delete', async () => {
     codex({ ...registered(), command: join(home, 'gone', 'node') });
     const { codex: row } = await rows();
-    expect(row).toMatchObject({ status: 'fail', message: `the footer runs a Node that is gone or cannot be run: ${join('~', 'gone', 'node')}` });
+    expect(row).toMatchObject({ status: 'fail', message: 'the footer runs a Node that is gone or cannot be run' });
     expect(row?.fix).toBe(`delete the claudinho-footer entry in ${join('~', '.codex', 'config.toml')}, then run: claudinho init codex`);
     codex({ ...registered(), args: [join(home, 'gone', 'codex-footer.js')] });
-    expect((await rows()).codex?.message).toBe(`the footer runs a Claudinho that is gone or cannot be read: ${join('~', 'gone', 'codex-footer.js')}`);
+    expect((await rows()).codex?.message).toBe('the footer runs a Claudinho that is gone or cannot be read');
   });
   it('so is a Node that is a folder, one no PATH has, and one that may not be run', async () => {
     const folder = join(home, 'versions', 'node');
@@ -1002,23 +1002,29 @@ describe('Codex CLI', () => {
       const unread = put(join(home, 'unread', 'codex-footer.js'), '');
       chmodSync(unread, 0o000);
       codex({ ...registered(), args: [unread] });
-      expect((await rows()).codex).toMatchObject({ status: 'fail', message: 'the footer runs a Claudinho that is gone or cannot be read: ~/unread/codex-footer.js' });
+      expect((await rows()).codex).toMatchObject({ status: 'fail', message: 'the footer runs a Claudinho that is gone or cannot be read' });
     }
     mkdirSync(join(home, 'dir', 'codex-footer.js'), { recursive: true });
     codex({ ...registered(), args: [join(home, 'dir', 'codex-footer.js')] });
     expect((await rows()).codex?.status).toBe('fail');
   });
-  it('a whole command, or an address, in the place of a path is not printed', async () => {
-    const [node, footer] = ['/usr/bin/env API_TOKEN=s3cret /usr/local/bin/node', '/opt/x.js --import=https://user:s3cret@example.invalid/codex-footer.js'];
-    for (const entry of [{ command: node }, { command: '/opt/k=s3cret/node' }, { args: [footer] }, { args: ['/opt/x:s3cret@h/codex-footer.js'] }]) {
-      codex({ ...registered(), ...entry });
-      for (const { text } of [await run(), await run({ json: true })]) expect(text).not.toContain('s3cret');
-      expect((await rows()).codex).toMatchObject({ status: WIN ? expect.any(String) : 'fail', message: expect.stringMatching(/[^:]$/) });
+  it('nothing of what the settings run is printed: not a command, an address, nor a path', async () => {
+    const editors = ['/opt/k=s3cret/claudinho.sh', '//s3cret@example.invalid/claudinho.sh', '/gone/s3cret/claudinho.sh', `${script(join(home, 's3cret', 'claudinho.sh'))} prompt`, 'node /gone/s3cret/claudinho.js'];
+    for (const command of editors) {
+      claudeSettings({ statusLine: { type: 'command', command } });
+      cursorSettings({ statusLine: { type: 'command', command } });
+      for (const lang of ['en', 'es', 'pt', 'fr']) for (const { text } of [await run({ lang }), await run({ lang, json: true })]) expect(text, command).not.toContain('s3cret');
     }
-    claudeSettings({ statusLine: { type: 'command', command: '/opt/k=s3cret/claudinho.sh' } });
-    const { claude, all } = await rows();
-    expect(JSON.stringify(all)).not.toContain('s3cret');
-    expect(claude?.status).toBe('fail');
+    const there = put(join(home, 's3cret', 'codex-footer.js'), '');
+    const entries = [
+      ...['/usr/bin/env API_TOKEN=s3cret /usr/local/bin/node', '//s3cret@example.invalid/node', '/gone/s3cret/node'].map((command) => ({ command })),
+      ...['/opt/x.js --import=https://user:s3cret@example.invalid/codex-footer.js', '//s3cret@example.invalid/codex-footer.js', '/gone/s3cret/codex-footer.js', there].map((path) => ({ args: [path] })),
+    ];
+    for (const entry of entries) {
+      codex({ ...registered(), ...entry });
+      for (const lang of ['en', 'es', 'pt', 'fr']) for (const { text } of [await run({ lang }), await run({ lang, json: true })]) expect(text, JSON.stringify(entry)).not.toContain('s3cret');
+      expect((await rows()).codex?.status, JSON.stringify(entry)).not.toBe('ok');
+    }
   });
   it.skipIf(WIN)('an installed Claudinho reached through a link and `..` is no crash', async () => {
     // `link/..` is the parent of where the link leads: only the system's own resolver follows it so.
@@ -1041,7 +1047,7 @@ describe('Codex CLI', () => {
     expect((await rows()).codex?.status).toBe('ok');
     const other = put(join(home, 'old', 'codex-footer.js'), '');
     codex({ ...registered(), args: [other] });
-    expect((await rows()).codex).toMatchObject({ status: 'warn', message: 'the footer runs another Claudinho than this one: ~/old/codex-footer.js' });
+    expect((await rows()).codex).toMatchObject({ status: 'warn', message: 'the footer runs another Claudinho than this one' });
   });
   it('one that is there and off, or not whole, is `!` and `init codex` completes it', async () => {
     codex(registered(), { feature: false });
@@ -1166,44 +1172,31 @@ describe('the whole of it', () => {
     }
   });
 
-  it.skipIf(WIN)('nor by its other spelling; a folder beside it that holds the name is not named, and another is', async () => {
+  it.skipIf(WIN)('nor by its other spelling; a folder beside it that holds the name is not named, and another is', () => {
     const link = join(root, 'link');
     symlinkSync(home, link);
     process.env.HOME = link;
-    program('claudinho');
-    for (const [at, said] of [[home, '~/claudinho.sh'], [link, '~/claudinho.sh'], [`${home}-two`, '…/claudinho.sh'], [join(root, 'two'), `${root}/two/claudinho.sh`]] as const) {
-      script(join(at, 'claudinho.sh'));
-      cursorSettings({ statusLine: { type: 'command', command: join(at, 'claudinho.sh') } });
-      expect((await rows()).cursor?.message).toBe(`your own script: ${said} (doctor does not run it)`);
-    }
+    for (const [at, said] of [[home, '~/x'], [link, '~/x'], [`${home}-two`, '…/x'], [join(root, 'two'), `${root}/two/x`]] as const) expect(tilde(join(at, 'x'))).toBe(said);
   });
   it.skipIf(WIN)('nor by any other way there: another letter case, doubled separators, `.` and `..` folders, a mount of its own', async () => {
-    program('claudinho');
     const user = basename(home);
     const ways: Array<[string, string]> = [
-      [home.toUpperCase(), '~/claudinho.sh'],
-      [`${dirname(home)}//${user}`, '~/claudinho.sh'],
-      [`${dirname(home)}/./${user}/.`, '~/./claudinho.sh'],
-      [`${dirname(home)}/bin/../${user}`, '…/claudinho.sh'],
-      [`~/../${user}`, '…/claudinho.sh'],
-      [`/mnt/${user.toUpperCase()}/x`, '…/claudinho.sh'],
-      [`/mnt${home}`, '…/claudinho.sh'],
-      [`${home}.bak`, '…/claudinho.sh'],
-      [`/mnt/${user}-disk`, '…/claudinho.sh'],
-      [`~/Code/${user}`, `~/Code/${user}/claudinho.sh`],
+      [home.toUpperCase(), '~/x'],
+      [`${dirname(home)}//${user}`, '~/x'],
+      [`${dirname(home)}/./${user}/.`, '~/./x'],
+      [`${dirname(home)}/bin/../${user}`, '…/x'],
+      [`~/../${user}`, '…/x'],
+      [`/mnt/${user.toUpperCase()}/x`, '…/x'],
+      [`/mnt${home}`, '…/x'],
+      [`${home}.bak`, '…/x'],
+      [`/mnt/${user}-disk`, '…/x'],
+      [`~/x /mnt${home}`, '…/x'],
+      // Inside the home folder, a folder of that name is nobody's; nor is a longer word that holds it.
+      [`~/Code/${user}`, `~/Code/${user}/x`],
+      [`/mnt/x${user}`, `/mnt/x${user}/x`],
+      [`/mnt/${user}x`, `/mnt/${user}x/x`],
     ];
-    for (const [at, said] of ways) {
-      for (const command of [`${at}/claudinho.sh`, `node ${at}/claudinho.sh`]) {
-        claudeSettings({ statusLine: { type: 'command', command } });
-        cursorSettings({ statusLine: { type: 'command', command } });
-        const { claude, cursor, all } = await rows();
-        if (!at.startsWith('~/Code/')) expect(JSON.stringify(all).toLowerCase(), command).not.toContain(user);
-        // Behind a Node, only a file that is gone is named.
-        if (claude?.status === 'fail' || !command.startsWith('node')) expect([claude?.message, cursor?.message], command).toEqual([expect.stringContaining(said), expect.stringContaining(said)]);
-      }
-    }
-    claudeSettings({});
-    cursorSettings({});
+    for (const [at, said] of ways) expect(tilde(`${at}/x`), at).toBe(said);
     process.env.CLAUDINHO_COMPETITION = `~/x /mnt${home}/y`;
     expect((await rows()).following?.message).toContain('…/y');
     delete process.env.CLAUDINHO_COMPETITION;
@@ -1214,31 +1207,32 @@ describe('the whole of it', () => {
     expect(JSON.stringify((await rows()).all)).not.toContain(user);
   });
   it('a character that cleaning drops does not hide the name', async () => {
-    program('claudinho');
     for (const mark of ['\uFE0F', '\u200B', '\u0007']) {
-      const [cut, inside] = [`${home}${mark}/bin/claudinho.sh`, `${home.slice(0, -2)}${mark}${home.slice(-2)}/bin/claudinho.sh`];
-      for (const path of [cut, inside]) {
-        cursorSettings({ statusLine: { type: 'command', command: path } });
-        codex({ ...registered(), args: [join(dirname(path), 'codex-footer.js')] });
+      for (const path of [`${home}${mark}/bin/x`, `${home.slice(0, -2)}${mark}${home.slice(-2)}/bin/x`]) {
+        expect(tilde(path), JSON.stringify(path)).toBe('~/bin/x');
         process.env.CLAUDINHO_COMPETITION = path;
         for (const { text } of [await run(), await run({ json: true })]) expect(text.replaceAll(mark, '').replaceAll('\\u0007', ''), JSON.stringify(path)).not.toContain('arturo-home');
         await expect(run({ competition: path })).rejects.toThrow(/^(?!.*arturo-home)/s);
       }
     }
   });
-  it('a home folder whose name is regex characters, or an accent written either way, or none at all', async () => {
-    program('claudinho');
-    for (const name of ['a(x', 'jose\u0301', 'jos\u00E9']) {
-      process.env.HOME = process.env.USERPROFILE = join(root, name);
-      for (const spelled of [name, name.normalize('NFC'), name.normalize('NFD')]) {
-        process.env.CLAUDINHO_COMPETITION = join(root, spelled, 'x');
-        expect((await rows()).following?.message).toContain('~');
+  it('a home folder of any name is `~`: regex characters, an accent written either way, what cleaning drops, a space of any kind', async () => {
+    const spaced = ['Jane Doe', 'Jane\u00A0Doe', 'Jane\u2009Doe', 'Jane  Doe'];
+    const names = [['a(x'], ['jose\u0301', 'jos\u00E9'], ['ana\u{1F600}'], ['ana\uFE0F'], ['mi\u200Cna'], ['mi\u200Dna'], spaced];
+    for (const same of names) {
+      for (const name of same) {
+        process.env.HOME = process.env.USERPROFILE = join(root, name);
+        for (const spelled of same) expect(tilde(`${join(root, spelled)}/x`), JSON.stringify([name, spelled])).toBe('~/x');
       }
     }
+    // The text is wrapped at any space, and joined again with a plain one.
+    process.env.HOME = process.env.USERPROFILE = join(root, 'Jane Doe');
+    process.env.XDG_CACHE_HOME = put(join(root, 'Jane\u00A0Doe', 'a-file'), '');
+    follow(LIGA);
+    for (const { text } of [await run(), await run({ json: true })]) expect(text.replace(/\s+/g, ' ')).not.toContain('Jane Doe');
     if (WIN) return;
     process.env.HOME = '/';
-    process.env.CLAUDINHO_COMPETITION = '/x/y';
-    expect((await rows()).following?.message).toContain('/x/y');
+    expect(tilde('/x/y')).toBe('/x/y');
   });
   it.skipIf(WIN)('a folder of a PATH is entered as a shell enters it', async () => {
     program('claudinho');
@@ -1252,7 +1246,7 @@ describe('the whole of it', () => {
   });
 
   it.each([
-    ['es', '  ✗ Claude Code   el plugin está activado, pero no se encontró ningún Claudinho', 'su línea de estado ejecuta `claudinho prompt`', 'el pie usa un Node que ya no existe o no se puede ejecutar:', '3 problemas.'],
+    ['es', '  ✗ Claude Code   el plugin está activado, pero no se encontró ningún Claudinho', 'su línea de estado ejecuta `claudinho prompt`', 'el pie usa un Node que ya no existe o no se puede ejecutar', '3 problemas.'],
     ['pt', '  ✗ Claude Code   o plugin está ativado, mas nenhum Claudinho instalado foi', 'a linha de status dele executa `claudinho prompt`', 'o rodapé usa um Node que não existe mais ou não pode ser', '3 problemas.'],
     ['fr', "  ✗ Claude Code   le plugin est activé, mais aucun Claudinho installé n'a été", "sa ligne d'état exécute `claudinho prompt`", "le pied de page utilise un Node qui n'existe plus ou ne peut", '3 problèmes.'],
   ])('%s is that language, not another', async (lang, ...said) => {
