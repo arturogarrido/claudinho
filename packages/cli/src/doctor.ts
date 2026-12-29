@@ -13,7 +13,7 @@
  * A row's mark: `ok` works; `warn` is to look at (part of it does not work, or
  * doctor cannot tell); `fail` was set up and
  * is broken (the only mark that makes the exit nonzero); `off` is not set up,
- * which is never a problem. It says only what it can know: where a program is,
+ * or not checked (a command of the user's own), which is never a problem. It says only what it can know: where a program is,
  * never what a running editor sees.
  *
  * What it prints is meant to be pasted in an issue: the home folder prints as
@@ -443,14 +443,14 @@ function statusLineIn(settings: Record<string, unknown>): { kind: 'ours' | 'othe
 const INTERPRETER = /^(node|bash|sh|zsh)$/;
 
 /**
- * A command of the user's own. Read as words only when it is plain ones (no quote, no shell syntax; a `NAME=value`
- * before it is passed over): then the file it runs, and the file a Node or a shell runs, are looked for, and a bare
- * `claudinho` as `init`'s own is, unless the command has a PATH of its own. What none of that reached was not
- * checked, and is `warn`, never `ok`. Printed only as the path of a file that names Claudinho: a command can carry
- * anything.
+ * A command of the user's own. It is never `ok`: whether it works is for a shell to say, and doctor runs none. What
+ * can be seen to be broken is `fail`. For that it is read as words only when it is plain ones (no quote, no shell
+ * syntax; a `NAME=value` before it is passed over): then the file it runs, and the file a Node or a shell runs, are
+ * looked for as written, and a bare `claudinho` as `init`'s own is, unless the command has a PATH of its own. The rest
+ * is `off`, not checked. Printed only as the path of a file that names Claudinho: a command can carry anything.
  */
 function ownCommand(id: 'claude' | 'cursor', command: string, init: string, cli: string | undefined, t: Translator): DoctorRow {
-  const words = command.trim().split(/\s+/);
+  const words = command.split(/[ \t]+/).filter(Boolean);
   let ownPath = false;
   while (/^\w+=[^"'`\\|;&<>()]*$/.test(words[0] ?? '')) ownPath = words.shift()?.startsWith('PATH=') || ownPath;
   const [first = '', second = ''] = /["'`$\\|;&<>()*?]/.test(words.join(' ')) ? [] : words;
@@ -458,17 +458,15 @@ function ownCommand(id: 'claude' | 'cursor', command: string, init: string, cli:
   const isPath = (word: string): boolean => word.startsWith('/') || word.startsWith('~/');
   const named = (path: string): string[] => (RUNS_CLAUDINHO.test(path) ? [shown(path)] : []);
   const runsSecond = INTERPRETER.test(basename(first));
-  const can = (path: string, mode: number): boolean => !isPath(path) || usable(path.startsWith('~/') ? join(homedir(), path.slice(2)) : path, mode);
+  // As a shell opens it: joined, `~/gone/../there` would lose the folder that is gone.
+  const can = (path: string, mode: number): boolean => !isPath(path) || usable(path.replace(/^~(?=\/)/, () => homedir()), mode);
   const gone = !can(first, constants.X_OK) ? first : runsSecond && !can(second, constants.R_OK) ? second : undefined;
   if (gone !== undefined) {
     const [path] = named(gone);
     return { id, status: 'fail', says: path ? [t('doctor.own.gone'), path] : [t('doctor.own.goneUnnamed')], fix: setUp(init, cli !== undefined, t) };
   }
-  // A wrapper that is there (`/usr/bin/env claudinho`) says nothing of the Claudinho it is to find.
-  const run = runsSecond ? second : first;
-  const checked = (isPath(first) || !ownPath) && (isPath(run) ? RUNS_CLAUDINHO.test(run) : run === 'claudinho' && !runsSecond);
   const [script] = isPath(first) ? named(first) : [];
-  return { id, status: checked ? 'ok' : 'warn', says: [script ? t('doctor.own.script', { path: script }) : t('doctor.own.command'), t('doctor.own.notRun')] };
+  return { id, status: 'off', says: [script ? t('doctor.own.script', { path: script }) : t('doctor.own.command'), t('doctor.own.notRun')] };
 }
 
 function claude({ t }: DoctorInput, cli: string | undefined): DoctorRow {
@@ -508,7 +506,9 @@ function claude({ t }: DoctorInput, cli: string | undefined): DoctorRow {
   if (line.kind === 'ours') {
     return hook === 'none'
       ? { id, status: 'warn', says: [t('doctor.claude.noHook')], fix: { command: init } }
-      : { id, status: 'ok', says: [t('doctor.claude.both')] };
+      : hook === 'own'
+        ? { id, status: 'off', says: [t('doctor.cursor.on'), t('doctor.own.hook'), t('doctor.own.notRun')] }
+        : { id, status: 'ok', says: [t('doctor.claude.both')] };
   }
   if (hook === 'ours') {
     // Beside another program's status line the hook alone is a choice: `init claude` would replace that line.
@@ -516,7 +516,7 @@ function claude({ t }: DoctorInput, cli: string | undefined): DoctorRow {
       ? { id, status: 'warn', says: [t('doctor.claude.noLine')], fix: { command: init } }
       : { id, status: 'ok', says: [t('doctor.claude.hook')] };
   }
-  if (hook === 'own') return { id, status: 'warn', says: [t('doctor.own.command'), t('doctor.own.notRun')] };
+  if (hook === 'own') return { id, status: 'off', says: [t('doctor.own.hook'), t('doctor.own.notRun')] };
   if (line.kind === 'other') return { id, status: 'off', says: [t('doctor.otherLine')] };
   const found = there || existsSync(dirname(path)) || findProgram('claude', pathFolders()) !== undefined;
   return found ? { id, status: 'off', says: [t('doctor.notSetUp')], fix: setUp('claudinho init claude', cli !== undefined, t) } : { id, status: 'off', says: [t('doctor.notFound')] };
@@ -537,6 +537,8 @@ function cursor({ t }: DoctorInput, cli: string | undefined): DoctorRow {
   const look = lookAtSettings(path);
   if (look.kind !== 'read') return refusedSettings(id, look, path, cli !== undefined, t) as DoctorRow;
   const line = statusLineIn(look.settings);
+  // The full command this row gives for nvm, as it gives it now, is not one of the user's own.
+  if (line.kind === 'own' && cli !== undefined && line.command === nvmCommand(cli)) return { id, status: 'ok', says: [t('doctor.cursor.on')] };
   if (line.kind === 'own') return ownCommand(id, line.command, 'claudinho init cursor', cli, t);
   if (line.kind === 'ours') {
     if (cli === undefined) return noCli(id, runs(DEFAULT_PROMPT_COMMAND, t), t);
