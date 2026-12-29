@@ -618,13 +618,14 @@ describe('Claude Code', () => {
       expect(JSON.stringify(all), command).not.toContain('s3cret');
     }
   });
-  it.skipIf(WIN)('whatever stands between the words of a command of your own, nothing after its file is printed, and it is never `✓`', async () => {
-    program('claudinho');
-    const there = script(join(home, 'bin', 'claudinho.sh'));
-    const between = [' ', '\t', '\n', '\r\n', '\r', '\v', '\f', '\u0000', '\u0085', '\u00a0', '\u2009', '\u200b', '\u2028', '\u202f', '\u3000', '\ufeff', ';', '; ', '&', ' && ', '|', '>', '<', '#', '?', '*', '!', '"', "'", '`', '$', '\\', '(', ')', '{', '}', '[', ']', '^'];
-    const wrong: string[] = [];
-    const seen = new Set<string | undefined>();
-    for (const file of [there, '~/bin/claudinho.sh', '/gone/claudinho', '~/gone/claudinho', `sh ${there}`, 'node /gone/claudinho.js', 'A=1 /gone/claudinho', 'claudinho']) {
+  describe.skipIf(WIN)('whatever stands between the words of a command of your own, nothing after its file is printed, and it is never `✓`', () => {
+    // One case a file: all of them in one ran past the time limit of a slow runner.
+    it.each(['THERE', '~/bin/claudinho.sh', '/gone/claudinho', '~/gone/claudinho', 'sh THERE', 'node /gone/claudinho.js', 'A=1 /gone/claudinho', 'claudinho'])('%s', async (named) => {
+      program('claudinho');
+      const file = named.replace('THERE', script(join(home, 'bin', 'claudinho.sh')));
+      const between = [' ', '\t', '\n', '\r\n', '\r', '\v', '\f', '\u0000', '\u0085', '\u00a0', '\u2009', '\u200b', '\u2028', '\u202f', '\u3000', '\ufeff', ';', '; ', '&', ' && ', '|', '>', '<', '#', '?', '*', '!', '"', "'", '`', '$', '\\', '(', ')', '{', '}', '[', ']', '^'];
+      const wrong: string[] = [];
+      const seen = new Set<string | undefined>();
       for (const mark of between) {
         for (const command of [`${file}${mark}s3cret`, `${file}${mark}TOKEN=s3cret claudinho prompt`, `${file} prompt${mark}--key=s3cret`, `K=s3cret${mark}${file} prompt`, `s3cret${mark}${file}`]) {
           claudeSettings({ statusLine: { type: 'command', command }, hooks: HOOK });
@@ -634,9 +635,9 @@ describe('Claude Code', () => {
           if (claude?.status === 'ok' || cursor?.status === 'ok' || JSON.stringify(all).includes('s3cret')) wrong.push(JSON.stringify(command));
         }
       }
-    }
-    expect(wrong).toEqual([]);
-    expect([...seen].sort()).toEqual(['fail', 'off']);
+      expect(wrong).toEqual([]);
+      expect([...seen].filter((status) => status !== 'fail')).toEqual(['off']);
+    });
   });
   it.skipIf(WIN)('a file that is there and is no program, or a folder, is not `✓`; what a shell runs needs only to be a file', async () => {
     program('claudinho');
