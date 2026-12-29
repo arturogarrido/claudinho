@@ -337,9 +337,12 @@ describe('Following', () => {
     }
     rmSync(dir, { recursive: true });
     put(dir, '');
-    expect((await rows()).following).toMatchObject({ status: 'fail', message: expect.stringMatching(/: ~\/\.config\/claudinho$/), fix: 'XDG_CONFIG_HOME names that place, and it is no folder: correct it or unset it' });
-    delete process.env.XDG_CONFIG_HOME;
-    expect((await rows()).following?.fix).toBe('it is not a folder, or it is a link to nothing: delete it or move it away');
+    expect((await rows()).following).toMatchObject({ status: 'fail', message: expect.stringMatching(/: ~\/\.config\/claudinho$/), fix: 'it is not a folder, or it is a link to nothing: delete it or move it away' });
+    // The variable is blamed only for a place it names, or one it needs.
+    for (const place of [dir, join(dir, 'deeper')]) {
+      process.env.XDG_CONFIG_HOME = place;
+      expect((await rows()).following?.fix, place).toBe('XDG_CONFIG_HOME names that place, and it is no folder: correct it or unset it');
+    }
   });
   it('a refused value never prints the home folder', async () => {
     process.env.CLAUDINHO_COMPETITION = home;
@@ -395,7 +398,7 @@ describe('Scores', () => {
         throw new Error('the network is down');
       });
       await runRefresh({ source: 'espn', competition: 'mex.1', now: NOW, jitterMs: 0 });
-      expect((await during)?.scores).toMatchObject({ status: 'warn', message: 'fixtures are being read now, so the last tries were not judged', fix: 'wait a minute, then run: npx -y @claudinho/cli doctor' });
+      expect((await during)?.scores).toMatchObject({ status: 'warn', message: 'a read of the fixtures began moments ago, so the last tries were not judged', fix: 'wait a minute, then run: npx -y @claudinho/cli doctor' });
       expect((await rows()).scores).toMatchObject({ status: 'fail', message: expect.stringContaining('the last 2 tries') });
     } finally {
       vi.useRealTimers();
@@ -404,7 +407,7 @@ describe('Scores', () => {
   it('nor while it asks of another competition: one lock serves them all, and no failure is hidden behind it', async () => {
     snapshot('mex.1', slice({ failures: 2, updatedAt: ago(70), attemptedAt: ago(1) }));
     const token = claimLock(NOW.getTime() - 3000);
-    expect((await rows()).scores).toMatchObject({ status: 'warn', message: 'fixtures are being read now, so the last tries were not judged' });
+    expect((await rows()).scores).toMatchObject({ status: 'warn', message: 'a read of the fixtures began moments ago, so the last tries were not judged' });
     snapshot('mex.1', slice({ failures: 0, updatedAt: ago(1) }));
     expect((await rows()).scores?.status).toBe('ok');
     if (token) releaseLock(token);
