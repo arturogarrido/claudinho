@@ -323,6 +323,24 @@ describe('Following', () => {
       chmodSync(dir, 0o700);
     }
   });
+  it.skipIf(WIN)('a config folder nobody may enter, or a file in its place, is said, never thrown, and no home folder with it', async () => {
+    const dir = dirname(follow('{'));
+    if (process.getuid?.() !== 0) {
+      chmodSync(dir, 0o000);
+      try {
+        const { following, all } = await rows();
+        expect(following).toMatchObject({ status: 'fail', message: expect.stringContaining('~/.config/claudinho/config.json') });
+        expect(all.checks).toHaveLength(5);
+      } finally {
+        chmodSync(dir, 0o700);
+      }
+    }
+    rmSync(dir, { recursive: true });
+    put(dir, '');
+    expect((await rows()).following).toMatchObject({ status: 'fail', message: expect.stringMatching(/: ~\/\.config\/claudinho$/), fix: 'XDG_CONFIG_HOME names that place, and it is no folder: correct it or unset it' });
+    delete process.env.XDG_CONFIG_HOME;
+    expect((await rows()).following?.fix).toBe('it is not a folder, or it is a link to nothing: delete it or move it away');
+  });
   it('a refused value never prints the home folder', async () => {
     process.env.CLAUDINHO_COMPETITION = home;
     process.env.CLAUDINHO_SOURCE = home;
@@ -366,7 +384,7 @@ describe('Scores', () => {
     snapshot('esp.1', slice({ failures: 2, updatedAt: ago(28) }));
     expect((await rows()).scores).toMatchObject({ status: 'fail', message: 'LALIGA: the last 2 tries to read the fixtures failed; the last good one was 28 min ago' });
   });
-  it('a try being made now is not one that failed: asked while the real refresher asks, and once it has failed', async () => {
+  it('while the real refresher asks, the tries are not judged: it counts one as failed before it asks; once it has failed it is', async () => {
     snapshot('mex.1', slice({ failures: 1, updatedAt: ago(70), attemptedAt: ago(30) }));
     vi.useFakeTimers({ toFake: ['Date'], now: NOW });
     try {
@@ -377,17 +395,22 @@ describe('Scores', () => {
         throw new Error('the network is down');
       });
       await runRefresh({ source: 'espn', competition: 'mex.1', now: NOW, jitterMs: 0 });
-      expect((await during)?.scores).toMatchObject({ status: 'warn', message: 'the last try to read the fixtures failed; the last good one was 1 h ago' });
+      expect((await during)?.scores).toMatchObject({ status: 'warn', message: 'fixtures are being read now, so the last tries were not judged', fix: 'wait a minute, then run: npx -y @claudinho/cli doctor' });
       expect((await rows()).scores).toMatchObject({ status: 'fail', message: expect.stringContaining('the last 2 tries') });
     } finally {
       vi.useRealTimers();
     }
   });
-  it("another competition's cycle, or a later one, takes nothing from a try that failed", async () => {
-    snapshot('mex.1', slice({ failures: 2, updatedAt: ago(70), attemptedAt: new Date(NOW.getTime() - 20_000).toISOString() }));
+  it('nor while it asks of another competition: one lock serves them all, and no failure is hidden behind it', async () => {
+    snapshot('mex.1', slice({ failures: 2, updatedAt: ago(70), attemptedAt: ago(1) }));
     const token = claimLock(NOW.getTime() - 3000);
-    expect((await rows()).scores).toMatchObject({ status: 'fail', message: 'the last 2 tries to read the fixtures failed; the last good one was 1 h ago' });
+    expect((await rows()).scores).toMatchObject({ status: 'warn', message: 'fixtures are being read now, so the last tries were not judged' });
+    snapshot('mex.1', slice({ failures: 0, updatedAt: ago(1) }));
+    expect((await rows()).scores?.status).toBe('ok');
     if (token) releaseLock(token);
+    snapshot('mex.1', slice({ failures: 2, updatedAt: ago(70), attemptedAt: ago(1) }));
+    claimLock(NOW.getTime() - 120_000); // a refresher that died holds none
+    expect((await rows()).scores?.status).toBe('fail');
   });
   it('the command asks of the competition that failed: the one the flag chose too', async () => {
     snapshot('esp.1', slice({ failures: 3 }));
@@ -434,6 +457,7 @@ describe('Scores', () => {
     expect(scores?.fix).toBeUndefined();
   });
   it.skipIf(WIN)('a file, or a link to nothing, in the cache folder\'s place is named, to be moved: no permission helps', async () => {
+    delete process.env.XDG_CACHE_HOME;
     const at = async (path: string) => {
       expect((await rows()).scores).toMatchObject({ status: 'fail', message: `the folder for the saved scores cannot be written: ${path}`, fix: 'it is not a folder, or it is a link to nothing: delete it or move it away' });
       rmSync(join(home, '.cache'), { recursive: true });
@@ -444,6 +468,9 @@ describe('Scores', () => {
     await at('~/.cache');
     chmodSync(put(join(home, '.cache', 'claudinho'), ''), 0o755);
     await at('~/.cache/claudinho');
+    // The place a variable names can be anyone's file: the variable is what to correct.
+    process.env.XDG_CACHE_HOME = '/dev/null';
+    expect((await rows()).scores).toMatchObject({ status: 'fail', message: 'the folder for the saved scores cannot be written: /dev/null', fix: 'XDG_CACHE_HOME names that place, and it is no folder: correct it or unset it' });
   });
   it.skipIf(WIN || process.getuid?.() === 0)('a folder for the saved scores that cannot be written is `✗`, found without writing', async () => {
     const dir = join(home, '.cache', 'claudinho');
@@ -492,8 +519,10 @@ describe('Claude Code', () => {
       expect((await rows()).claude, command).toMatchObject({ status: 'fail', fix: 'npm i -g @claudinho/cli' });
     }
   });
-  it('a PATH of its own, or shell syntax before it, leaves a command of yours unjudged', async () => {
-    for (const command of ['PATH=/alt/bin:$PATH claudinho prompt', 'PATH=/alt/bin claudinho prompt', 'A=1 PATH=/alt/bin claudinho prompt', 'A=$B claudinho prompt']) {
+  it('a PATH of its own, or shell syntax, leaves a bare `claudinho` of yours unjudged; a file named whole is looked for all the same', async () => {
+    claudeSettings({ statusLine: { type: 'command', command: 'PATH=/alt/bin /gone/claudinho prompt' } });
+    expect((await rows()).claude).toMatchObject({ status: 'fail', message: 'its status line runs a file that is gone: /gone/claudinho' });
+    for (const command of ['PATH=/alt/bin:$PATH claudinho prompt', 'PATH=/alt/bin claudinho prompt', 'PATH=/alt/bin A=1 claudinho prompt', 'A=$(b) claudinho prompt', 'claudinho prompt | cut -c1-40']) {
       claudeSettings({ statusLine: { type: 'command', command } });
       expect((await rows()).claude, command).toMatchObject({ status: 'ok', message: 'a command of your own runs Claudinho (doctor does not run it)' });
     }

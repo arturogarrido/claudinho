@@ -885,7 +885,7 @@ function epochAgeMs(ms: number, now: number): number {
  * read whole and judged by its mtime (fresh for a minute after it was
  * written); it is now unreadable, so stale, and taken over.
  */
-export function lockAgeMs(now = Date.now()): number | undefined {
+function lockAgeMs(now = Date.now()): number | undefined {
   const lock = lookAtSmallFile(lockPath(), MAX_LOCK_BYTES);
   if (lock.kind === 'absent') return undefined;
   if (lock.kind === 'unreadable') return Infinity;
