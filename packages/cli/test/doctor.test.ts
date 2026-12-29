@@ -594,13 +594,15 @@ describe('Claude Code', () => {
       }
     }
   });
-  it('nor is one written with `args`, whose command is a file name and not a line for a shell', async () => {
+  it('nor is one written with `args`, whose command is a file name and not a line for a shell, or of another type', async () => {
     program('claudinho');
     const ours = { type: 'command', command: 'claudinho hook' };
     for (const own of [
       { type: 'command', command: 'node', args: ['/gone/claudinho', 'hook'] },
       { type: 'command', command: '/bin/sh', args: ['-c', '/gone/claudinho hook'] },
       { type: 'command', command: 'claudinho hook', args: [] },
+      { type: 'prompt', command: 'claudinho hook' },
+      { command: 'claudinho hook' },
     ]) {
       for (const hooks of [[ours, own], [own, ours], [own]]) {
         claudeSettings({ statusLine: STATUS, hooks: { UserPromptSubmit: [{ hooks }] } });
