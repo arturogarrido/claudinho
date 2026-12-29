@@ -427,12 +427,12 @@ function refusalError(selection: CompetitionSelection, lang: string): InputError
 }
 
 /** An explicit `--lang` or a zone nobody knows: said on stderr, never fatal (English, or the system's zone, stands in). */
-function warnInputs(cfg: CliConfig, t: Translator): void {
+function warnInputs(cfg: CliConfig, t: Translator, said: (value: string) => string = (value) => value): void {
   if (cfg.langRequestedUnsupported) {
-    process.stderr.write(t('warn.lang', { lang: cfg.langRequestedUnsupported }) + '\n');
+    process.stderr.write(t('warn.lang', { lang: said(cfg.langRequestedUnsupported) }) + '\n');
   }
   if (cfg.tz && !isValidTimeZone(cfg.tz)) {
-    process.stderr.write(t('warn.tz', { tz: cfg.tz }) + '\n');
+    process.stderr.write(t('warn.tz', { tz: said(cfg.tz) }) + '\n');
   }
 }
 
@@ -3068,11 +3068,12 @@ function followList(ctx: Ctx, path: string, config: UserConfig | undefined): voi
  */
 export async function cmdDoctor({ cfg, t, now }: Ctx): Promise<boolean> {
   // Loaded only here: `prompt` never pays for it.
-  const { doctorAbout, doctorChecks, doctorJson, doctorLines, doctorOk, doctorSummary, platformName } = await import('./doctor');
-  warnInputs(cfg, t);
+  const { doctorAbout, doctorChecks, doctorJson, doctorLines, doctorOk, doctorSummary, platformName, tilde } = await import('./doctor');
+  warnInputs(cfg, t, tilde);
   // A refused flag is this command's own input; the environment's refusal is what doctor is for.
   if (cfg.selection.kind === 'refused' && cfg.selection.chosenBy === 'flag') {
-    throw refusalError(cfg.selection, cfg.lang) ?? new InputError(cfg.selection.value);
+    const selection = { ...cfg.selection, value: tilde(cfg.selection.value) };
+    throw refusalError(selection, cfg.lang) ?? new InputError(selection.value);
   }
   const at = now ?? new Date();
   const team = teamEnvOf().kind;

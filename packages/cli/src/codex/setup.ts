@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import type { InitResult } from '../install';
@@ -166,15 +167,18 @@ export function planCodexSetup(reply: unknown, registration: Registration, remov
   return { filePath, expectedVersion: user.version, edits };
 }
 
-/** The footer as `doctor` reads it from a `config/read` reply. No value of an entry leaves here but two paths of ours. */
+/**
+ * The footer as `doctor` reads it from a `config/read` reply. No value of an entry leaves here but two paths of ours.
+ * `refused`: `init codex` would refuse with no entry there too (Codex's version, another layer, no room left).
+ */
 export type FooterLook =
   | { readonly kind: 'unreadable' }
-  /** Nothing registered; `blocked`: `init codex` would refuse, and say why. */
-  | { readonly kind: 'none'; readonly blocked: boolean }
+  | { readonly kind: 'none'; readonly refused: boolean }
   /** An entry that does not run a Node on our provider's file and nothing else: not one setup wrote. */
-  | { readonly kind: 'foreign'; readonly file: string }
+  | { readonly kind: 'foreign'; readonly refused: boolean; readonly file: string }
   | {
       readonly kind: 'entry';
+      readonly refused: boolean;
       /** The user config that holds it. */
       readonly file: string;
       /** What it runs: a Node, and the provider's file. */
@@ -182,11 +186,15 @@ export type FooterLook =
       readonly script: string;
       /** It is this installation's, so `init codex` changes it; it refuses any other. */
       readonly ours: boolean;
-      /** A setting, or Codex's version, keeps it from working whoever's it is. */
+      /** A setting (its own tool filters among them), or Codex's version, keeps it from working, or from being completed. */
       readonly blocked: boolean;
       /** `init codex` would complete one of this installation's (turned off, the feature off, a name it forwards missing). */
       readonly unfinished: boolean;
     };
+
+/** The two paths setup writes, each absolute (a Node by its bare name too): anything else there is not ours to print. */
+const isNode = (command: string) => /(^|[\\/])node(js)?[\d.]*(\.exe)?$/i.test(command) && (isAbsolute(command) || !/[\\/]/.test(command));
+const isProvider = (script: string) => isAbsolute(script) && /[\\/]codex-footer\.js$/.test(script);
 
 /**
  * Look at the footer the user config registers, whoever's it is: the entry's own command and args stand in for this
@@ -197,25 +205,29 @@ export function lookAtFooter(reply: unknown, info: unknown, registration: Regist
   const layers = obj(reply).layers;
   const user = Array.isArray(layers) ? userLayer(layers) : undefined;
   const file = obj(user?.name).file;
-  if (!user || !isTable(user.config) || typeof file !== 'string') return { kind: 'unreadable' };
+  if (!Array.isArray(layers) || !user || !isTable(user.config) || typeof file !== 'string') return { kind: 'unreadable' };
+  const room = replyBytes(reply) <= REPLY_LIMIT - WRITE_HEADROOM;
   /** The planner's edits for this registration, or undefined where setup would refuse. */
-  const edits = (as: Registration): number | undefined => {
+  const edits = (from: unknown, as: Registration): number | undefined => {
     try {
       requireStatuslineCodex(info);
-      return planCodexSetup(reply, as).edits.length;
+      const { length } = planCodexSetup(from, as).edits;
+      return length > 0 && !room ? undefined : length;
     } catch {
       return undefined;
     }
   };
-  const raw = obj(user.config.mcp_servers)['claudinho-footer'];
-  if (raw === undefined) return { kind: 'none', blocked: edits(registration) === undefined };
+  const { config } = user;
+  const { 'claudinho-footer': raw, ...others } = obj(config.mcp_servers);
+  const without = isTable(config.mcp_servers) ? { ...config, mcp_servers: others } : config;
+  const refused = edits({ layers: layers.map((layer) => (layer === user ? { ...user, config: without } : layer)) }, registration) === undefined;
+  if (raw === undefined) return { kind: 'none', refused };
   const { command, args } = obj(raw);
   const script = isNames(args) && args.length === 1 ? args[0] : undefined;
   const ours = isOurs(raw, registration);
-  const formed = ours || (/(^|[\\/])node(js)?[\d.]*(\.exe)?$/i.test(String(command)) && /(^|[\\/])codex-footer\.js$/.test(script ?? ''));
-  if (typeof command !== 'string' || script === undefined || !formed) return { kind: 'foreign', file };
-  const found = edits({ ...registration, command, args: [script] });
-  return { kind: 'entry', file, command, script, ours, blocked: found === undefined, unfinished: (found ?? 0) > 0 };
+  if (typeof command !== 'string' || script === undefined || !(ours || (isNode(command) && isProvider(script)))) return { kind: 'foreign', refused, file };
+  const found = edits(reply, { ...registration, command, args: [script] });
+  return { kind: 'entry', refused, file, command, script, ours, blocked: found === undefined, unfinished: (found ?? 0) > 0 };
 }
 
 /** Whether a removal's read-back shows ours gone (no entry, or one that is not ours). */

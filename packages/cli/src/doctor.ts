@@ -41,7 +41,7 @@ import {
   SUPPORTED,
   type UserConfig,
 } from '@claudinho/core';
-import { ageMs, backoffInEffect, cacheDir, isLockFresh, readCurrentState } from './cache';
+import { ageMs, backoffInEffect, cacheDir, isLockFresh, lockAgeMs, readCurrentState } from './cache';
 import type { CliConfig, readSavedChoice } from './config';
 import { isKnownSource, KNOWN_SOURCES } from './data';
 import type { Painter } from './format';
@@ -102,7 +102,7 @@ const MAX_MANIFEST_BYTES = 64 * 1024;
 // ---- This machine ----
 
 /** Text with the home folder as `~`, so what is pasted in an issue does not name the user. */
-function tilde(text: string): string {
+export function tilde(text: string): string {
   const homes = new Set([homedir()]);
   try {
     homes.add(realpathSync(homedir()));
@@ -153,12 +153,12 @@ const installFolders = (): string[] => pathFolders().filter((f) => !PROJECT_BIN.
 /** A project's own `node_modules/.bin` on the PATH; not the throwaway one of npx, `dlx` or bunx. */
 const projectFolders = (): string[] => pathFolders().filter((f) => PROJECT_BIN.test(f) && !/[\\/](_npx|bunx-[^\\/]*|[^\\/]*dlx[^\\/]*)[\\/]/.test(f));
 
-/** nvm's version folders' `bin`, the newest eight, as the plugin looks (`nvmLookup`). */
+/** nvm's version folders' `bin`, the newest eight of the first 256 entries, as the plugin looks (`nvmLookup`). */
 function nvmFolders(): string[] {
   const nvm = join(homedir(), '.nvm', 'versions', 'node');
   let names: string[];
   try {
-    names = readdirSync(nvm);
+    names = readdirSync(nvm, { withFileTypes: true }).slice(0, 256).flatMap((entry) => (entry.isDirectory() ? [entry.name] : []));
   } catch {
     return [];
   }
@@ -198,21 +198,24 @@ function tooOldForPlugin(version: string): boolean {
   return major < PLUGIN_NEEDS[0] || (major === PLUGIN_NEEDS[0] && minor < PLUGIN_NEEDS[1]);
 }
 
-/** Whether files can be made in a folder, or in the nearest one above it that exists: its permission bits, never a probe. */
-function writable(folder: string): boolean {
-  try {
-    for (let at = folder; ; at = dirname(at)) {
+/**
+ * What keeps files from being made in a folder: a permission (`denied`), or something in a folder's place (a file, a
+ * link to nothing), there or in the nearest one above it that exists. Its permission bits, never a probe.
+ */
+function barrierTo(folder: string): { at: string; denied: boolean } | undefined {
+  for (let at = folder; ; at = dirname(at)) {
+    try {
       const entry = lstatSync(at, { throwIfNoEntry: false });
-      if (entry) {
-        // Through a link; one to nothing throws, and is no folder.
-        if (!statSync(at).isDirectory()) return false;
+      if (entry || dirname(at) === at) {
+        if (!statSync(at).isDirectory()) return { at, denied: false };
         accessSync(at, constants.W_OK | constants.X_OK);
-        return true;
+        return undefined;
       }
-      if (dirname(at) === at) return false;
+    } catch (error) {
+      const { code } = error as NodeJS.ErrnoException;
+      // Below a file: that file is the one to name.
+      if (code !== 'ENOTDIR') return { at, denied: code !== 'ENOENT' };
     }
-  } catch {
-    return false;
   }
 }
 
@@ -250,11 +253,9 @@ function named(slug: string, team: Pin | undefined, t: Translator): string {
 function lostChoice({ read, t }: DoctorInput, installed: boolean): { says: string[]; fix: Fix } | undefined {
   if (read.read.kind !== 'none' || read.read.reason === 'absent') return undefined;
   const says = [t(LOST[read.read.reason]), shown(read.path)];
-  if (!writable(dirname(read.path))) return { says, fix: { text: t('doctor.fix.folder') } };
-  const command = typed('claudinho follow premier-league', installed);
-  const note = t('doctor.fix.rewrites');
   const folder = lstatSync(read.path, { throwIfNoEntry: false })?.isDirectory() === true;
-  return { says, fix: { ...(folder ? { text: t('doctor.fix.delete') } : {}), command, note } };
+  const first = barrierTo(dirname(read.path)) ? 'doctor.fix.folderFirst' : folder ? 'doctor.fix.delete' : undefined;
+  return { says, fix: { ...(first ? { text: t(first) } : {}), command: typed('claudinho follow premier-league', installed), note: t('doctor.fix.rewrites') } };
 }
 
 function following(input: DoctorInput, installed: boolean): DoctorRow {
@@ -320,7 +321,8 @@ function scores({ cfg, t, now, also }: DoctorInput, installed: boolean): DoctorR
     return { id, status: 'fail', says: [t('err.source', { source: refused(cfg.source), sources: KNOWN_SOURCES.join(', ') })], ...(process.env.CLAUDINHO_SOURCE === cfg.source ? { fix: { text: t('doctor.fix.source') } } : {}) };
   }
   const dir = cacheDir();
-  if (!writable(dir)) return { id, status: 'fail', says: [t('doctor.scores.folder'), shown(dir)], fix: { text: t('doctor.fix.folder') } };
+  const barrier = barrierTo(dir);
+  if (barrier) return { id, status: 'fail', says: [t('doctor.scores.folder'), shown(barrier.denied ? dir : barrier.at)], fix: { text: t(barrier.denied ? 'doctor.fix.folder' : 'doctor.fix.notFolder') } };
   if (cfg.selection.kind !== 'selected') return { id, status: 'off', says: [t('doctor.scores.none')] };
   const at = now.getTime();
   const source = liveSourceLabel(cfg.source);
@@ -328,7 +330,8 @@ function scores({ cfg, t, now, also }: DoctorInput, installed: boolean): DoctorR
     const state = readCurrentState(cfg.source, slug);
     const view = scheduleView(state?.schedule, at);
     // The refresher counts a try as failed BEFORE it asks: one it is making now has not failed.
-    const asking = view.attemptAgeMs < 60_000 && isLockFresh(at);
+    // Its attempt has the date of the lock its cycle holds; another competition's cycle, or a later one, has not.
+    const asking = isLockFresh(at) && Math.abs(view.attemptAgeMs - (lockAgeMs(at) ?? 0)) < 1000;
     return { slug, state, view, failures: Math.max(0, view.failures - (asking ? 1 : 0)), backoff: backoffInEffect(state, cfg.source, slug, at) };
   });
   // One host serves them all: a throttle met for one holds every read.
@@ -415,15 +418,16 @@ function statusLineIn(settings: Record<string, unknown>): { kind: 'ours' | 'othe
 const INTERPRETER = /^(node|bash|sh|zsh)$/;
 
 /**
- * A command of the user's own. Read as words only when it is plain ones (no quote, no shell syntax; a `NAME=value`
- * before it is passed over): then the file it runs, and the file a Node or a shell runs, are looked for, and a bare
+ * A command of the user's own. Read as words only when it is plain ones (no quote, no shell syntax, no PATH of
+ * its own; another `NAME=value` before it is passed over): then the file it runs, and the file a Node or a shell runs, are looked for, and a bare
  * `claudinho` as `init`'s own is. Printed only as the path of a file that names Claudinho: a command can carry
  * anything.
  */
 function ownCommand(id: 'claude' | 'cursor', command: string, init: string, cli: string | undefined, t: Translator): DoctorRow {
-  const words = command.trim().split(/\s+/);
+  const plain = !/["'`$\\|;&<>()*?]|^\s*(\w+=\S*\s+)*PATH=/.test(command);
+  const words = plain ? command.trim().split(/\s+/) : [];
   while (/^\w+=/.test(words[0] ?? '')) words.shift();
-  const [first = '', second = ''] = /["'`$\\|;&<>()*?]/.test(words.join(' ')) ? [] : words;
+  const [first = '', second = ''] = words;
   if (first === 'claudinho' && cli === undefined) return noCli(id, runs(DEFAULT_PROMPT_COMMAND, t), t);
   const isPath = (word: string): boolean => word.startsWith('/') || word.startsWith('~/');
   const named = (path: string): string[] => (RUNS_CLAUDINHO.test(path) ? [shown(path)] : []);
@@ -548,18 +552,19 @@ async function codex({ t }: DoctorInput, cli: string | undefined): Promise<Docto
     return error instanceof CodexRejected ? { id, status: 'warn', says: [t('doctor.codex.rejected')], fix: { text: t('doctor.fix.codexSettings') } } : silent;
   }
   if (look.kind === 'unreadable') return silent;
-  // `init codex` refuses before it writes, and says which setting, or that Codex is too old.
+  // `init codex` refuses before it writes, and says which setting, or that Codex is too old. Where it would refuse with
+  // the entry deleted too, that comes first: nobody deletes what cannot be written again.
   const why: Fix = { command: init, note: t('doctor.fix.why') };
   if (look.kind === 'none') {
-    if (look.blocked) return { id, status: 'warn', says: [t('doctor.codex.blocked')], fix: why };
+    if (look.refused) return { id, status: 'warn', says: [t('doctor.codex.blocked')], fix: why };
     return { id, status: 'off', says: [t('doctor.notSetUp')], fix: setUp('claudinho init codex', cli !== undefined, t) };
   }
   const file = shown(look.file);
   // `init codex` refuses an entry that is not its own: one that works for its owner is theirs to replace.
-  const replace: Fix = { text: t('doctor.fix.codexReplace', { file }), command: init };
+  const replace: Fix = look.refused ? why : { text: t('doctor.fix.codexReplace', { file }), command: init };
   if (look.kind === 'foreign') return { id, status: 'warn', says: [t('doctor.codex.foreign')], fix: replace };
   const { command, script } = look;
-  const anew: Fix = { text: t('doctor.fix.codexEntry', { file }), command: init };
+  const anew: Fix = look.refused ? why : { text: t('doctor.fix.codexEntry', { file }), command: init };
   const gone = (path: string): boolean => isAbsolute(path) && !existsSync(path);
   if (gone(command)) return { id, status: 'fail', says: [t('doctor.codex.noNode'), shown(command)], fix: anew };
   if (gone(script)) return { id, status: 'fail', says: [t('doctor.codex.noCli'), shown(script)], fix: anew };
@@ -607,23 +612,24 @@ export function doctorJson({ id, status, says, fix }: DoctorRow): { id: string; 
 const TEXT_COLUMN = 18;
 /** The widest it prints, whatever the terminal. */
 const MAX_WIDTH = 80;
-/** Stands for a space inside backticks while a text is wrapped, so a command in it is never broken. */
+/** Stands for a space inside backticks, or before a French colon or semicolon, while a text is wrapped: no line breaks there. */
 const HELD = '\uE000';
 
 const wrapped = (text: string, width: number): string[] =>
-  wrap(text.replace(/`[^`]*`/g, (quoted) => quoted.replaceAll(' ', HELD)), width).map((l) => l.replaceAll(HELD, ' '));
+  wrap(text.replace(/`[^`]*`| (?=[:;])/g, (held) => held.replaceAll(' ', HELD)), width).map((l) => l.replaceAll(HELD, ' '));
 
 function fixLines(fix: Fix, width: number): string[] {
   const lines = fix.text ? wrapped(fix.text, width - 2) : [];
-  /** On the last line when it fits beside it, else on its own, whole. */
-  const add = (part: string, gap: string): void => {
+  /** On the last line when it fits beside it, else `alone`: whole, unless told otherwise. */
+  const add = (part: string, gap: string, alone = [part]): void => {
     const last = lines.at(-1);
     if (last !== undefined && displayWidth(last + gap + part) + 2 <= width) lines[lines.length - 1] = last + gap + part;
-    else lines.push(part);
+    else lines.push(...alone);
   };
   if (fix.command) add(fix.command, ' ');
   if (fix.after) add(`(${fix.after})`, '   ');
-  if (fix.note) add(`(${fix.note})`, '   ');
+  // A remark is words, not something to type: it is wrapped.
+  if (fix.note) add(`(${fix.note})`, '   ', wrapped(`(${fix.note})`, width - 2));
   return lines.map((l, i) => `${i === 0 ? '→' : ' '} ${l}`);
 }
 

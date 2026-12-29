@@ -129,8 +129,10 @@ export function lookAtSettings(path: string): EditorSettings {
   let text: string;
   try {
     text = readFileSync(path, 'utf8');
-  } catch {
-    return { kind: 'unread' };
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    // A permission; anything else (a folder at that path) is a file nobody can parse.
+    return { kind: code === 'EACCES' || code === 'EPERM' ? 'unread' : 'unparsed' };
   }
   let parsed: unknown;
   try {
