@@ -41,7 +41,7 @@ import {
   SUPPORTED,
   type UserConfig,
 } from '@claudinho/core';
-import { ageMs, backoffInEffect, cacheDir, isLockFresh, lockAgeMs, readCurrentState } from './cache';
+import { ageMs, backoffInEffect, cacheDir, isLockFresh, readCurrentState } from './cache';
 import type { CliConfig, readSavedChoice } from './config';
 import { isKnownSource, KNOWN_SOURCES } from './data';
 import type { Painter } from './format';
@@ -219,6 +219,11 @@ function barrierTo(folder: string): { at: string; denied: boolean } | undefined 
   }
 }
 
+/** Something in a folder's place: where a variable names the place, the variable is what to correct, never the file. */
+const inTheWay = (variable: string, t: Translator): Fix => ({
+  text: isAbsolute(process.env[variable] ?? '') ? t('doctor.fix.variable', { variable }) : t('doctor.fix.notFolder'),
+});
+
 /** A command that can be typed on this machine: through npx while no Claudinho is installed. */
 const typed = (command: string, installed: boolean): string => (installed ? command : command.replace(/^claudinho /, 'npx -y @claudinho/cli '));
 
@@ -252,10 +257,13 @@ function named(slug: string, team: Pin | undefined, t: Translator): string {
 /** The saved choice that is lost, what it says and what writes it again; undefined while there is none to lose. */
 function lostChoice({ read, t }: DoctorInput, installed: boolean): { says: string[]; fix: Fix } | undefined {
   if (read.read.kind !== 'none' || read.read.reason === 'absent') return undefined;
-  const says = [t(LOST[read.read.reason]), shown(read.path)];
-  const folder = lstatSync(read.path, { throwIfNoEntry: false })?.isDirectory() === true;
-  const first = barrierTo(dirname(read.path)) ? 'doctor.fix.folderFirst' : folder ? 'doctor.fix.delete' : undefined;
-  return { says, fix: { ...(first ? { text: t(first) } : {}), command: typed('claudinho follow premier-league', installed), note: t('doctor.fix.rewrites') } };
+  const lost = t(LOST[read.read.reason]);
+  const barrier = barrierTo(dirname(read.path));
+  if (barrier && !barrier.denied) return { says: [lost, shown(barrier.at)], fix: inTheWay('XDG_CONFIG_HOME', t) };
+  // Looked at only in a folder that can be looked in: elsewhere it would throw.
+  const folder = !barrier && lstatSync(read.path, { throwIfNoEntry: false })?.isDirectory() === true;
+  const first = barrier ? 'doctor.fix.folderFirst' : folder ? 'doctor.fix.delete' : undefined;
+  return { says: [lost, shown(read.path)], fix: { ...(first ? { text: t(first) } : {}), command: typed('claudinho follow premier-league', installed), note: t('doctor.fix.rewrites') } };
 }
 
 function following(input: DoctorInput, installed: boolean): DoctorRow {
@@ -322,17 +330,14 @@ function scores({ cfg, t, now, also }: DoctorInput, installed: boolean): DoctorR
   }
   const dir = cacheDir();
   const barrier = barrierTo(dir);
-  if (barrier) return { id, status: 'fail', says: [t('doctor.scores.folder'), shown(barrier.denied ? dir : barrier.at)], fix: { text: t(barrier.denied ? 'doctor.fix.folder' : 'doctor.fix.notFolder') } };
+  if (barrier) return { id, status: 'fail', says: [t('doctor.scores.folder'), shown(barrier.denied ? dir : barrier.at)], fix: barrier.denied ? { text: t('doctor.fix.folder') } : inTheWay('XDG_CACHE_HOME', t) };
   if (cfg.selection.kind !== 'selected') return { id, status: 'off', says: [t('doctor.scores.none')] };
   const at = now.getTime();
   const source = liveSourceLabel(cfg.source);
   const scopes = [cfg.competition, ...also.map((e) => e.competition)].map((slug) => {
     const state = readCurrentState(cfg.source, slug);
     const view = scheduleView(state?.schedule, at);
-    // The refresher counts a try as failed BEFORE it asks: one it is making now has not failed.
-    // Its attempt has the date of the lock its cycle holds; another competition's cycle, or a later one, has not.
-    const asking = isLockFresh(at) && Math.abs(view.attemptAgeMs - (lockAgeMs(at) ?? 0)) < 1000;
-    return { slug, state, view, failures: Math.max(0, view.failures - (asking ? 1 : 0)), backoff: backoffInEffect(state, cfg.source, slug, at) };
+    return { slug, state, view, failures: view.failures, backoff: backoffInEffect(state, cfg.source, slug, at) };
   });
   // One host serves them all: a throttle met for one holds every read.
   const until = Math.max(...scopes.map((s) => s.backoff ?? 0));
@@ -352,6 +357,9 @@ function scores({ cfg, t, now, also }: DoctorInput, installed: boolean): DoctorR
     command: typed(s === main && !flagged ? 'claudinho today' : `claudinho today --competition ${entryOf(s.slug)?.alias ?? s.slug}`, installed),
     note: t('doctor.fix.asks', { source }),
   });
+  // The refresher counts a try as failed BEFORE it asks, and one lock serves every competition: while it is held, the
+  // file does not say whether the last try failed.
+  if (failures > 0 && isLockFresh(at)) return { id, status: 'warn', says: [t('doctor.scores.reading')], fix: again(t('doctor.fix.minute'), installed) };
   if (failures > 0) {
     const last = updatedAt ? t('doctor.scores.lastGood', { ago: since(updatedAt) }) : t('doctor.scores.neverGood');
     const said = failures === 1 ? t('doctor.scores.failedOnce') : t('doctor.scores.failed', { n: String(failures) });
@@ -418,17 +426,17 @@ function statusLineIn(settings: Record<string, unknown>): { kind: 'ours' | 'othe
 const INTERPRETER = /^(node|bash|sh|zsh)$/;
 
 /**
- * A command of the user's own. Read as words only when it is plain ones (no quote, no shell syntax, no PATH of
- * its own; another `NAME=value` before it is passed over): then the file it runs, and the file a Node or a shell runs, are looked for, and a bare
- * `claudinho` as `init`'s own is. Printed only as the path of a file that names Claudinho: a command can carry
+ * A command of the user's own. Read as words only when it is plain ones (no quote, no shell syntax; a `NAME=value`
+ * before it is passed over): then the file it runs, and the file a Node or a shell runs, are looked for, and a bare
+ * `claudinho` as `init`'s own is, unless the command has a PATH of its own. Printed only as the path of a file that names Claudinho: a command can carry
  * anything.
  */
 function ownCommand(id: 'claude' | 'cursor', command: string, init: string, cli: string | undefined, t: Translator): DoctorRow {
-  const plain = !/["'`$\\|;&<>()*?]|^\s*(\w+=\S*\s+)*PATH=/.test(command);
-  const words = plain ? command.trim().split(/\s+/) : [];
-  while (/^\w+=/.test(words[0] ?? '')) words.shift();
-  const [first = '', second = ''] = words;
-  if (first === 'claudinho' && cli === undefined) return noCli(id, runs(DEFAULT_PROMPT_COMMAND, t), t);
+  const words = command.trim().split(/\s+/);
+  let ownPath = false;
+  while (/^\w+=[^"'`\\|;&<>()]*$/.test(words[0] ?? '')) ownPath = words.shift()?.startsWith('PATH=') || ownPath;
+  const [first = '', second = ''] = /["'`$\\|;&<>()*?]/.test(words.join(' ')) ? [] : words;
+  if (first === 'claudinho' && cli === undefined && !ownPath) return noCli(id, runs(DEFAULT_PROMPT_COMMAND, t), t);
   const isPath = (word: string): boolean => word.startsWith('/') || word.startsWith('~/');
   const named = (path: string): string[] => (RUNS_CLAUDINHO.test(path) ? [shown(path)] : []);
   const files = [first, ...(INTERPRETER.test(basename(first)) ? [second] : [])].filter(isPath);
