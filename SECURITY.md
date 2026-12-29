@@ -216,9 +216,10 @@ one of the folders above an attacker already controls, `claudinho`
 could resolve to their binary, though such an attacker can generally run code anyway.
 (3) The Codex footer, once selected in Codex, runs `claudinho --no-color ambient --json` with its own Node executable
 and the CLI's own entry file (`packages/cli/src/codex/footer.ts`): one at a time, killed after 700 ms, its output read
-up to 1 MiB, with the environment Codex hands its MCP servers and `CLAUDINHO_AMBIENT_ALSO=1`. (4) `claudinho init codex` runs `codex app-server`
-(`packages/cli/src/codex/rpc.ts`) for at most 15 seconds, its replies read up to 2 MiB; on Windows it starts it
-through the shell, with the constant text `codex app-server` (npm installs Codex as `codex.cmd`).
+up to 1 MiB, with the environment Codex hands its MCP servers and `CLAUDINHO_AMBIENT_ALSO=1`. (4) `claudinho init codex` and `claudinho doctor` run `codex app-server`
+(`packages/cli/src/codex/rpc.ts`) for at most 15 seconds, its replies read up to 2 MiB; on Windows they start it
+through the shell, with the constant text `codex app-server` (npm installs Codex as `codex.cmd`). `doctor` asks it one
+question, `config/read`, and no edit.
 
 ### Things genuinely worth reporting
 

@@ -166,6 +166,47 @@ export function planCodexSetup(reply: unknown, registration: Registration, remov
   return { filePath, expectedVersion: user.version, edits };
 }
 
+/** The footer's entry as `doctor` reads it from a `config/read` reply. */
+export type FooterLook =
+  | { readonly kind: 'unreadable' }
+  | { readonly kind: 'none' }
+  | {
+      readonly kind: 'entry';
+      /** The user config that holds it. */
+      readonly file: string;
+      /** What it runs: a Node, and the provider's file. */
+      readonly command: string;
+      readonly script: string;
+      /** `init codex` would complete it (turned off, the feature off, a name it forwards missing). */
+      readonly unfinished: boolean;
+      /** Why `init codex` would refuse the setup around it. */
+      readonly refused?: string;
+    };
+
+/**
+ * Look at the footer the user config registers, whoever's it is: the entry's own command and args stand in for this
+ * installation's, so the planner answers for the rest of it (the feature flag, `enabled`, the names, the tool
+ * filters, another layer). `info` is the initialize result, whose version is asked only when there is an entry.
+ */
+export function lookAtFooter(reply: unknown, info: unknown): FooterLook {
+  const layers = obj(reply).layers;
+  const user = Array.isArray(layers) ? userLayer(layers) : undefined;
+  const file = obj(user?.name).file;
+  if (!user || !isTable(user.config) || typeof file !== 'string') return { kind: 'unreadable' };
+  const raw = obj(user.config.mcp_servers)['claudinho-footer'];
+  if (raw === undefined) return { kind: 'none' };
+  const { command, args } = obj(raw);
+  const known = typeof command === 'string' && isNames(args);
+  const entry = { kind: 'entry', file, command: known ? command : '', script: known ? (args[0] ?? '') : '' } as const;
+  try {
+    if (!known) throw new Error('Codex config key claudinho-footer has no command, or args that are not a list of strings.');
+    requireStatuslineCodex(info);
+    return { ...entry, unfinished: planCodexSetup(reply, { ...codexRegistration(), command, args }).edits.length > 0 };
+  } catch (error) {
+    return { ...entry, unfinished: false, refused: (error as Error).message };
+  }
+}
+
 /** Whether a removal's read-back shows ours gone (no entry, or one that is not ours). */
 function removalShown(reply: unknown, registration: Registration): boolean {
   const layers = obj(reply).layers;

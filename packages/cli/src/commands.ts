@@ -426,6 +426,16 @@ function refusalError(selection: CompetitionSelection, lang: string): InputError
   return lines.length > 0 ? new InputError(lines.join('\n')) : undefined;
 }
 
+/** An explicit `--lang` or a zone nobody knows: said on stderr, never fatal (English, or the system's zone, stands in). */
+function warnInputs(cfg: CliConfig, t: Translator): void {
+  if (cfg.langRequestedUnsupported) {
+    process.stderr.write(t('warn.lang', { lang: cfg.langRequestedUnsupported }) + '\n');
+  }
+  if (cfg.tz && !isValidTimeZone(cfg.tz)) {
+    process.stderr.write(t('warn.tz', { tz: cfg.tz }) + '\n');
+  }
+}
+
 /**
  * Validate shared inputs before a command runs:
  *  - an explicit `--tz` that's invalid → warn to stderr (non-fatal; core falls
@@ -448,12 +458,7 @@ function precheck(
   date?: string,
   { competition = true }: { competition?: boolean } = {},
 ): void {
-  if (cfg.langRequestedUnsupported) {
-    process.stderr.write(t('warn.lang', { lang: cfg.langRequestedUnsupported }) + '\n');
-  }
-  if (cfg.tz && !isValidTimeZone(cfg.tz)) {
-    process.stderr.write(t('warn.tz', { tz: cfg.tz }) + '\n');
-  }
+  warnInputs(cfg, t);
   // A value core's grammar names no competition by (from `--competition` or
   // CLAUDINHO_COMPETITION) is refused with the nearest aliases and the list,
   // wrapped at stderr's width, before any request:
@@ -1456,6 +1461,26 @@ export async function cmdBracket(
   maybeStarNudge(ctx);
 }
 
+/** The status line of a selected competition from the snapshots handed in: what `prompt` prints and `doctor` shows. Reads no file. */
+function statusLineOf(cfg: CliConfig, state: CacheState | undefined, also: readonly AlsoTeam[], now: Date | undefined): string {
+  const { compact, max } = promptLineEnv();
+  return renderPrompt(state, {
+    // CLAUDINHO_TEAM by code (offline lookup — hot-path safe), else the saved pin.
+    pick: ambientPick(cfg),
+    also,
+    compact,
+    max,
+    flags: flagsEnabled(),
+    // The bundled schedule describes the bundled competition only — see the
+    // sign-off gate in renderPrompt.
+    defaultCompetition: bundleApplies(cfg.competition),
+    // The competition's written kind: a nation's flag is generated, a club has none.
+    teamKind: teamKind(cfg.competition),
+    // The command's clock (a test's; the system's in production).
+    now,
+  });
+}
+
 /**
  * `claudinho prompt` — the HOT PATH. Reads the cache, prints one line, and (if
  * warranted) fires a detached refresher. Synchronous, no network, never throws.
@@ -1484,25 +1509,10 @@ export function cmdPrompt(
       out(renderPromptOutput('⚽ —', payload));
       return;
     }
-    const { compact, max } = promptLineEnv();
     // Only trust a snapshot fetched for this invocation's source + competition.
     const state = readCurrentState(cfg.source, cfg.competition);
     const also = ambientAlso(cfg);
-    const scoreLine = renderPrompt(state, {
-      // CLAUDINHO_TEAM by code (offline lookup — hot-path safe), else the saved pin.
-      pick: ambientPick(cfg),
-      also,
-      compact,
-      max,
-      flags: flagsEnabled(),
-      // The bundled schedule describes the bundled competition only — see the
-      // sign-off gate in renderPrompt.
-      defaultCompetition: bundleApplies(cfg.competition),
-      // The competition's written kind: a nation's flag is generated, a club has none.
-      teamKind: teamKind(cfg.competition),
-      // The command's clock (a test's; the system's in production).
-      now,
-    });
+    const scoreLine = statusLineOf(cfg, state, also, now);
     out(renderPromptOutput(scoreLine, payload));
     // Spawn a background refresh for live scores OR stale knockout fixtures (the
     // latter keeps the next-match countdown live outside live windows), of the
@@ -3047,6 +3057,52 @@ function followList(ctx: Ctx, path: string, config: UserConfig | undefined): voi
     out(`  ${mark} ${slug.padEnd(width)}${modeLine(selectedCompetition(slug, 'saved'), cfg.lang).slice(slug.length)}`);
   }
   out();
+}
+
+/**
+ * `claudinho doctor` — is Claudinho set up right here, and what to type when it
+ * is not (`doctor.ts` holds the checks). It only reads: no request, no
+ * refresher (the status line is rendered as `prompt` renders it, without its
+ * trigger), no file changed. Needs no competition chosen. Returns whether
+ * nothing that was set up is broken, which the program turns into the exit.
+ */
+export async function cmdDoctor({ cfg, t, now }: Ctx): Promise<boolean> {
+  // Loaded only here: `prompt` never pays for it.
+  const { doctorAbout, doctorChecks, doctorJson, doctorLines, doctorOk, doctorSummary, platformName } = await import('./doctor');
+  warnInputs(cfg, t);
+  // A refused flag is this command's own input; the environment's refusal is what doctor is for.
+  if (cfg.selection.kind === 'refused' && cfg.selection.chosenBy === 'flag') {
+    throw refusalError(cfg.selection, cfg.lang) ?? new InputError(cfg.selection.value);
+  }
+  const at = now ?? new Date();
+  const team = teamEnvOf().kind;
+  const line = cfg.selection.kind === 'selected' ? statusLineOf(cfg, readCurrentState(cfg.source, cfg.competition), ambientAlso(cfg), at) : null;
+  const checks = doctorChecks({ cfg, t, now: at, teamEnv: team, also: alsoInEffect(cfg), read: (cfg.userConfig ?? readSavedChoice()) });
+  if (cfg.json) {
+    const rows = [...checks.here, await checks.codex()];
+    const ok = doctorOk(rows);
+    emitJson({ ok, ...doctorAbout(), checks: rows.map((row) => doctorJson(row)), line });
+    return ok;
+  }
+  const print = (lines: readonly string[]): void => out(lines.join('\n'));
+  const c = painterFor(cfg);
+  const { version, node, platform } = doctorAbout();
+  out();
+  out(`  Claudinho ${version} · Node ${node} · ${platformName(platform)}`);
+  out();
+  // Codex answers in its own time: what is known is printed before it is asked.
+  for (const row of checks.here) print(doctorLines(row, t, c, process.stdout.columns));
+  const codex = await checks.codex();
+  print(doctorLines(codex, t, c, process.stdout.columns));
+  const rows = [...checks.here, codex];
+  out();
+  if (line !== null) {
+    out(`  ${t('doctor.line')}: ${line}`);
+    out();
+  }
+  out(`  ${doctorSummary(rows, cfg.selection.kind === 'none', t)}`);
+  out();
+  return doctorOk(rows);
 }
 
 /**

@@ -69,7 +69,7 @@ first ESRCH, the group and the tree probed every 50 ms through the grace), and a
 see is said in the result with its reason (`a descendant may have survived`), never silently left.
 
 The feature map, one file per surface with how to drive it and what proves it, lives at
-`.claude/skills/verify-claudinho/features/` (five surfaces so far: `today`, `live`, `next`, `table`, `statusline`,
+`.claude/skills/verify-claudinho/features/` (six surfaces so far: `today`, `live`, `next`, `table`, `doctor`, `statusline`,
 the hook on the statusline's file). Every `offline:` line of those files is run by
 `packages/core/test/verify-cli.test.ts`; a `replay:` line names what a recorded feed must prove (the next PR).
 

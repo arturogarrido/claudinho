@@ -57,8 +57,10 @@ export interface InitOpts {
   path?: string;
 }
 
-const DEFAULT_PROMPT_COMMAND = 'claudinho prompt';
-const HOOK_COMMAND = 'claudinho hook';
+/** The statusline command `init` writes. */
+export const DEFAULT_PROMPT_COMMAND = 'claudinho prompt';
+/** The hook command `init claude` writes. */
+export const HOOK_COMMAND = 'claudinho hook';
 
 /** Cursor-specific tuning: scores don't need 300ms polling; stay under timeout. */
 const CURSOR_STATUSLINE_DEFAULTS = {
@@ -106,30 +108,45 @@ function readSettings(path: string, snippet: string): InitResult | Record<string
   return readSettingsOr(path, (why) => manual(path, snippet, why));
 }
 
-/** {@link readSettings} with the caller's own answer to a file it will not touch (`why` names the reason). */
-function readSettingsOr(
-  path: string,
-  refuse: (why: string) => InitResult,
-): InitResult | Record<string, unknown> {
+/** What one look at an editor's settings file found: its object (`there`: false when no file is), or why it is not one. */
+export type EditorSettings =
+  | { readonly kind: 'read'; readonly there: boolean; readonly settings: Record<string, unknown> }
+  | { readonly kind: 'link' | 'unparsed' | 'shape' };
+
+/** Read an editor's settings file as an object; never throws, writes nothing. `init` and `doctor` ask it alike. */
+export function lookAtSettings(path: string): EditorSettings {
   // An existing symlink whose target is gone is not "absent": replacing it
   // with a regular file would silently detach a dotfiles setup (review P3).
   let entry: ReturnType<typeof lstatSync> | undefined;
   try {
     entry = lstatSync(path);
   } catch {
-    return {}; // nothing there: a fresh settings file
+    return { kind: 'read', there: false, settings: {} }; // nothing there: a fresh settings file
   }
-  if (entry.isSymbolicLink() && !existsSync(path)) {
-    return refuse('Settings path is a symlink to a missing file:');
-  }
+  if (entry.isSymbolicLink() && !existsSync(path)) return { kind: 'link' };
   let parsed: unknown;
   try {
     parsed = JSON.parse(readFileSync(path, 'utf8'));
   } catch {
-    return refuse('Could not parse');
+    return { kind: 'unparsed' };
   }
-  if (!isSettingsObject(parsed)) return refuse('Not a JSON settings object:');
-  return parsed;
+  return isSettingsObject(parsed) ? { kind: 'read', there: true, settings: parsed } : { kind: 'shape' };
+}
+
+/** What `init` says of a settings file it will not touch. */
+const SETTINGS_REFUSED = {
+  link: 'Settings path is a symlink to a missing file:',
+  unparsed: 'Could not parse',
+  shape: 'Not a JSON settings object:',
+} as const;
+
+/** {@link readSettings} with the caller's own answer to a file it will not touch (`why` names the reason). */
+function readSettingsOr(
+  path: string,
+  refuse: (why: string) => InitResult,
+): InitResult | Record<string, unknown> {
+  const read = lookAtSettings(path);
+  return read.kind === 'read' ? read.settings : refuse(SETTINGS_REFUSED[read.kind]);
 }
 
 function isInitResult(v: InitResult | Record<string, unknown>): v is InitResult {
@@ -231,6 +248,15 @@ function claudeHookCommands(settings: Record<string, unknown>): string[] {
   );
 }
 
+/** The commands of Claude Code's `UserPromptSubmit` hooks, or undefined when `hooks` has a shape `init` would refuse. */
+export function promptHookCommands(settings: Record<string, unknown>): string[] | undefined {
+  if (settings.hooks === undefined) return [];
+  if (!isSettingsObject(settings.hooks)) return undefined;
+  const slot = settings.hooks[CLAUDE_HOOK_EVENT];
+  if (slot !== undefined && (!Array.isArray(slot) || !validHookMatchers(slot))) return undefined;
+  return claudeHookCommands(settings);
+}
+
 /**
  * Wire `claudinho hook` into Claude Code's UserPromptSubmit so the live score
  * is injected into the model's context on each prompt.
@@ -297,7 +323,7 @@ const PLUGIN_NEXT = `Install the plugin (in Claude Code), and the MCP tools (in 
  * wrapper script, `npx -y @claudinho/cli hook`, an edited path): left in
  * place, and named so the user can remove it if the plugin replaces it.
  */
-const RUNS_CLAUDINHO = /claudinho/i;
+export const RUNS_CLAUDINHO = /claudinho/i;
 
 /**
  * Remove what `claudinho init claude` wrote to Claude Code's settings, for the

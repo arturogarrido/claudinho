@@ -101,6 +101,7 @@ claudinho init-cursor-statusline  # just the Cursor CLI statusline
 claudinho hook              # the live-score block for a Claude Code hook (silent off-match)
 claudinho ambient --json    # the statusline and the hook as one JSON object, for a program
 claudinho vibe              # a matchday-coder one-liner
+claudinho doctor            # check the setup on this machine, and what to type to fix it (--json too)
 claudinho star              # how to support the project
 ```
 
@@ -300,6 +301,24 @@ choice; delete the cache folder yourself after `npm rm -g @claudinho/cli`.
 ### Other settings
 
 `CLAUDINHO_NO_STAR=1` turns off the occasional "star the repo" line under the interactive commands. `CLAUDINHO_DEBUG=1` prints the data provider's failures to stderr.
+
+## Is it set up right? `claudinho doctor`
+
+`claudinho doctor` checks what is set up on this machine and says what to type where something is not right: what
+you follow, the saved scores, Claude Code, Cursor CLI and Codex CLI, then the statusline as it reads now.
+
+| Mark | Meaning |
+|---|---|
+| `✓` | it works |
+| `!` | it works, but look at it |
+| `✗` | it was set up and is broken: the fix is under it |
+| `-` | not set up, which is not a problem |
+
+It exits 1 only when there is a `✗`. It only reads: it changes no file and asks no score provider for anything. For the
+Codex row it starts Codex's own `codex app-server` and asks it for its settings. It never runs a statusline command of
+your own. Your home folder prints as `~`, so the answer can go in a bug report. `--json` gives the same answer to a
+program: `ok`, the versions, `checks` (each with `id`, `status`: `ok`, `warn`, `fail` or `off`, `message` and, when there
+is one, `fix`) and `line`, the statusline (null while nothing is followed).
 
 ## Options
 

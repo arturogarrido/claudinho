@@ -224,6 +224,9 @@ To remove it: `claudinho follow off` (it deletes the saved choice), then `npm rm
 then delete the cache folder (the CLI README says
 [where it is](https://github.com/arturogarrido/claudinho/tree/main/packages/cli#where-it-is-saved)).
 
+**Something not showing?** `claudinho doctor` checks the setup on your machine (your competition, the saved scores,
+Claude Code, Cursor CLI and Codex CLI) and says what to type to fix it. It changes nothing.
+
 ### Claude Code plugin
 
 The plugin shows the live score (or the countdown to the next match) above your prompt, with the score in bold. A

@@ -152,6 +152,10 @@ confirm the edit; `--remove` removes the entry. No model is called and nothing l
 runs `claudinho ambient --json` on your machine and hands Codex that command's one line; it writes
 no file of its own.
 
+`claudinho doctor` changes none of this: it reads the same Claude Code and Cursor CLI settings files, and asks
+`codex app-server` for Codex's settings, to say what is set up. It prints no other setting it finds there, and
+your home folder prints as `~`. Nothing leaves your machine.
+
 ## Data sharing and retention
 
 Claudinho does not sell your data or share it with a third party, and sends a third party no
