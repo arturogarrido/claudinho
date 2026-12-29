@@ -568,10 +568,40 @@ describe('Claude Code', () => {
   it('a hook of your own was not checked either', async () => {
     program('claudinho');
     claudeSettings({ hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', command: '/gone/claudinho hook' }] }] } });
-    expect((await rows()).claude).toMatchObject({ status: 'off', message: 'the hook is a command of your own (doctor does not run it)' });
+    expect((await rows()).claude).toMatchObject({ status: 'off', message: 'a hook is a command of your own (doctor does not run it)' });
     // A status line that works does not vouch for it.
     claudeSettings({ statusLine: STATUS, hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', command: '/gone/claudinho hook' }] }] } });
-    expect((await rows()).claude).toMatchObject({ status: 'off', message: 'the status line is set up; the hook is a command of your own (doctor does not run it)' });
+    expect((await rows()).claude).toMatchObject({ status: 'off', message: 'the status line is set up; a hook is a command of your own (doctor does not run it)' });
+  });
+  it('nor is one of your own beside the one `init claude` wrote, in either order, in one entry or two', async () => {
+    program('claudinho');
+    const [ours, own] = ['claudinho hook', '/gone/claudinho hook'].map((command) => ({ type: 'command', command }));
+    for (const entries of [[{ hooks: [ours] }, { hooks: [own] }], [{ hooks: [own] }, { hooks: [ours] }], [{ hooks: [ours, own] }], [{ hooks: [own, ours] }]]) {
+      claudeSettings({ statusLine: STATUS, hooks: { UserPromptSubmit: entries } });
+      expect((await rows()).claude, JSON.stringify(entries)).toMatchObject({ status: 'off', message: 'the status line is set up; a hook is a command of your own (doctor does not run it)' });
+      claudeSettings({ hooks: { UserPromptSubmit: entries } });
+      expect((await rows()).claude?.status, JSON.stringify(entries)).toBe('off');
+    }
+  });
+  it.skipIf(WIN)('whatever stands between the words of a command of your own, nothing after its file is printed, and it is never `✓`', async () => {
+    program('claudinho');
+    const there = script(join(home, 'bin', 'claudinho.sh'));
+    const between = [' ', '\t', '\n', '\r\n', '\r', '\v', '\f', '\u0000', '\u0085', '\u00a0', '\u2009', '\u200b', '\u2028', '\u202f', '\u3000', '\ufeff', ';', '; ', '&', ' && ', '|', '>', '<', '#', '?', '*', '!', '"', "'", '`', '$', '\\', '(', ')', '{', '}', '[', ']', '^'];
+    const wrong: string[] = [];
+    const seen = new Set<string | undefined>();
+    for (const file of [there, '~/bin/claudinho.sh', '/gone/claudinho', '~/gone/claudinho', `sh ${there}`, 'node /gone/claudinho.js', 'A=1 /gone/claudinho', 'claudinho']) {
+      for (const mark of between) {
+        for (const command of [`${file}${mark}s3cret`, `${file}${mark}TOKEN=s3cret claudinho prompt`, `${file} prompt${mark}--key=s3cret`, `K=s3cret${mark}${file} prompt`, `s3cret${mark}${file}`]) {
+          claudeSettings({ statusLine: { type: 'command', command }, hooks: HOOK });
+          cursorSettings({ statusLine: { type: 'command', command } });
+          const { claude, cursor, all } = await rows();
+          seen.add(claude?.status).add(cursor?.status);
+          if (claude?.status === 'ok' || cursor?.status === 'ok' || JSON.stringify(all).includes('s3cret')) wrong.push(JSON.stringify(command));
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+    expect([...seen].sort()).toEqual(['fail', 'off']);
   });
   it.skipIf(WIN)('a file that is there and is no program, or a folder, is not `✓`; what a shell runs needs only to be a file', async () => {
     program('claudinho');
