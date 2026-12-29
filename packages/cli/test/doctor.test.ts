@@ -1,0 +1,608 @@
+/**
+ * `claudinho doctor`: is Claudinho set up right on this machine, and what to
+ * type when it is not. Held here: what each row says in each state it can
+ * tell, its mark (`✓` works, `!` look at it, `✗` was set up and is broken, `-`
+ * not set up), the exit (nonzero only with a `✗`), and what it must never do:
+ * change a file, ask the network, start a refresher, print the home folder, or
+ * say a thing it cannot know.
+ */
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { displayWidth } from '@claudinho/core';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const rpc = vi.hoisted(() => ({ open: vi.fn() }));
+vi.mock('../src/codex/rpc', async (original) => ({ ...(await original<typeof import('../src/codex/rpc')>()), openCodexRpc: rpc.open }));
+vi.mock('node:child_process', async (original) => {
+  const real = await original<typeof import('node:child_process')>();
+  return { ...real, spawn: vi.fn(() => ({ unref: vi.fn(), on: vi.fn() })) };
+});
+import { spawn } from 'node:child_process';
+import { codexRegistration } from '../src/codex/setup';
+import { CACHE_VERSION, cachePath, writeBackoffNote } from '../src/cache';
+import { cmdDoctor } from '../src/commands';
+import { resolveConfig, type RawGlobalOpts } from '../src/config';
+import { makeT } from '../src/i18n';
+
+const NOW = new Date('2026-12-28T20:00:00.000Z');
+const ago = (min: number): string => new Date(NOW.getTime() - min * 60_000).toISOString();
+const WIN = process.platform === 'win32';
+const CLI = fileURLToPath(new URL('../dist/index.js', import.meta.url));
+
+const ENV = ['HOME', 'USERPROFILE', 'PATH', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'CODEX_HOME', 'LANG', 'CLAUDINHO_LANG', 'CLAUDINHO_TZ', 'CLAUDINHO_TEAM', 'CLAUDINHO_COMPETITION', 'CLAUDINHO_SOURCE'] as const;
+const saved: Record<string, string | undefined> = {};
+let root: string;
+let home: string;
+let bin: string;
+let writes: string[] = [];
+const outSpy = vi.spyOn(process.stdout, 'write');
+const errSpy = vi.spyOn(process.stderr, 'write');
+const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+/** A file under a folder, its parents made. */
+function put(path: string, text: string): string {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+  return path;
+}
+/** A program of that name in a folder, as an installer leaves one there. */
+function program(name: string, folder = bin): string {
+  const path = put(join(folder, WIN ? `${name}.cmd` : name), '#!/bin/sh\n');
+  if (!WIN) chmodSync(path, 0o755);
+  return path;
+}
+const claudeSettings = (value: unknown): string => put(join(home, '.claude', 'settings.json'), typeof value === 'string' ? value : JSON.stringify(value));
+const cursorSettings = (value: unknown): string => put(join(home, '.cursor', 'cli-config.json'), typeof value === 'string' ? value : JSON.stringify(value));
+const follow = (value: unknown): string => put(join(home, '.config', 'claudinho', 'config.json'), typeof value === 'string' ? value : JSON.stringify(value));
+/** A snapshot of one competition, as the refresher writes one. */
+function snapshot(competition: string, rest: Record<string, unknown> = {}): void {
+  put(cachePath('espn', competition), JSON.stringify({ version: CACHE_VERSION, updatedAt: ago(28), live: [], degraded: false, source: 'espn', competition, ...rest }));
+}
+const LIGA = { version: 1, competition: 'mex.1', team: { id: 'espn:219', code: 'GDL', name: 'Guadalajara' } };
+const ALSO = [
+  { competition: 'eng.1', team: { id: 'espn:367', code: 'TOT', name: 'Tottenham Hotspur' } },
+  { competition: 'esp.1', team: { id: 'espn:97', code: 'OSA', name: 'Osasuna' } },
+];
+const STATUS = { type: 'command', command: 'claudinho prompt' };
+const HOOK = { UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'claudinho hook' }] }] };
+const PLUGIN = { 'claudinho@claudinho': true };
+
+/** Codex installed, answering `config/read` with this footer entry (none: nothing registered) and this feature flag. */
+function codex(entry?: Record<string, unknown>, more: { feature?: boolean; userAgent?: string } = {}): { request: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> } {
+  program('codex');
+  const file = join(home, '.codex', 'config.toml');
+  const config = { features: { tui_extensions_statusline: more.feature ?? true }, ...(entry ? { mcp_servers: { 'claudinho-footer': entry } } : {}) };
+  const request = vi.fn(async () => ({ layers: [{ name: { type: 'user', file, profile: null }, version: 'v1', config }] }));
+  const close = vi.fn(async () => {});
+  rpc.open.mockResolvedValue({ request, close, info: { userAgent: more.userAgent ?? 'codex/0.174.0 (x)' } });
+  return { request, close };
+}
+/** The registration this installation writes, its two paths being files that exist. */
+function registered(): { command: string; args: string[]; env_vars: string[]; enabled: boolean } {
+  return { ...codexRegistration(), command: process.execPath, args: [put(join(root, 'cli', 'codex-footer.js'), '')] };
+}
+
+interface Row { id: string; status: string; message: string; fix?: string }
+async function run(opts: RawGlobalOpts = {}): Promise<{ text: string; ok: boolean }> {
+  writes = [];
+  const cfg = resolveConfig(opts);
+  const ok = await cmdDoctor({ cfg, t: makeT(cfg.lang), now: NOW });
+  return { text: writes.join(''), ok };
+}
+async function rows(opts: RawGlobalOpts = {}): Promise<Record<string, Row> & { all: { ok: boolean; line: string | null; checks: Row[] } }> {
+  const { text } = await run({ ...opts, json: true });
+  const all = JSON.parse(text) as { ok: boolean; line: string | null; checks: Row[] };
+  return Object.assign(Object.fromEntries(all.checks.map((c) => [c.id, c])), { all }) as never;
+}
+/** Every file under a folder with its bytes and its times, to prove none changed. */
+function tree(dir: string): string[] {
+  return readdirSync(dir, { recursive: true }).map(String).sort().map((name) => {
+    const path = join(dir, name);
+    const s = statSync(path, { throwIfNoEntry: false });
+    return `${name} ${s?.isFile() ? `${s.mtimeMs} ${readFileSync(path, 'utf8')}` : 'dir'}`;
+  });
+}
+
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'claudinho-doctor-')));
+  home = join(root, 'arturo-home');
+  bin = join(root, 'bin');
+  mkdirSync(home);
+  mkdirSync(bin);
+  for (const k of ENV) {
+    saved[k] = process.env[k];
+    delete process.env[k];
+  }
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+  process.env.PATH = bin;
+  process.env.XDG_CONFIG_HOME = join(home, '.config');
+  process.env.XDG_CACHE_HOME = join(home, '.cache');
+  outSpy.mockImplementation((s) => (writes.push(String(s)), true));
+  errSpy.mockImplementation(() => true);
+  fetchSpy.mockRejectedValue(new Error('doctor asked the network'));
+  vi.mocked(spawn).mockClear();
+  rpc.open.mockReset();
+  rpc.open.mockRejectedValue(new Error('Could not start Codex.'));
+});
+afterEach(() => {
+  outSpy.mockReset();
+  errSpy.mockReset();
+  for (const k of ENV) {
+    if (saved[k] === undefined) delete process.env[k];
+    else process.env[k] = saved[k];
+  }
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe('a machine where everything works', () => {
+  beforeEach(() => {
+    program('claudinho');
+    follow({ ...LIGA, also: ALSO });
+    for (const slug of ['mex.1', 'eng.1', 'esp.1']) snapshot(slug, { schedule: { index: [], updatedAt: ago(28), attemptedAt: ago(28), failures: 0, complete: true } });
+    claudeSettings({ enabledPlugins: PLUGIN });
+    cursorSettings({ statusLine: { type: 'command', command: '~/.cursor/claudinho-dev-prompt.sh' } });
+    put(join(home, '.cursor', 'claudinho-dev-prompt.sh'), '');
+    codex(registered());
+  });
+
+  it('prints the checklist whole, and exits 0', async () => {
+    const { text, ok } = await run();
+    expect(ok).toBe(true);
+    const lines = text.split('\n');
+    expect(lines[1]).toMatch(/^ {2}Claudinho \S+ · Node \d+\.\d+\.\d+ · \S+$/);
+    expect(lines.slice(3).join('\n')).toBe(
+      [
+        '  ✓ Following     Liga MX, with Guadalajara',
+        '                  also Tottenham Hotspur (Premier League), Osasuna (LALIGA)',
+        '  ✓ Scores        fixtures read from ESPN 28 min ago',
+        '  ✓ Claude Code   the plugin is on',
+        '  ✓ Cursor CLI    your own script: ~/.cursor/claudinho-dev-prompt.sh',
+        '                  (doctor does not run it)',
+        '  ✓ Codex CLI     the footer is set up',
+        '',
+        '  Status line now: ⚽ —',
+        '',
+        '  No problems found.',
+        '',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('only reads: no file changed, nothing asked of the network, no refresher started, Codex asked for its settings alone and let go', async () => {
+    const { request, close } = codex(registered());
+    const before = tree(root);
+    await run();
+    expect(tree(root)).toEqual(before);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(vi.mocked(spawn)).not.toHaveBeenCalled();
+    expect(request.mock.calls.map(([method]) => method)).toEqual(['config/read']);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('`--json` says the same: the versions, every row in order, the status line', async () => {
+    const { all } = await rows();
+    expect(all).toMatchObject({ ok: true, node: process.versions.node, platform: process.platform, line: '⚽ —' });
+    expect(all.checks.map((c) => [c.id, c.status])).toEqual([['following', 'ok'], ['scores', 'ok'], ['claude', 'ok'], ['cursor', 'ok'], ['codex', 'ok']]);
+    for (const c of all.checks) expect(Object.keys(c).every((k) => ['id', 'status', 'message', 'fix'].includes(k)), c.id).toBe(true);
+  });
+});
+
+describe('just installed', () => {
+  it('nothing is a problem: every row is `-`, the next step is said, and it exits 0', async () => {
+    program('claudinho');
+    program('claude');
+    const { text, ok } = await run();
+    expect(ok).toBe(true);
+    expect(text).toContain('  - Following     nothing yet\n                  → claudinho follow premier-league   (--list shows all 16)');
+    expect(text).toContain('  - Scores        nothing read yet');
+    expect(text).toContain('  - Claude Code   not set up   → claudinho init claude');
+    expect(text).toContain('  - Cursor CLI    not found');
+    expect(text).toContain('  - Codex CLI     not found');
+    expect(text).toContain('  No problems found. Next: choose what to follow.');
+    expect(text).not.toContain('Status line now');
+    expect((await rows()).all.line).toBeNull();
+  });
+
+  it('run through npx (no installed `claudinho`), every line it gives can be typed', async () => {
+    program('claudinho', join(root, '_npx', 'abc', 'node_modules', '.bin'));
+    process.env.PATH = [join(root, '_npx', 'abc', 'node_modules', '.bin'), bin].join(delimiter);
+    program('claude');
+    const { following, claude } = await rows();
+    expect(following?.fix).toBe('npx -y @claudinho/cli follow premier-league');
+    expect(claude?.fix).toBe('npm i -g @claudinho/cli');
+    expect((await run()).text).toContain('→ npm i -g @claudinho/cli   (then: claudinho init claude)');
+  });
+});
+
+describe('Following', () => {
+  it('the environment that wins over the saved choice is `!`, naming both', async () => {
+    follow(LIGA);
+    process.env.CLAUDINHO_COMPETITION = 'champions-league';
+    const { following } = await rows();
+    expect(following).toMatchObject({ status: 'warn', message: 'Champions League: CLAUDINHO_COMPETITION is set, and it wins over your saved choice (Liga MX, with Guadalajara)' });
+  });
+  it('the environment naming the saved competition is `!` only while it hides extra teams', async () => {
+    process.env.CLAUDINHO_COMPETITION = 'liga-mx';
+    follow(LIGA);
+    expect((await rows()).following?.status).toBe('ok');
+    follow({ ...LIGA, also: ALSO });
+    const { following } = await rows();
+    expect(following?.status).toBe('warn');
+    expect(following?.message).toContain('Osasuna (LALIGA)');
+  });
+  it('the environment with nothing saved is what is followed', async () => {
+    process.env.CLAUDINHO_COMPETITION = 'laliga';
+    expect((await rows()).following).toMatchObject({ status: 'ok', message: 'LALIGA CLAUDINHO_COMPETITION chooses it' });
+  });
+  it('a value that is no competition is `✗`, with the nearest one', async () => {
+    process.env.CLAUDINHO_COMPETITION = 'premier';
+    expect((await rows()).following).toEqual({ id: 'following', status: 'fail', message: 'CLAUDINHO_COMPETITION is "premier", which is no competition', fix: 'unset it, or use premier-league' });
+    process.env.CLAUDINHO_COMPETITION = 'zzzzzz';
+    expect((await rows()).following?.fix).toBe('unset it');
+  });
+  it.each([
+    ['not JSON', '{', /cannot be read as JSON/],
+    ['another version', JSON.stringify({ version: 2, competition: 'eng.1' }), /version/],
+    ['no competition it knows', JSON.stringify({ version: 1, competition: 'nope' }), /names no competition/],
+  ])('a saved choice that is lost (%s) is `✗`, with the file and the command that writes it again', async (_label, text, said) => {
+    follow(text);
+    const { following, all } = await rows();
+    expect(following).toMatchObject({ status: 'fail', fix: 'claudinho follow <competition>'.replace('claudinho', 'npx -y @claudinho/cli') });
+    expect(following?.message).toMatch(said);
+    expect(following?.message).toContain(join('~', '.config', 'claudinho', 'config.json'));
+    expect(all.ok).toBe(false);
+  });
+  it.skipIf(WIN)('a config file that is a link, or a folder, is `✗` too', async () => {
+    mkdirSync(join(home, '.config', 'claudinho'), { recursive: true });
+    symlinkSync(join(root, 'elsewhere.json'), join(home, '.config', 'claudinho', 'config.json'));
+    expect((await rows()).following?.message).toMatch(/link/);
+    rmSync(join(home, '.config', 'claudinho', 'config.json'));
+    mkdirSync(join(home, '.config', 'claudinho', 'config.json'));
+    expect((await rows()).following?.status).toBe('fail');
+  });
+  it('CLAUDINHO_TEAM over a saved team is `!`, and so is one that names no team; with no saved team it is said, and works', async () => {
+    follow(LIGA);
+    process.env.CLAUDINHO_TEAM = 'AME';
+    let { following } = await rows();
+    expect(following?.status).toBe('warn');
+    expect(following?.message).toBe('Liga MX CLAUDINHO_TEAM is set, and it wins over the saved team while it is.');
+    process.env.CLAUDINHO_TEAM = ' ';
+    ({ following } = await rows());
+    expect(following?.status).toBe('warn');
+    process.env.CLAUDINHO_TEAM = 'AME';
+    follow({ version: 1, competition: 'mex.1' });
+    ({ following } = await rows());
+    expect(following?.status).toBe('ok');
+  });
+  it('--competition answers for this command alone, and a value it does not know is the refusal every command gives', async () => {
+    follow(LIGA);
+    expect((await rows({ competition: 'laliga' })).following).toMatchObject({ status: 'ok', message: 'LALIGA --competition chooses it, for this command only' });
+    await expect(run({ competition: 'nope' })).rejects.toThrow(/nope/);
+  });
+});
+
+describe('Scores', () => {
+  const slice = (more: Record<string, unknown>) => ({ schedule: { index: [], attemptedAt: ago(5), failures: 0, complete: true, ...more } });
+  beforeEach(() => follow(LIGA));
+
+  it('several failed tries are `✗`, with their count, the last good one and the command that says what happened', async () => {
+    snapshot('mex.1', slice({ failures: 4, updatedAt: ago(185) }));
+    expect((await rows()).scores).toMatchObject({ status: 'fail', message: 'the last 4 tries to read the fixtures failed; the last good one was 3 h ago', fix: 'npx -y @claudinho/cli today' });
+  });
+  it('none ever good says so', async () => {
+    snapshot('mex.1', slice({ failures: 3 }));
+    expect((await rows()).scores?.message).toBe('the last 3 tries to read the fixtures failed; none has worked yet');
+  });
+  it('one failed try is `!`', async () => {
+    snapshot('mex.1', slice({ failures: 1, updatedAt: ago(70) }));
+    expect((await rows()).scores).toMatchObject({ status: 'warn', message: 'the last try to read the fixtures failed; the last good one was 1 h ago' });
+  });
+  it("an extra team's competition that fails is said, by its name", async () => {
+    follow({ ...LIGA, also: ALSO });
+    snapshot('mex.1', slice({ updatedAt: ago(28) }));
+    snapshot('eng.1', slice({ updatedAt: ago(28) }));
+    snapshot('esp.1', slice({ failures: 2, updatedAt: ago(28) }));
+    expect((await rows()).scores).toMatchObject({ status: 'fail', message: 'LALIGA: the last 2 tries to read the fixtures failed; the last good one was 28 min ago' });
+  });
+  it('a throttle is `!`, with the time it ends in the zone asked, whatever else is wrong; of any followed competition', async () => {
+    follow({ ...LIGA, also: ALSO });
+    snapshot('mex.1', slice({ failures: 4 }));
+    writeBackoffNote('espn', 'eng.1', NOW.getTime() + 20 * 60_000, NOW.getTime());
+    const { scores } = await rows({ tz: 'UTC' });
+    expect(scores?.status).toBe('warn');
+    expect(scores?.message.replace(/\u202f/g, ' ')).toBe('ESPN asked Claudinho to wait; it reads again after 8:20 PM');
+  });
+  it('a live read that just failed is `!`; one long past says nothing', async () => {
+    snapshot('mex.1', { ...slice({ updatedAt: ago(28) }), degraded: true, updatedAt: ago(2) });
+    expect((await rows()).scores).toMatchObject({ status: 'warn', message: 'the last read of the live scores failed, 2 min ago' });
+    snapshot('mex.1', { ...slice({ updatedAt: ago(28) }), degraded: true, updatedAt: ago(300) });
+    expect((await rows()).scores?.status).toBe('ok');
+  });
+  it('a snapshot no fixtures were read into, or of another format, is nothing read yet', async () => {
+    snapshot('mex.1');
+    expect((await rows()).scores).toEqual({ id: 'scores', status: 'off', message: 'nothing read yet' });
+    snapshot('mex.1', { version: 1 });
+    expect((await rows()).scores?.status).toBe('off');
+  });
+  it("the World Cup's fixtures are bundled: it never says when they were read", async () => {
+    follow({ version: 1, competition: 'fifa.world' });
+    snapshot('fifa.world');
+    expect((await rows()).scores).toEqual({ id: 'scores', status: 'ok', message: "the World Cup's fixtures come with Claudinho" });
+  });
+  it('a source that does not exist is `✗`', async () => {
+    process.env.CLAUDINHO_SOURCE = 'nope';
+    expect((await rows()).scores).toMatchObject({ status: 'fail', message: 'Unknown data source nope. Available: espn.' });
+  });
+  it.skipIf(WIN || process.getuid?.() === 0)('a folder for the saved scores that cannot be written is `✗`, found without writing', async () => {
+    const dir = join(home, '.cache', 'claudinho');
+    mkdirSync(dir, { recursive: true });
+    chmodSync(dir, 0o500);
+    try {
+      const { scores } = await rows();
+      expect(scores?.status).toBe('fail');
+      expect(scores?.message).toContain('~/.cache/claudinho');
+    } finally {
+      chmodSync(dir, 0o700);
+    }
+  });
+});
+
+describe('Claude Code', () => {
+  beforeEach(() => follow(LIGA));
+
+  it('what `init claude` writes, whole, is `✓`', async () => {
+    program('claudinho');
+    claudeSettings({ statusLine: STATUS, hooks: HOOK });
+    expect((await rows()).claude).toEqual({ id: 'claude', status: 'ok', message: 'the status line and the hook are set up' });
+  });
+  it('half of it is `!`', async () => {
+    program('claudinho');
+    claudeSettings({ statusLine: STATUS });
+    expect((await rows()).claude).toMatchObject({ status: 'warn', fix: 'claudinho init claude' });
+    claudeSettings({ hooks: HOOK });
+    expect((await rows()).claude).toMatchObject({ status: 'warn', fix: 'claudinho init claude' });
+  });
+  it('with no installed Claudinho behind it is `✗`: a runner’s own folder on the PATH is not an install', async () => {
+    const runner = join(root, '_npx', 'abc', 'node_modules', '.bin');
+    program('claudinho', runner);
+    process.env.PATH = [runner, bin].join(delimiter);
+    claudeSettings({ statusLine: STATUS, hooks: HOOK });
+    expect((await rows()).claude).toMatchObject({ status: 'fail', fix: 'npm i -g @claudinho/cli' });
+  });
+  it('the plugin and the status line both on is `!`: the score shows twice', async () => {
+    program('claudinho');
+    claudeSettings({ enabledPlugins: PLUGIN, statusLine: STATUS, hooks: HOOK });
+    expect((await rows()).claude).toEqual({ id: 'claude', status: 'warn', message: 'the plugin and the status line from `init claude` are both on, so the score shows twice', fix: 'claudinho init plugin' });
+  });
+  it('the plugin and the hook both on is `!`', async () => {
+    program('claudinho');
+    claudeSettings({ enabledPlugins: PLUGIN, hooks: HOOK });
+    expect((await rows()).claude).toMatchObject({ status: 'warn', fix: 'claudinho init plugin' });
+  });
+  it('the plugin and a status line of your own: `init plugin` would leave it, so it is not offered', async () => {
+    program('claudinho');
+    claudeSettings({ enabledPlugins: PLUGIN, statusLine: { type: 'command', command: 'npx -y @claudinho/cli prompt' } });
+    const { claude } = await rows();
+    expect(claude?.status).toBe('warn');
+    expect(claude?.fix).toMatch(/statusLine/);
+    expect(claude?.fix).not.toMatch(/init plugin/);
+  });
+  it('the plugin with no Claudinho to run is `✗`', async () => {
+    claudeSettings({ enabledPlugins: PLUGIN });
+    expect((await rows()).claude).toMatchObject({ status: 'fail', fix: 'npm i -g @claudinho/cli' });
+  });
+  it.skipIf(WIN)('the plugin finds one where the installers put it, off this PATH', async () => {
+    claudeSettings({ enabledPlugins: PLUGIN });
+    program('claudinho', join(home, '.volta', 'bin'));
+    expect((await rows()).claude?.status).toBe('ok');
+    rmSync(join(home, '.volta'), { recursive: true });
+    program('claudinho', join(home, '.nvm', 'versions', 'node', 'v22.1.0', 'bin'));
+    expect((await rows()).claude?.status).toBe('ok');
+  });
+  it.skipIf(WIN)('the plugin with a Claudinho too old for it is `✗`; a new enough one is `✓`', async () => {
+    const pkg = join(root, 'lib', 'node_modules', '@claudinho', 'cli');
+    put(join(pkg, 'dist', 'index.js'), '');
+    chmodSync(join(pkg, 'dist', 'index.js'), 0o755);
+    symlinkSync(join(pkg, 'dist', 'index.js'), join(bin, 'claudinho'));
+    claudeSettings({ enabledPlugins: PLUGIN });
+    put(join(pkg, 'package.json'), JSON.stringify({ name: '@claudinho/cli', version: '0.11.2' }));
+    const { claude } = await rows();
+    expect(claude).toMatchObject({ status: 'fail', fix: 'npm i -g @claudinho/cli@latest' });
+    expect(claude?.message).toContain('0.11.2');
+    for (const version of ['0.12.0', '0.19.0', '1.0.0']) {
+      put(join(pkg, 'package.json'), JSON.stringify({ name: '@claudinho/cli', version }));
+      expect((await rows()).claude?.status, version).toBe('ok');
+    }
+  });
+  it('a plugin turned off is not on, and another program’s status line is not ours', async () => {
+    program('claudinho');
+    claudeSettings({ enabledPlugins: { 'claudinho@claudinho': false }, statusLine: { type: 'command', command: 'starship prompt --token s3cret' } });
+    const { claude, all } = await rows();
+    expect(claude).toEqual({ id: 'claude', status: 'off', message: 'not set up; another status line is there' });
+    expect(JSON.stringify(all)).not.toContain('s3cret');
+  });
+  it('a settings file that is no JSON object is `✗`; hooks in another shape are `!`', async () => {
+    for (const text of ['{', '[]', 'null']) {
+      claudeSettings(text);
+      const { claude } = await rows();
+      expect(claude?.status, text).toBe('fail');
+      expect(claude?.message).toContain(join('~', '.claude', 'settings.json'));
+    }
+    claudeSettings({ hooks: { UserPromptSubmit: 'x' } });
+    expect((await rows()).claude?.status).toBe('warn');
+  });
+  it.skipIf(WIN)('a settings file that links to a file that is gone is `✗`', async () => {
+    mkdirSync(join(home, '.claude'), { recursive: true });
+    symlinkSync(join(root, 'dotfiles', 'settings.json'), join(home, '.claude', 'settings.json'));
+    expect((await rows()).claude).toMatchObject({ status: 'fail', message: 'its settings file links to a file that is gone: ~/.claude/settings.json' });
+  });
+});
+
+describe('Cursor CLI', () => {
+  beforeEach(() => follow(LIGA));
+
+  it('set up is `✓`; with no installed Claudinho behind it, `✗`', async () => {
+    cursorSettings({ statusLine: STATUS });
+    expect((await rows()).cursor).toEqual({ id: 'cursor', status: 'fail', message: 'its status line runs `claudinho prompt`, but no installed Claudinho was found (npx runs it once and leaves nothing behind)', fix: 'npm i -g @claudinho/cli' });
+    program('claudinho');
+    expect((await rows()).cursor).toEqual({ id: 'cursor', status: 'ok', message: 'the status line is set up' });
+  });
+  it.skipIf(WIN)('a Claudinho under nvm works here and may be blank there: `✓`, with the full command to paste, which the next run accepts', async () => {
+    const nvm = join(home, '.nvm', 'versions', 'node', 'v22.1.0', 'bin');
+    program('claudinho', nvm);
+    program('node', nvm);
+    process.env.PATH = nvm;
+    cursorSettings({ statusLine: STATUS });
+    const { cursor } = await rows();
+    const command = '~/.nvm/versions/node/v22.1.0/bin/node ~/.nvm/versions/node/v22.1.0/bin/claudinho prompt';
+    expect(cursor).toMatchObject({ status: 'ok', fix: `claudinho init-cursor-statusline --command "${command}"` });
+    // Never broken across lines: it is a line to paste.
+    expect((await run()).text).toContain(`→ claudinho init-cursor-statusline --command "${command}"\n`);
+    cursorSettings({ statusLine: { type: 'command', command } });
+    expect((await rows()).cursor?.status).toBe('ok');
+    rmSync(join(nvm, 'node'));
+    expect((await rows()).cursor).toMatchObject({ status: 'fail', fix: 'claudinho init cursor' });
+    expect((await rows()).cursor?.message).toContain('~/.nvm/versions/node/v22.1.0/bin/node');
+  });
+  it('a script of your own that is gone is `✗`; a command of your own is never printed', async () => {
+    program('claudinho');
+    cursorSettings({ statusLine: { type: 'command', command: '~/bin/claudinho-line.sh --key s3cret' } });
+    let { cursor, all } = await rows();
+    if (!WIN) expect(cursor).toMatchObject({ status: 'fail', message: 'its status line runs a file that is gone: ~/bin/claudinho-line.sh' });
+    expect(JSON.stringify(all)).not.toContain('s3cret');
+    cursorSettings({ statusLine: { type: 'command', command: 'TOKEN=s3cret claudinho prompt' } });
+    ({ cursor, all } = await rows());
+    expect(cursor).toMatchObject({ status: 'ok', message: 'a command of your own runs Claudinho (doctor does not run it)' });
+    expect(JSON.stringify(all)).not.toContain('s3cret');
+  });
+  it('found with no status line of ours is `-`', async () => {
+    program('claudinho');
+    cursorSettings({});
+    expect((await rows()).cursor).toEqual({ id: 'cursor', status: 'off', message: 'not set up', fix: 'claudinho init cursor' });
+  });
+});
+
+describe('Codex CLI', () => {
+  beforeEach(() => {
+    follow(LIGA);
+    program('claudinho');
+  });
+
+  it('not installed is `-`, and nothing is asked', async () => {
+    expect((await rows()).codex).toEqual({ id: 'codex', status: 'off', message: 'not found' });
+    expect(rpc.open).not.toHaveBeenCalled();
+  });
+  it('nothing registered is `-`', async () => {
+    codex();
+    expect((await rows()).codex).toEqual({ id: 'codex', status: 'off', message: 'not set up', fix: 'claudinho init codex' });
+  });
+  it('a Node, or a Claudinho, that is gone is `✗`, naming the file and the entry to delete', async () => {
+    codex({ ...registered(), command: join(home, 'gone', 'node') });
+    const { codex: row } = await rows();
+    expect(row).toMatchObject({ status: 'fail', message: `the footer runs a Node that is gone: ${join('~', 'gone', 'node')}` });
+    expect(row?.fix).toBe(`delete the claudinho-footer entry in ${join('~', '.codex', 'config.toml')}, then run: claudinho init codex`);
+    codex({ ...registered(), args: [join(home, 'gone', 'codex-footer.js')] });
+    expect((await rows()).codex?.message).toBe(`the footer runs a Claudinho that is gone: ${join('~', 'gone', 'codex-footer.js')}`);
+  });
+  it('one that runs another Claudinho than the installed one or this one is `!`', async () => {
+    if (WIN) return;
+    const pkg = join(root, 'lib', 'cli', 'dist');
+    put(join(pkg, 'index.js'), '');
+    chmodSync(join(pkg, 'index.js'), 0o755);
+    rmSync(join(bin, 'claudinho'));
+    symlinkSync(join(pkg, 'index.js'), join(bin, 'claudinho'));
+    codex({ ...registered(), args: [put(join(pkg, 'codex-footer.js'), '')] });
+    expect((await rows()).codex?.status).toBe('ok');
+    const other = put(join(home, 'old', 'codex-footer.js'), '');
+    codex({ ...registered(), args: [other] });
+    expect((await rows()).codex).toMatchObject({ status: 'warn', message: 'the footer runs another Claudinho than this one: ~/old/codex-footer.js' });
+  });
+  it('one that is there and off, or not whole, is `!` and `init codex` completes it', async () => {
+    codex(registered(), { feature: false });
+    expect((await rows()).codex).toMatchObject({ status: 'warn', fix: 'claudinho init codex' });
+    codex({ ...registered(), enabled: false });
+    expect((await rows()).codex).toMatchObject({ status: 'warn', fix: 'claudinho init codex' });
+  });
+  it('one that `init codex` would refuse is `!`, with its reason; so is a Codex too old for it', async () => {
+    codex({ ...registered(), disabled_tools: ['football_footer'] });
+    expect((await rows()).codex).toMatchObject({ status: 'warn', message: expect.stringContaining('disabled_tools') });
+    codex(registered(), { userAgent: 'codex/0.170.0' });
+    expect((await rows()).codex).toMatchObject({ status: 'warn', message: expect.stringContaining('0.170.0') });
+  });
+  it('a Codex that does not answer, or answers what cannot be read, is `!`, never a problem', async () => {
+    program('codex');
+    expect((await rows()).codex).toMatchObject({ status: 'warn', message: 'Codex did not answer, so its footer was not checked' });
+    const close = vi.fn(async () => {});
+    rpc.open.mockResolvedValue({ request: vi.fn(async () => { throw new Error('x'); }), close, info: {} });
+    expect((await rows()).codex?.status).toBe('warn');
+    expect(close).toHaveBeenCalledTimes(1);
+    rpc.open.mockResolvedValue({ request: vi.fn(async () => ({})), close, info: {} });
+    expect((await rows()).codex?.status).toBe('warn');
+  });
+});
+
+describe('the whole of it', () => {
+  /** A setup with each kind of problem, for the summary, the languages and the width. */
+  function broken(): void {
+    follow(LIGA);
+    snapshot('mex.1', { schedule: { index: [], updatedAt: ago(12), attemptedAt: ago(12), failures: 0, complete: true } });
+    claudeSettings({ enabledPlugins: PLUGIN, statusLine: STATUS });
+    cursorSettings({ statusLine: STATUS });
+    codex({ ...registered(), command: join(home, '.nvm', 'versions', 'node', 'v22.20.0', 'bin', 'node') });
+  }
+
+  it('the summary counts the problems and the things to look at, and a `✗` alone makes the exit nonzero', async () => {
+    broken();
+    const { text, ok } = await run();
+    expect(ok).toBe(false);
+    expect(text).toContain('  2 problems found, 1 thing to look at.');
+    program('claudinho');
+    codex(registered());
+    const warned = await run();
+    expect(warned.ok).toBe(true);
+    expect(warned.text).toContain('  No problems found, 1 thing to look at.');
+  });
+
+  it('never prints the home folder, in the text or the JSON', async () => {
+    broken();
+    for (const { text } of [await run(), await run({ json: true })]) {
+      expect(text).toContain('~');
+      expect(text).not.toContain('arturo-home');
+    }
+  });
+
+  it.each(['es', 'pt', 'fr'])('speaks %s in every row, with no English sentence and no hole left in one', async (lang) => {
+    broken();
+    const en = await run();
+    const { text } = await run({ lang });
+    expect(text).not.toMatch(/\{\w+\}|doctor\./);
+    const words = (s: string) => new Set(s.split('\n').map((l) => l.trim()).filter((l) => /[a-z]{3}.* .*[a-z]{3}/.test(l)));
+    const same = [...words(text)].filter((l) => words(en.text).has(l) && !/^(→|Claudinho)|~/.test(l));
+    expect(same).toEqual([]);
+  });
+
+  it('no line of prose is wider than the terminal; a command is never broken', async () => {
+    broken();
+    for (const lang of ['en', 'es', 'pt', 'fr']) {
+      for (const line of (await run({ lang })).text.split('\n')) if (!/[/\\]/.test(line)) expect(displayWidth(line), line).toBeLessThanOrEqual(80);
+    }
+  });
+});
+
+describe('the built binary', () => {
+  const env = () => ({ PATH: bin, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, '.config'), XDG_CACHE_HOME: join(home, '.cache'), NO_COLOR: '1', ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) });
+  it('exits 0 on a fresh machine and 1 with a `✗`, the JSON whole on stdout', () => {
+    if (!existsSync(CLI)) return;
+    expect(execFileSync(process.execPath, [CLI, 'doctor'], { encoding: 'utf8', env: env() })).toContain('No problems found.');
+    follow('{');
+    const r = spawnSync(process.execPath, [CLI, 'doctor', '--json'], { encoding: 'utf8', env: env() });
+    expect(r.status).toBe(1);
+    expect(JSON.parse(r.stdout).ok).toBe(false);
+    expect(r.stderr).toBe('');
+  });
+});
