@@ -464,7 +464,9 @@ function ownCommand(id: 'claude' | 'cursor', command: string, init: string, cli:
     const [path] = named(gone);
     return { id, status: 'fail', says: path ? [t('doctor.own.gone'), path] : [t('doctor.own.goneUnnamed')], fix: setUp(init, cli !== undefined, t) };
   }
-  const checked = (isPath(first) || !ownPath) && (runsSecond ? isPath(second) : isPath(first) || first === 'claudinho');
+  // A wrapper that is there (`/usr/bin/env claudinho`) says nothing of the Claudinho it is to find.
+  const run = runsSecond ? second : first;
+  const checked = (isPath(first) || !ownPath) && (isPath(run) ? RUNS_CLAUDINHO.test(run) : run === 'claudinho' && !runsSecond);
   const [script] = isPath(first) ? named(first) : [];
   return { id, status: checked ? 'ok' : 'warn', says: [script ? t('doctor.own.script', { path: script }) : t('doctor.own.command'), t('doctor.own.notRun')] };
 }
