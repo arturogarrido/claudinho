@@ -23,7 +23,7 @@
  */
 import { accessSync, constants, existsSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, delimiter, dirname, isAbsolute, join } from 'node:path';
+import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import {
   BUNDLE_COMPETITION,
   competitionLabel,
@@ -219,10 +219,12 @@ function barrierTo(folder: string): { at: string; denied: boolean } | undefined 
   }
 }
 
-/** Something in a folder's place: where a variable names the place, the variable is what to correct, never the file. */
-const inTheWay = (variable: string, t: Translator): Fix => ({
-  text: isAbsolute(process.env[variable] ?? '') ? t('doctor.fix.variable', { variable }) : t('doctor.fix.notFolder'),
-});
+/** Something in a folder's place, `at`: where a variable names it, or a place below it, the variable is what to correct, never the file. */
+function inTheWay(at: string, variable: string, t: Translator): Fix {
+  const value = process.env[variable] ?? '';
+  const named = isAbsolute(value) && `${resolve(value)}${sep}`.startsWith(`${at}${sep}`);
+  return { text: named ? t('doctor.fix.variable', { variable }) : t('doctor.fix.notFolder') };
+}
 
 /** A command that can be typed on this machine: through npx while no Claudinho is installed. */
 const typed = (command: string, installed: boolean): string => (installed ? command : command.replace(/^claudinho /, 'npx -y @claudinho/cli '));
@@ -259,7 +261,7 @@ function lostChoice({ read, t }: DoctorInput, installed: boolean): { says: strin
   if (read.read.kind !== 'none' || read.read.reason === 'absent') return undefined;
   const lost = t(LOST[read.read.reason]);
   const barrier = barrierTo(dirname(read.path));
-  if (barrier && !barrier.denied) return { says: [lost, shown(barrier.at)], fix: inTheWay('XDG_CONFIG_HOME', t) };
+  if (barrier && !barrier.denied) return { says: [lost, shown(barrier.at)], fix: inTheWay(barrier.at, 'XDG_CONFIG_HOME', t) };
   // Looked at only in a folder that can be looked in: elsewhere it would throw.
   const folder = !barrier && lstatSync(read.path, { throwIfNoEntry: false })?.isDirectory() === true;
   const first = barrier ? 'doctor.fix.folderFirst' : folder ? 'doctor.fix.delete' : undefined;
@@ -330,7 +332,7 @@ function scores({ cfg, t, now, also }: DoctorInput, installed: boolean): DoctorR
   }
   const dir = cacheDir();
   const barrier = barrierTo(dir);
-  if (barrier) return { id, status: 'fail', says: [t('doctor.scores.folder'), shown(barrier.denied ? dir : barrier.at)], fix: barrier.denied ? { text: t('doctor.fix.folder') } : inTheWay('XDG_CACHE_HOME', t) };
+  if (barrier) return { id, status: 'fail', says: [t('doctor.scores.folder'), shown(barrier.denied ? dir : barrier.at)], fix: barrier.denied ? { text: t('doctor.fix.folder') } : inTheWay(barrier.at, 'XDG_CACHE_HOME', t) };
   if (cfg.selection.kind !== 'selected') return { id, status: 'off', says: [t('doctor.scores.none')] };
   const at = now.getTime();
   const source = liveSourceLabel(cfg.source);
