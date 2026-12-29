@@ -320,7 +320,8 @@ and asks no score provider for anything. For the Codex row, with `codex` on your
 `codex app-server` and asks it for its settings; Codex may write in its own folder and contact its own servers, as it
 does whenever it starts. It never runs a statusline command or a
 hook of your own (one that `init` wrote and you added to is yours too), so it never says that one works: that is `-`, or `✗` when the statusline runs a file that is gone or
-cannot be run. Your home folder prints as `~`, so the answer can go in a bug report. `--json` gives the same answer to a
+cannot be run. Your home folder prints as `~` (a path that
+names you in another way, as its last part alone: `…/claudinho.sh`), so the answer can go in a bug report. `--json` gives the same answer to a
 program: `ok`, the versions, `checks` (each with `id`, `status`: `ok`, `warn`, `fail` or `off`, `message` and, when there
 is one, `fix`) and `line`, the statusline (null while nothing is followed), and `disclaimer`.
 

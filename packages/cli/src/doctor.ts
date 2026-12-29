@@ -10,11 +10,12 @@
  * `init codex` asks: what Codex does when it starts (its own files, its own
  * connections) is Codex's.
  *
- * A row's mark: `ok` works; `warn` is to look at (part of it does not work, or
- * doctor cannot tell); `fail` was set up and
- * is broken (the only mark that makes the exit nonzero); `off` is not set up,
- * or not checked (a command of the user's own), which is never a problem. It says only what it can know: where a program is,
- * never what a running editor sees.
+ * A row's mark: `ok` is set up, with nothing wrong that doctor sees; `warn` is
+ * to look at (part of it does not work, or doctor cannot tell); `fail` was set
+ * up and is broken (the only mark that makes the exit nonzero); `off` is not
+ * set up, or not checked (a command of the user's own), which is never a
+ * problem. It says only what it can know: where a program is, never what a
+ * running editor sees.
  *
  * What it prints is meant to be pasted in an issue: the home folder prints as
  * `~`, and of an editor's settings nothing is printed but where they are and
@@ -101,7 +102,11 @@ const MAX_MANIFEST_BYTES = 64 * 1024;
 
 // ---- This machine ----
 
-/** Text with the home folder as `~`, so what is pasted in an issue does not name the user. */
+/**
+ * Text with the home folder as `~`, so what is pasted in an issue does not name the user: in any letter case, and with
+ * doubled separators and `.` folders. Where the user's name is still a folder of it (a way there no spelling shows, as
+ * `/Users/Shared/../ana`), only its last part is kept, and not that when it is the name.
+ */
 export function tilde(text: string): string {
   const homes = new Set([homedir()]);
   try {
@@ -109,12 +114,20 @@ export function tilde(text: string): string {
   } catch {
     /* a home that is not there has one spelling */
   }
-  let said = text;
+  const literal = (name: string): string => name.normalize('NFC').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const between = '[\\\\/]+(?:\\.[\\\\/]+)*';
+  const end = `(?=[\\\\/"'\\s:]|$)`;
+  let said = text.normalize('NFC');
   for (const home of [...homes].filter((h) => h.length > 1).sort((a, b) => b.length - a.length)) {
-    const literal = home.replace(/[\\/]+$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    said = said.replace(new RegExp(`${literal}(?=[\\\\/"'\\s:]|$)`, WINDOWS ? 'gi' : 'g'), '~');
+    said = said.replace(new RegExp(home.split(/[\\/]+/).filter((part, i) => i === 0 || part).map(literal).join(between) + end, 'gi'), '~');
   }
-  return said;
+  // Past a leading `~` a folder of that name is no person's (nvm's `node`), unless `..` leads out of it.
+  if (said.startsWith('~') && !/[\\/]\.\.[\\/]/.test(said)) return said;
+  const names = [...homes].map((home) => basename(home)).filter(Boolean);
+  const person = new RegExp(`[\\\\/](${names.map(literal).join('|')})${end}`, 'i');
+  if (names.length === 0 || !person.test(said)) return said;
+  const last = said.split(/[\\/]+/).at(-1) ?? '';
+  return person.test(`/${last}`) ? '…' : `…/${last}`;
 }
 
 /** A path as a person reads it, on one line. */
@@ -134,11 +147,11 @@ function usable(path: string, mode: number): boolean {
   }
 }
 
-/** The first program of that name in these folders, as a shell finds it. */
+/** The first program of that name in these folders, as a shell finds it: `gone/../bin` is not `bin`, which `join` makes of it. */
 function findProgram(name: string, folders: readonly string[]): string | undefined {
   for (const folder of folders) {
     for (const file of fileNames(name)) {
-      const path = join(folder, file);
+      const path = `${folder.replace(/[\\/]+$/, '')}${sep}${file}`;
       if (usable(path, constants.X_OK)) return path;
     }
   }
@@ -620,7 +633,7 @@ async function codex({ t }: DoctorInput, cli: string | undefined): Promise<Docto
   if (look.kind === 'foreign') return { id, status: 'warn', says: [t('doctor.codex.foreign')], fix: replace };
   const { command, script } = look;
   const anew: Fix = look.refused ? why : { text: t('doctor.fix.codexEntry', { file }), command: init };
-  const nodeRuns = isAbsolute(command) ? usable(command, constants.X_OK) : findProgram(command.replace(/\.exe$/i, ''), pathFolders()) !== undefined;
+  const nodeRuns = isAbsolute(command) ? usable(command, constants.X_OK) : findProgram(WINDOWS ? command.replace(/\.exe$/i, '') : command, pathFolders()) !== undefined;
   if (!nodeRuns) return { id, status: 'fail', says: [t('doctor.codex.noNode'), shown(command)], fix: anew };
   if (!usable(script, constants.R_OK)) return { id, status: 'fail', says: [t('doctor.codex.noCli'), shown(script)], fix: anew };
   if (look.blocked) return { id, status: 'warn', says: [t('doctor.codex.blocked')], fix: look.ours ? why : replace };
