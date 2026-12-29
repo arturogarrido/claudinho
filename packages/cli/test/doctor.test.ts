@@ -1018,7 +1018,7 @@ describe('Codex CLI', () => {
     claudeSettings({ statusLine: { type: 'command', command: '/opt/k=s3cret/claudinho.sh' } });
     const { claude, all } = await rows();
     expect(JSON.stringify(all)).not.toContain('s3cret');
-    expect(claude?.status).toBe(WIN ? 'off' : 'fail');
+    expect(claude?.status).toBe('fail');
   });
   it.skipIf(WIN)('an installed Claudinho reached through a link and `..` is no crash', async () => {
     // `link/..` is the parent of where the link leads: only the system's own resolver follows it so.
