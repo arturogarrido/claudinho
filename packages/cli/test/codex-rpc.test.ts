@@ -32,6 +32,13 @@ describe('bounded native Codex config transport', () => {
     expect(child.kill).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
   });
+  it('a system with no file left to open gives a child with no pipes: it says so at once', async () => {
+    const child = Object.assign(new EventEmitter(), { kill: vi.fn() });
+    launch.mockReturnValue(child);
+    await expect(openCodexRpc()).rejects.toThrow(/Could not start Codex/);
+    child.emit('error', new Error('EMFILE')); // later, and heard by nobody else
+    expect(vi.getTimerCount()).toBe(0);
+  });
   it.each(['hang', 'malformed', 'oversized', 'spawn', 'exit'])('bounds and cleans up %s during initialization', async (failure) => {
     const child = processDouble(); launch.mockReturnValue(child);
     const opened = openCodexRpc();

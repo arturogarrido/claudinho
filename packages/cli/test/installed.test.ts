@@ -5,7 +5,13 @@
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+vi.mock('node:child_process', async (original) => {
+  const real = await original<typeof import('node:child_process')>();
+  return { ...real, spawn: vi.fn(real.spawn) };
+});
+import { spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { askVersion } from '../src/installed';
 
 const WIN = process.platform === 'win32';
@@ -60,4 +66,16 @@ describe('askVersion', () => {
     expect(await ask(installed("setInterval(() => process.stdout.write('x'.repeat(65536)), 1)"))).toBe('failed');
     expect(await ask(installed("require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { stdio: 'inherit' }).unref(); console.log('0.19.0')"))).toEqual({ version: '0.19.0' });
   }, 15_000);
+  it('a system that starts no program now says nothing of this one', async () => {
+    // With no file left to open, Node gives a child with no output at all; another refusal, it throws.
+    const child = Object.assign(new EventEmitter(), { kill: vi.fn() });
+    vi.mocked(spawn).mockReturnValueOnce(child as never);
+    const answer = askVersion('/x/claudinho', []);
+    child.emit('error', Object.assign(new Error('x'), { code: 'EMFILE' }));
+    expect(await answer).toBe('unknown');
+    vi.mocked(spawn).mockImplementationOnce(() => {
+      throw new Error('spawn UNKNOWN');
+    });
+    expect(await askVersion('/x/claudinho', [])).toBe('unknown');
+  });
 });
