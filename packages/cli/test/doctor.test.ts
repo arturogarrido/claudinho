@@ -1447,9 +1447,12 @@ describe('Codex CLI', () => {
     const other = put(join(home, 'old', 'codex-footer.js'), '');
     codex({ ...registered(), args: [other] });
     // What is no package of ours is not run.
-    installed.ask.mockClear();
-    expect((await rows()).codex).toMatchObject({ status: 'warn', message: 'the footer runs another Claudinho than this one' });
-    expect(installed.ask).toHaveBeenCalledTimes(1);
+    for (const manifest of [undefined, '{', 'null', '{"name":"another"}']) {
+      if (manifest !== undefined) put(join(home, 'package.json'), manifest);
+      installed.ask.mockClear();
+      expect((await rows()).codex, manifest).toMatchObject({ status: 'warn', message: 'the footer runs another Claudinho than this one' });
+      expect(installed.ask, manifest).toHaveBeenCalledTimes(1);
+    }
   });
   it('one that is there and off, or not whole, is `!` and `init codex` completes it', async () => {
     codex(registered(), { feature: false });

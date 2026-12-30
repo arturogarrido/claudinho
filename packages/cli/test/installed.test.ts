@@ -114,12 +114,14 @@ describe('askVersion', () => {
         vi.mocked(spawn).mockReturnValueOnce(child as never);
         const answer = askVersion('/x/claudinho', []);
         expect(vi.mocked(spawn).mock.lastCall?.[2]).toMatchObject({ stdio: ['ignore', 'pipe', 'ignore'] });
-        if (ends === 'floods') child.stdout.write('x'.repeat(65537));
+        if (ends === 'floods') for (const _ of [1, 2]) child.stdout.write('x'.repeat(65537));
         if (ends === 'exits') child.emit('exit', 0);
         await vi.advanceTimersByTimeAsync(ends === 'hangs' ? 5000 : 200);
         expect(await answer, ends).toBe(ends === 'hangs' ? 'unknown' : 'failed');
         expect(child.stdout.destroyed, ends).toBe(true);
         expect(child.kill, ends).toHaveBeenCalledTimes(ends === 'exits' ? 0 : 1);
+        child.emit('exit', null);
+        expect(vi.getTimerCount(), ends).toBe(0);
       }
     } finally {
       vi.useRealTimers();
