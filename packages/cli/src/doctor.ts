@@ -777,7 +777,7 @@ async function codex({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRo
   ]);
   if (footer === 'failed' || answer === 'failed') {
     // `init codex` asks this one's own the same before it registers it, and refuses one that does not start.
-    return { id, status: 'fail', says: [t('doctor.codex.noCli')], fix: script === own.args[0] && update !== why ? again() : update };
+    return { id, status: 'fail', says: [t('doctor.codex.noCli')], fix: script === own.args[0] ? again() : update };
   }
   if (footer === 'unknown' || answer === 'unknown') return { id, status: 'warn', says: [t('doctor.codex.unanswered')], fix: type('claudinho doctor', cli, t) };
   // Of this doctor's version or the installed one's it is as good as either, wherever it is.
