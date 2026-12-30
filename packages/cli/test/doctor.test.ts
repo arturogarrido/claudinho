@@ -130,7 +130,7 @@ function tree(dir: string): string[] {
 }
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'cdoctor-')));
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), 'cdoctor-'))); // on Windows, its long name
   home = join(root, 'arturo-home');
   bin = join(root, 'bin');
   mkdirSync(home);
