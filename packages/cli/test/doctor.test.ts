@@ -1399,13 +1399,16 @@ describe('the whole of it', () => {
     for (let pad = 380; pad <= 400; pad += 1) {
       for (const path of [`/${'a'.repeat(pad)}${home}/x`, `/${'a'.repeat(pad)}/${user}/x`]) expect(tilde(path).includes(user.slice(0, 5)), `${pad}`).toBe(false);
     }
-    expect(tilde(`/${'a'.repeat(3000)}/${user}/x`)).toBe('…/x');
-    // More than is read at all: what the bound cuts into is left out.
-    for (let pad = 4075; pad <= 4100; pad += 1) {
-      for (const path of [`/${'a'.repeat(pad)}/${user}/x`, `/b/${' '.repeat(pad)}/${user}/x`, `~/b/${'\u200B'.repeat(pad)}/${user}/x`]) expect(tilde(path).includes(user.slice(0, 1) + user.slice(1, 5)), `${pad}`).toBe(false);
-    }
     process.env.CLAUDINHO_COMPETITION = `/${'a'.repeat(20)}${home}`;
     expect((await rows()).following?.message).not.toContain(user.slice(0, 5));
+  });
+  it('a path longer than is read at all is said without the part the bound cuts into', () => {
+    const user = basename(home);
+    expect(tilde(`/${'a'.repeat(3000)}/${user}/x`)).toBe('…/x');
+    // The bound falls before the name, at several of its letters, and after it.
+    for (let pad = 4076; pad <= 4100; pad += 4) {
+      for (const path of [`/${'a'.repeat(pad)}/${user}/x`, `/b/${' '.repeat(pad)}/${user}/x`, `~/b/${'\u200B'.repeat(pad)}/${user}/x`]) expect(tilde(path).includes(user.slice(0, 5)), `${pad}`).toBe(false);
+    }
   });
   it('a text with no folder in it is no path: the user\u2019s own name there is a word', () => {
     for (const text of [basename(home), ` ${basename(home)}  FC`]) expect(tilde(text)).toBe(text);

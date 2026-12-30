@@ -72,7 +72,7 @@ describe('the option parser says the home folder as `~`, in every command', () =
     [['--config=HOME/x'], `error: unknown option '--config=${X}'\n`],
     [['HOME/x'], `error: unknown command '${X}'\n`],
     [['init', 'HOME/x'], `error: unknown command '${X}'\n`],
-    [['live', '--lang=--HOME/x'], `error: option '--lang <code>' argument '…${sep}x' is invalid. The value is missing.\n`],
+    [['live', '--lang=--HOME/x'], `error: option '--lang <code>' argument '…/x' is invalid. The value is missing.\n`],
     [['ambient', '--columns', 'HOME/x'], `error: option '--columns <n>' argument '${X}' is invalid. a positive integer\n`],
     [['ambient', '--columns', "it's 'HOME/x'"], `error: option '--columns <n>' argument 'it's '${X}'' is invalid. a positive integer\n`],
   ])('%j', async (words, expected) => {
