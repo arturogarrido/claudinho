@@ -1675,12 +1675,13 @@ describe('the whole of it', () => {
     }
   });
 
-  it('no line of prose is wider than the terminal; a command is never broken', async () => {
+  // Every width from 40 to 90, in parts: a slow disk makes one of all of them long.
+  it.each([40, 50, 60, 70, 80])('a command is never broken, whatever the terminal: from %i columns', async (from) => {
     broken(false);
     expect((await run()).text.split('\n').some((l) => l.includes('`claudinho prompt`'))).toBe(true);
     const columns = Object.getOwnPropertyDescriptor(process.stdout, 'columns');
     try {
-      for (let width = 40; width <= 90; width += 1) {
+      for (let width = from; width <= from + 10; width += 1) {
         Object.defineProperty(process.stdout, 'columns', { value: width, configurable: true });
         const { text } = await run();
         expect(text, String(width)).toContain('`claudinho prompt`');
@@ -1695,6 +1696,8 @@ describe('the whole of it', () => {
       if (columns) Object.defineProperty(process.stdout, 'columns', columns);
       else Reflect.deleteProperty(process.stdout, 'columns');
     }
+  });
+  it('no line of prose is wider than the terminal', async () => {
     broken();
     for (const lang of ['en', 'es', 'pt', 'fr']) {
       for (const failures of [0, 3]) {
