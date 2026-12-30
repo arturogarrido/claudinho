@@ -225,14 +225,22 @@ describe('the team list question: what `next` and `follow --team` ask after a mi
   });
 
   it('a list of another competition, or of none it names: the row says what it named', async () => {
-    for (const [slug, said] of [['esp.1', 'naming the league "esp.1", not eng.1'], [undefined, 'naming the league nothing, not eng.1']] as const) {
-      const r = await run(withList(() => json({ sports: [{ slug: 'soccer', leagues: [{ slug, teams: [] }] }] })));
+    const eng = { slug: 'eng.1', teams: [] };
+    const esp = { slug: 'esp.1', teams: [] };
+    for (const [leagues, said] of [
+      [[esp], 'names the league "esp.1", not eng.1'],
+      [[{ teams: [] }], 'names the league nothing, not eng.1'],
+      [[eng, esp], 'does not name one league'],
+      [[esp, eng], 'does not name one league'],
+      [[], 'does not name one league'],
+    ] as const) {
+      const r = await run(withList(() => json({ sports: [{ slug: 'soccer', leagues }] })));
       expect(row(r)?.verdict).toBe('changed');
       expect(row(r)?.detail).toContain(said);
     }
     // Its own list, refused for another reason, is not said to be another's.
     const own = await run(withList(() => json({ sports: [{ slug: 'soccer', leagues: [{ slug: 'eng.1', teams: 'nope' }] }] })));
-    expect(row(own)?.detail).not.toContain('naming the league');
+    expect(row(own)?.detail).not.toMatch(/names? (the|one) league/);
   });
 
   it('a bad list beside one that could not be seen is still red, and the row names the list', async () => {

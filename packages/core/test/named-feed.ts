@@ -6,8 +6,8 @@
  *
  * A test's hand-made payload used to leave that out. `namedFeed` wraps the test's fetch double and adds it, from the
  * competition the REQUEST names, as the provider does. It adds only what is missing: a payload that names a league
- * keeps the one it names, and a body with no key of a scoreboard or a standings document stays what
- * it is. A malformed list is named too: its test is about the list, not about the league.
+ * keeps the one it names, and a body that is no object stays what it is.
+ * An empty or malformed body is named too: its test is about what the body lacks, not about the league.
  */
 import measured from './fixtures/leagues.json';
 
@@ -29,10 +29,8 @@ export function named(url: string, body: unknown): unknown {
   if (!asked || !isRecord(body)) return body;
   const slug = decodeURIComponent(asked[1] as string);
   if (asked[2] === 'standings') {
-    const document = 'children' in body || (typeof body.name === 'string' && isRecord(body.season));
-    return document && body.uid === undefined ? { uid: leagueUid(slug), ...body } : body;
+    return body.uid === undefined ? { uid: leagueUid(slug), ...body } : body;
   }
-  if (!('events' in body || 'leagues' in body)) return body;
   const leagues = body.leagues ?? [];
   if (!Array.isArray(leagues) || leagues.length > 1) return body;
   const only: unknown = leagues.length === 0 ? {} : leagues[0];

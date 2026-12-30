@@ -9,9 +9,10 @@
  *   - a standings document states no slug. Its root `uid` is `s:600~l:<n>`
  *     (soccer, league n), and n is a written fact of the competition
  *     (`LEAGUE_NUMBER`). For a slug with no written number the most that can be
- *     shown is that n is a league's and no written competition's. A name that is
- *     no slug (`custom`: an adapter told only a base URL that ends in none) has
- *     no standings of its own.
+ *     shown is that n is a league's and no written competition's.
+ *
+ * A name that is no slug (`custom`: an adapter told only a base URL whose path
+ * ends in none) is no competition: no answer is its own, whatever league it names.
  *
  * The league an event or a child table repeats in its own `uid` is not read:
  * the answer's is what the request is compared with.
@@ -29,7 +30,7 @@ export function onlyOne(list: unknown): Record<string, unknown> | undefined {
 /** The one league of a `leagues` list, when it is `competition`'s; nothing for any other value. */
 export function ownLeague(leagues: unknown, competition: string): Record<string, unknown> | undefined {
   const league = onlyOne(leagues);
-  return league?.slug === competition ? league : undefined;
+  return isSlug(competition) && league?.slug === competition ? league : undefined;
 }
 
 const WRITTEN_NUMBERS: ReadonlySet<number> = new Set(Object.values(LEAGUE_NUMBER));

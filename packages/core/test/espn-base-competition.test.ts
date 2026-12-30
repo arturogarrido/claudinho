@@ -46,6 +46,10 @@ describe('the competition of a bare base URL', () => {
     // only `?` and `#` cut: another separator stays in the last segment
     [`${HOST}/eng.1&a=1`, 'custom'],
     [`${HOST}/eng.1;a`, 'custom'],
+    // a host is no path segment, though it has a slug's form
+    ['https://example.test', 'custom'],
+    ['https://example.test/', 'custom'],
+    ['https://example.test?a=1', 'custom'],
   ])('anything that is not a flat slug is custom: %j', (base, want) => {
     expect(competitionOf(base)).toBe(want);
   });

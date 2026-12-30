@@ -504,9 +504,8 @@ async function servedLists(core, competition, served, which) {
     }
     if (!Array.isArray(teams)) {
       // The adapter refuses another league's list; the row says whose it is.
-      const stated = part.json?.sports?.[0]?.leagues?.[0]?.slug;
-      const named = stated === competition ? '' : `, naming the league ${shown(stated)}, not ${competition}`;
-      return { problem: `the adapter refused what was served (${failure?.message ?? 'no reason given'})${named}${which(part)}` };
+      const league = leagueProblem(competition, part.json?.sports?.[0]?.leagues);
+      return { problem: `the adapter refused what was served (${failure?.message ?? 'no reason given'})${league ? `: ${league}` : ''}${which(part)}` };
     }
     if (core.fetchMeta(teams)?.complete !== true) {
       return { problem: `the adapter could not read every team (${teams.length} read)${which(part)}` };
@@ -538,6 +537,13 @@ const leagueUidOf = (core, competition) => {
   return number === undefined ? undefined : `s:600~l:${number}`;
 };
 
+/** Why a response's `leagues` are not this competition's one league, or nothing: a scoreboard's and a team list's alike. */
+function leagueProblem(competition, leagues) {
+  if (!Array.isArray(leagues) || leagues.length !== 1) return 'the response does not name one league';
+  if (leagues[0]?.slug !== competition) return `the response names the league ${shown(leagues[0]?.slug)}, not ${competition}`;
+  return undefined;
+}
+
 /**
  * A served scoreboard response with no `events` list, or that is not this
  * competition's, or nothing. The adapter compares the league's `slug`; its
@@ -550,8 +556,8 @@ function envelopeProblem(core, competition, parts) {
       return 'the response has no `events` list';
     }
     const { leagues } = part.json;
-    if (!Array.isArray(leagues) || leagues.length !== 1) return 'the response does not name one league';
-    if (leagues[0]?.slug !== competition) return `the response names the league ${shown(leagues[0]?.slug)}, not ${competition}`;
+    const league = leagueProblem(competition, leagues);
+    if (league) return league;
     const uid = leagueUidOf(core, competition);
     if (uid !== undefined && leagues[0].uid !== uid) return `the league's uid is ${shown(leagues[0].uid)}, not ${uid}`;
   }
