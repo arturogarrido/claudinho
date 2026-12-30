@@ -9,7 +9,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, delimiter, dirname, join } from 'node:path';
+import { basename, delimiter, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DISCLAIMER, displayWidth } from '@claudinho/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1105,7 +1105,7 @@ describe('Claude Code', () => {
     if (WIN) return;
     // Where the installed one does not start either, that one comes first, and nothing is deleted for it.
     answers('failed', 'failed');
-    expect((await rows()).codex).toMatchObject({ status: 'fail', fix: 'install @claudinho/cli@latest again with what installed it' });
+    expect((await rows()).codex).toMatchObject({ status: 'fail', fix: 'install @claudinho/cli@latest again with what installed it, then run: claudinho doctor' });
     // Through a link, Node runs what is beside the file itself.
     answers({ version: '0.19.0' });
     mkdirSync(join(root, 'far', 'links'));
@@ -1516,25 +1516,34 @@ describe('Codex CLI', () => {
     expect(await off()).toEqual(Array(3).fill('claudinho init codex'));
     expect(installed.registration, 'once a row').toHaveBeenCalledTimes(3);
     // Asked as the command would run once typed: with the terminal's whole PATH, a folder named from here included, and
-    // with no setting for a Node, which could have it write a profile. A project's folder on it can be the user's, or
-    // npx's own, gone by then: asked with it and without, and where the two differ nothing is kept.
+    // with no setting for a Node, which could have it write a profile. Never with npx's own folder, gone by then.
     const project = join(root, 'x', 'node_modules', '.bin');
+    const npx = join(root, '_npx', 'x', 'node_modules', '.bin');
     const typed = ['./tools', bin, './node_modules/.bin', ''];
-    process.env.PATH = [project, ...typed].join(delimiter);
+    const its = join(bin, WIN ? 'claudinho.cmd' : 'claudinho');
+    const asked = async (...path: string[]) => {
+      process.env.PATH = path.join(delimiter);
+      installed.registration.mockClear();
+      codex({ ...registered(), enabled: false });
+      const fix = (await rows()).codex?.fix;
+      return { fix, calls: installed.registration.mock.calls as unknown as [string, string[], Record<string, string>][] };
+    };
     vi.stubEnv('NODE_OPTIONS', '--cpu-prof');
-    installed.registration.mockClear();
-    expect(await off()).toEqual(Array(3).fill('claudinho init codex'));
-    const calls = installed.registration.mock.calls as unknown as [string, string[], Record<string, string>][];
-    expect(calls.slice(0, 2).map(([path, folders]) => [path, folders])).toEqual([[project, ...typed], typed].map((folders) => [join(bin, WIN ? 'claudinho.cmd' : 'claudinho'), folders]));
-    for (const [, , env] of calls) {
-      expect(env).toHaveProperty('HOME');
-      expect(env).not.toHaveProperty('NODE_OPTIONS');
-    }
-    vi.unstubAllEnvs();
+    vi.stubEnv('npm_config_user_agent', undefined);
+    const { fix, calls } = await asked(npx, project, ...typed);
+    expect([fix, calls.map(([path, folders]) => [path, folders])]).toEqual(['claudinho init codex', [[its, [project, ...typed]]]]);
+    expect(calls[0]?.[2]).toHaveProperty('HOME');
+    expect(calls[0]?.[2]).not.toHaveProperty('NODE_OPTIONS');
+    // A project's folder can be what npx, or another that runs a package, put there too: asked with it and without. One
+    // that is there twice was there before.
+    vi.stubEnv('npm_config_user_agent', 'npm/10.9.9');
+    expect((await asked(npx, project, ...typed)).calls.map(([, folders]) => folders)).toEqual([[project, ...typed], typed]);
+    expect((await asked(project, project, ...typed)).calls.map(([, folders]) => folders)).toEqual([[project, project, ...typed], [project, ...typed]]);
     for (const first of [project, './tools']) {
       installed.registration.mockImplementation(async (_: string, folders: string[]) => ({ ...registered(), ...(folders[0] === first ? { command: join(root, 'other', 'node') } : {}) }));
-      expect((await off()).every((fix) => fix?.startsWith('delete the claudinho-footer entry')), first).toBe(true);
+      expect((await asked(project, ...typed)).fix, first).toMatch(/^delete the claudinho-footer entry/);
     }
+    vi.unstubAllEnvs();
     process.env.PATH = bin;
     // The installed `claudinho` would write another entry (doctor run through npx, or with another Node): this one goes first.
     // The filter is the user's own.
@@ -1549,7 +1558,7 @@ describe('Codex CLI', () => {
     installed.ask.mockImplementation(async (at: string) => (at.startsWith(bin) ? 'unknown' : { version: '0.19.0' }));
     expect((await off()).every((fix) => fix?.includes('delete the claudinho-footer entry'))).toBe(true);
     rmSync(join(bin, WIN ? 'claudinho.cmd' : 'claudinho'));
-    expect(await off()).toEqual(goes.map((first) => `${first}npm i -g @claudinho/cli (then: claudinho init codex)`));
+    expect(await off()).toEqual(Array(3).fill('npm i -g @claudinho/cli (then: claudinho doctor)'));
     expect(installed.registration).not.toHaveBeenCalled();
   });
   it('an entry the installed `claudinho` would complete is not one to delete, whoever asks', async () => {
@@ -1563,13 +1572,41 @@ describe('Codex CLI', () => {
     expect((await rows()).codex?.status).toBe('ok');
     expect(installed.registration, 'only where something is to be completed').not.toHaveBeenCalled();
   });
-  it('an older installed one is updated first, which can move it (pnpm keeps a folder a version): its entry goes too', async () => {
-    installed.ask.mockResolvedValue({ version: '0.18.0' });
+  it('where the terminal would run another `claudinho`, a project\'s, nothing is known of its entry, and it is not run', async () => {
+    vi.stubEnv('npm_config_user_agent', undefined);
+    const project = join(root, 'x', 'node_modules', '.bin');
+    mkdirSync(project, { recursive: true });
+    codex({ ...registered(), enabled: false });
+    process.env.PATH = [project, bin].join(delimiter);
+    expect((await rows()).codex?.fix).toBe('claudinho init codex');
+    installed.registration.mockClear();
+    runnable(put(join(project, WIN ? 'claudinho.cmd' : 'claudinho'), ''));
+    expect((await rows()).codex?.fix).toMatch(/^delete the claudinho-footer entry in .*, then run: claudinho init codex$/);
+    process.env.PATH = [relative(process.cwd(), project), bin].join(delimiter);
+    expect((await rows()).codex?.fix).toMatch(/^delete /);
+    expect(installed.registration).not.toHaveBeenCalled();
+    expect(installed.ask.mock.calls.some(([path]) => String(path).includes(project))).toBe(false);
+    vi.unstubAllEnvs();
+  });
+  it('one to be installed first can write another entry then, or this one again: nothing is deleted before doctor looked again', async () => {
+    const entry = { ...registered(), env: { CLAUDINHO_TEAM: 'mex' } };
+    const states = [{ enabled: false }, { disabled_tools: ['football_footer'] }, { args: [join(root, 'gone', 'codex-footer.js')] }, { command: join(root, 'gone', 'node') }];
+    const program = join(bin, WIN ? 'claudinho.cmd' : 'claudinho');
+    const check = async (fix: string, why: string) => {
+      for (const own of states) {
+        codex({ ...entry, ...own });
+        expect((await rows()).codex?.fix, `${why} ${JSON.stringify(own)}`).toBe(fix);
+      }
+    };
+    const answers = (answer: unknown) => installed.ask.mockImplementation(async (at: string) => (at === program ? answer : { version: '0.19.0' }));
+    answers({ version: '0.18.0' });
+    await check('install @claudinho/cli@latest again with what installed it, then run: claudinho doctor', 'older');
     put(join(bin, 'node_modules', '@claudinho', 'cli', 'package.json'), '{}');
-    for (const own of [{ enabled: false }, { disabled_tools: ['football_footer'] }]) {
-      codex({ ...registered(), ...own });
-      expect((await rows()).codex?.fix, JSON.stringify(own)).toMatch(/^delete the claudinho-footer entry in .*, then run: npm i -g @claudinho\/cli@latest \(then: claudinho init codex\)$/);
-    }
+    await check('npm i -g @claudinho/cli@latest (then: claudinho doctor)', 'older');
+    answers('failed');
+    await check('npm i -g @claudinho/cli@latest (then: claudinho doctor)', 'does not start');
+    rmSync(program);
+    await check('npm i -g @claudinho/cli (then: claudinho doctor)', 'none');
     expect(installed.registration).not.toHaveBeenCalled();
   });
   it('what the user added to an entry is not lost without a word: its names, never its values', async () => {
