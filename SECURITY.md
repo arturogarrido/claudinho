@@ -224,7 +224,7 @@ on the `PATH` or, for the plugin, in the folders of (2), to know that it starts 
 (`packages/cli/src/installed.ts`): once, and once more for each editor that would run it another way (the plugin's folders,
 a folder off the `PATH`, the Node its full command names, and Codex's footer: the Node it is registered with and the program
 beside its provider, only where the entry starts them as `init codex` writes it and that package is `@claudinho/cli`). The provider itself
-is started once too, there and by `init codex` before it registers its own (`askFooter`): with that Node, no `NODE_*` variable, and one MCP
+is started too, there and by `init codex` before it registers its own, and `doctor` starts the one `init codex` would register (`askFooter`): with that Node, no `NODE_*` variable, and one MCP
 `initialize` on its standard input, which reads no setting and starts no program. Each is stopped after 5 seconds, its
 output read up to 64 KiB, and only a version taken from it. On Windows `claudinho` goes through the shell, with that
 constant text and never a path.

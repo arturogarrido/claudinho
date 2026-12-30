@@ -730,9 +730,13 @@ async function codex({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRo
   const silent: DoctorRow = { id, status: 'warn', says: [t('doctor.codex.silent')] };
   const { codexRegistration, isWhole, lookAtFooter } = await import('./codex/setup');
   const own = codexRegistration();
-  // An installation without its own provider has none to register: it is installed again first.
+  // `init codex` starts its own provider before it registers it: the one of the copy the terminal runs, where its path
+  // leads to one, else this one's. A copy whose provider does not start has none to register: it is installed again first.
+  const typed = cli && real(cli.path);
+  const provider = typed && basename(typed) === 'index.js' ? join(dirname(typed), 'codex-footer.js') : (own.args[0] ?? '');
+  const starts = isWhole({ ...own, args: [provider] }) && (await askFooter(own.command, provider, pathFolders())) !== 'failed';
   const again = (): Fix => setUp('claudinho init codex', cli && { ...cli, answer: 'failed' }, t);
-  const init = (text?: string): Fix => (isWhole(own) ? setUp('claudinho init codex', cli, t, text) : again());
+  const init = (text?: string): Fix => (starts ? setUp('claudinho init codex', cli, t, text) : again());
   const { CodexRejected, openCodexRpc } = await import('./codex/rpc');
   let look: ReturnType<typeof lookAtFooter>;
   try {
@@ -775,10 +779,7 @@ async function codex({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRo
     askFooter(command, script, pathFolders()),
     askVersion(join(dirname(real(script) ?? script), 'index.js'), pathFolders(), { node: command, env: nodeless() }),
   ]);
-  if (footer === 'failed' || answer === 'failed') {
-    // `init codex` asks this one's own the same before it registers it, and refuses one that does not start.
-    return { id, status: 'fail', says: [t('doctor.codex.noCli')], fix: script === own.args[0] ? again() : update };
-  }
+  if (footer === 'failed' || answer === 'failed') return { id, status: 'fail', says: [t('doctor.codex.noCli')], fix: update };
   if (footer === 'unknown' || answer === 'unknown') return { id, status: 'warn', says: [t('doctor.codex.unanswered')], fix: type('claudinho doctor', cli, t) };
   // Of this doctor's version or the installed one's it is as good as either, wherever it is.
   if (answer.version !== ownVersion() && !(typeof cli?.answer === 'object' && cli.answer.version === answer.version)) return { id, status: 'warn', says: [t('doctor.codex.other')], fix: update };
