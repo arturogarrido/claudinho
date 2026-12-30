@@ -1514,6 +1514,7 @@ describe('Codex CLI', () => {
       return fixes;
     };
     expect(await off()).toEqual(Array(3).fill('claudinho init codex'));
+    expect(installed.registration, 'once a row').toHaveBeenCalledTimes(3);
     // Asked as the command would run once typed: with the terminal's whole PATH, a folder named from here included, and
     // with no setting for a Node, which could have it write a profile. A project's folder on it can be the user's, or
     // npx's own, gone by then: asked with it and without, and where the two differ nothing is kept.
