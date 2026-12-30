@@ -13,7 +13,7 @@ vi.mock('node:child_process', async (original) => {
 });
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { askFooter, askSetup, askVersion, CLI_PACKAGE, installAgain, packageName } from '../src/installed';
+import { askFooter, askVersion, CLI_PACKAGE, installAgain, packageName } from '../src/installed';
 
 const WIN = process.platform === 'win32';
 const PATHS = [...(process.env.PATH ?? '').split(delimiter), dirname(process.execPath)];
@@ -105,15 +105,6 @@ describe('installAgain', () => {
     ['code/claudinho/packages/cli/dist', undefined],
   ])('%s', (folder, command) => {
     expect(installAgain(join(root, folder))).toBe(command);
-  });
-});
-
-describe('askSetup', () => {
-  it('asks the installed one for the entry it would write, however it was installed; one that refuses has none', async () => {
-    const setup = (script: string) => askSetup(installed(script), PATHS);
-    const PRINTS = "console.log('[features]\\ntui_extensions_statusline = true\\n\\n[mcp_servers.claudinho-footer]\\ncommand = 1')";
-    expect(await setup(`if (process.argv.slice(2).join(' ') === 'init codex --print') ${PRINTS}`)).toEqual({ version: 'printed' });
-    for (const script of ['process.exit(1)', `${PRINTS}; process.exitCode = 1`, "console.log('no')", '']) expect(await setup(script), script).toBe('failed');
   });
 });
 

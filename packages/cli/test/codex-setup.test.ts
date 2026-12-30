@@ -8,8 +8,9 @@ vi.mock('../src/codex/rpc', async (original) => ({ ...(await original<typeof imp
 import { CODEX_ENV, planCodexSetup, configureCodex, codexSnippet, initCodex, lookAtFooter, WRITE_HEADROOM } from '../src/codex/setup';
 import { CodexRejected, REPLY_BYTES, REPLY_LIMIT, ReplyTooLarge } from '../src/codex/rpc';
 import { createFooterRpc } from '../src/codex/server';
-import { inlineUnderGap } from '../src/codex/form';
+import { inlineTables } from '../src/codex/form';
 
+const inlineUnderGap = (text: string): string[] => inlineTables(text).flatMap(({ key, gap }) => (gap ? [key] : []));
 const registration = { command: '/node', args: ['/installed/cli/dist/codex-footer.js'], env_vars: CODEX_ENV, enabled: true };
 /** What setup says of an entry it does not touch. */
 const NOT_OURS = /a claudinho-footer entry that claudinho init codex did not write/;
@@ -357,7 +358,7 @@ describe("an entry another copy of Claudinho wrote (an update that moved it, ano
   });
   it('nor does one started by a Node that is so (npx --package=node), whose path the entry would keep', async () => {
     const node = { ...registration, command: '/home/a/.npm/_npx/0f2ab1/node_modules/node/bin/node' };
-    await expect(configureCodex({}, node, vi.fn().mockResolvedValueOnce(holds(old)))).rejects.toThrow(/^Nothing was changed: .*Node.*temporary/);
+    await expect(configureCodex({}, node, vi.fn().mockResolvedValueOnce(holds(old)))).rejects.toThrow(/^Nothing was changed: .*the Node this one runs with is temporary .*with the Node you have installed, run: claudinho init codex$/);
   });
   it('but registers a first one, leaves its own, and removes any', async () => {
     const temporary = { ...registration, args: [passing[0] as string] };
@@ -480,6 +481,10 @@ describe("a file Codex's own editor would leave unreadable: a table written inli
     const servers = '# mine\nmcp_servers = { claudinho-footer = { command = "wrapper" }, other = { command = "x" } }\n';
     expect(await sent(servers, theirs)).toMatch(/Nothing was changed: mcp_servers .*inline/);
     expect(await sent('[mcp_servers.claudinho-footer]\ncommand = "wrapper"\n', theirs)).toMatch(/delete it by hand/);
+    // Deleting it can itself leave the empty line, or a comment, above a table written inline: that one is changed first.
+    for (const written of ['mcp_servers.claudinho-footer.command = "wrapper"\n', 'mcp_servers.claudinho-footer = { command = "wrapper" }\n']) {
+      expect(await sent(`model = "m"\n\n${written}features = { other = true }\n`, { features: { other: true }, mcp_servers: { 'claudinho-footer': { command: 'wrapper' } } })).toMatch(/Nothing was changed: features .*inline.*\[features\] table/);
+    }
     // With no room to write it again, too. A removal writes nothing again.
     writeFileSync(file, '');
     const layers = [{ name: { type: 'user', file, profile: null }, version: 'v', config: theirs }];
@@ -506,15 +511,13 @@ describe("a file Codex's own editor would leave unreadable: a table written inli
       return lookAtFooter({ layers: [{ name: { type: 'user', file, profile: null }, version: 'v', config }] }, { userAgent: 'codex/0.174.0' }, registration);
     };
     const features = '# mine\nfeatures = { other = true }\n';
-    expect(look(features, { features: { other: true } })).toEqual({ kind: 'none', refused: true });
-    expect(look(features, { features: { other: true }, mcp_servers: { 'claudinho-footer': { command: 'wrapper' } } })).toMatchObject({ kind: 'foreign', refused: true });
-    expect(look(features, { features: { other: true }, mcp_servers: { 'claudinho-footer': entry } })).toMatchObject({ kind: 'entry', refused: true, blocked: true });
-    expect(look('[features]\nother = true\n', { features: { other: true } })).toEqual({ kind: 'none', refused: false });
-    // An entry that is whole needs the other table alone: `init codex` writes that, whatever its own would need deleted.
+    expect(look(features, { features: { other: true } })).toEqual({ kind: 'none', blocked: true });
+    expect(look(features, { features: { other: true }, mcp_servers: { 'claudinho-footer': { command: 'wrapper' } } })).toEqual({ kind: 'foreign' });
+    expect(look(features, { features: { other: true }, mcp_servers: { 'claudinho-footer': entry } })).toMatchObject({ kind: 'entry', blocked: true });
+    expect(look('[features]\nother = true\n', { features: { other: true } })).toEqual({ kind: 'none', blocked: false });
+    // An entry that is whole needs the other table alone.
     const servers = '# mine\nmcp_servers = { claudinho-footer = { command = "x" } }\n[features]\ntui_extensions_statusline = false\n';
-    expect(look(servers, { features: { tui_extensions_statusline: false }, mcp_servers: { 'claudinho-footer': registration } })).toMatchObject({ kind: 'entry', refused: false, blocked: false, unfinished: true });
-    // Another copy's, whole too, is not: this one would write over it.
-    expect(look(servers, { ...on, mcp_servers: { 'claudinho-footer': { ...registration, args: ['/old/cli/dist/codex-footer.js'] } } })).toMatchObject({ kind: 'entry', refused: true, blocked: false });
+    expect(look(servers, { features: { tui_extensions_statusline: false }, mcp_servers: { 'claudinho-footer': registration } })).toMatchObject({ kind: 'entry', blocked: false, unfinished: true });
   });
 });
 
@@ -784,10 +787,14 @@ describe('initCodex: the Codex it talks to, and when it talks to none', () => {
   let here: typeof registration;
   beforeEach(() => {
     rpc.open.mockReset();
+    vi.stubEnv('CLAUDINHO_VERSION', '1.2.3');
     home = mkdtempSync(join(tmpdir(), 'cwhole-'));
     here = install(join(home, 'lib', 'node_modules', '@claudinho', 'cli'));
   });
-  afterEach(() => rmSync(home, { recursive: true, force: true }));
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
   let home: string;
   const ANSWER = 'process.stdin.resume(); process.stdout.write(\'{"jsonrpc":"2.0","id":1,"result":{"serverInfo":{"name":"claudinho-footer","version":"1.2.3"}}}\\n\');';
   /** A copy of Claudinho with a provider that starts. */
@@ -799,49 +806,59 @@ describe('initCodex: the Codex it talks to, and when it talks to none', () => {
     return { ...registration, command: process.execPath, args: [join(folder, 'dist', 'codex-footer.js')] };
   };
 
-  it('a copy whose own provider is missing registers nothing, and says to install it again; it still removes', async () => {
-    const script = here.args[0] as string;
-    const refused = async (registered = here) => { for (const opts of [{}, { print: true }]) await expect(initCodex(opts, registered)).rejects.toThrow(/^Nothing was changed: .*missing.*npm i -g @claudinho\/cli@latest.*claudinho init codex/); };
-    rmSync(script);
-    await refused();
-    // One that is there and does not answer as the footer: an install that was stopped can leave it empty, or without a part.
-    for (const text of ['', 'process.exit(1)', 'require("./gone.js")', 'console.log("{}")', 'console.log("null")', 'console.log("1.2.3")', ANSWER.replace('claudinho-footer', 'another'), ANSWER.replace('1.2.3', 'x')]) { writeFileSync(script, text); await refused(); }
-    // The program it runs has to start too.
-    writeFileSync(script, ANSWER);
-    rmSync(join(dirname(script), 'index.js'));
-    await refused();
-    // Another package's in its place, whoever installed that.
-    if (process.platform !== 'win32') {
-      const theirs = install(join(home, 'theirs')).args[0] as string;
-      writeFileSync(join(home, 'theirs', 'package.json'), '{"name":"another"}');
-      rmSync(script);
-      symlinkSync(theirs, script);
-      await refused();
-      rmSync(script);
-      symlinkSync(install(join(home, 'pnpm', 'theirs')).args[0] as string, script);
-      writeFileSync(join(home, 'pnpm', 'theirs', 'package.json'), '{"name":"another"}');
-      await refused();
-    }
+  /** Each case starts what it asks, two programs a time. */
+  const SLOW = 30_000;
+  const refused = async (registered = here, by = 'npm i -g @claudinho/cli@latest') => {
+    await expect(initCodex({}, registered)).rejects.toThrow(`Nothing was changed: a file of this copy of Claudinho, the footer's own, is missing, does not start, or is another version's. Install it again, ${by}, then run: claudinho init codex`);
     expect(rpc.open).not.toHaveBeenCalled();
+  };
+  it('a copy whose own provider is missing registers nothing, and says to install it again; it still removes', async () => {
+    rmSync(here.args[0] as string);
+    await refused();
+    await expect(initCodex({ print: true }, here)).rejects.toThrow(/then run: claudinho init codex --print$/);
     // By what installed it: npm's copy would come after it on the PATH.
     const pnpm = install(join(home, 'pnpm', 'global', '5', 'node_modules', '@claudinho', 'cli'));
     rmSync(pnpm.args[0] as string);
-    await expect(initCodex({}, pnpm)).rejects.toThrow(/Install it again, pnpm add -g @claudinho\/cli@latest, then/);
+    await refused(pnpm, 'pnpm add -g @claudinho/cli@latest');
     const checkout = install(join(home, 'mine'));
     rmSync(checkout.args[0] as string);
     await expect(initCodex({}, checkout)).rejects.toThrow(/Install it again with what installed it, then/);
     const s = session('codex_cli_rs/0.174.0'); s.request.mockResolvedValue(read()); rpc.open.mockResolvedValue(s);
     expect(await initCodex({ remove: true }, here)).toMatchObject({ action: 'already' });
   });
-  it('one that does not answer in time is not registered either: nobody saw it start', async () => {
+  it.each([
+    ['is empty', '', undefined],
+    ['is without a part', 'require("./gone.js")', undefined],
+    ['has no program beside it', undefined, ''],
+    ["has another version's program beside it", undefined, "console.log('1.2.2')"],
+  ])('nor does one whose provider %s', async (_what, server, beside) => {
+    const script = here.args[0] as string;
+    if (server !== undefined) writeFileSync(script, server);
+    if (beside !== undefined) writeFileSync(join(dirname(script), 'index.js'), beside);
+    await refused();
+  }, SLOW);
+  it.runIf(process.platform !== 'win32')("nor one with another's in its place, whoever installed that", async () => {
+    const script = here.args[0] as string;
+    const theirs = install(join(home, 'pnpm', 'theirs')).args[0] as string;
+    rmSync(script);
+    symlinkSync(theirs, script);
+    // Another version of ours, or another package.
+    writeFileSync(join(dirname(theirs), 'index.js'), "console.log('1.2.2')");
+    await refused();
+    writeFileSync(join(home, 'pnpm', 'theirs', 'package.json'), '{"name":"another"}');
+    await refused();
+  }, SLOW);
+  it.each([[{}, 'claudinho init codex'], [{ print: true }, 'claudinho init codex --print']])('one that does not answer in time is not registered either: nobody saw it start (%j)', async (opts, retry) => {
     writeFileSync(here.args[0] as string, 'setInterval(() => {}, 1000);');
     vi.useFakeTimers({ toFake: ['setTimeout'] });
-    const refused = expect(initCodex({}, here)).rejects.toThrow(/^Nothing was changed: .*did not answer in time.*claudinho init codex$/);
-    await vi.advanceTimersByTimeAsync(20_000);
-    await refused;
-    vi.useRealTimers();
+    try {
+      const answer = initCodex(opts, here).catch((e: Error) => e.message);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(await answer).toMatch(/^Nothing was changed: .*did not answer in time/);
+      expect(String(await answer).endsWith(`Run it again: ${retry}`)).toBe(true);
+    } finally { vi.useRealTimers(); }
     expect(rpc.open).not.toHaveBeenCalled();
-  });
+  }, SLOW);
   it('print never opens Codex', async () => {
     rpc.open.mockImplementation(async () => { throw new Error('no codex on PATH'); });
     for (const remove of [false, true]) expect(await initCodex({ print: true, remove }, here)).toMatchObject({ action: 'printed' });

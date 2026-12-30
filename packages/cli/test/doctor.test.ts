@@ -18,8 +18,8 @@ const rpc = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock('../src/codex/rpc', async (original) => ({ ...(await original<typeof import('../src/codex/rpc')>()), openCodexRpc: rpc.open }));
 const setup = vi.hoisted(() => ({ registration: vi.fn() }));
 vi.mock('../src/codex/setup', async (original) => ({ ...(await original<typeof import('../src/codex/setup')>()), codexRegistration: setup.registration }));
-const installed = vi.hoisted(() => ({ ask: vi.fn(), footer: vi.fn(), setup: vi.fn() }));
-vi.mock('../src/installed', async (original) => ({ ...(await original<typeof import('../src/installed')>()), askVersion: installed.ask, askFooter: installed.footer, askSetup: installed.setup }));
+const installed = vi.hoisted(() => ({ ask: vi.fn(), footer: vi.fn() }));
+vi.mock('../src/installed', async (original) => ({ ...(await original<typeof import('../src/installed')>()), askVersion: installed.ask, askFooter: installed.footer }));
 vi.mock('node:child_process', async (original) => {
   const real = await original<typeof import('node:child_process')>();
   return { ...real, spawn: vi.fn(() => ({ unref: vi.fn(), on: vi.fn() })) };
@@ -109,6 +109,8 @@ function registered(): Entry {
   return { command: runnable(once(join(root, 'cli', 'bin', WIN ? 'node.exe' : 'node'))), args: [once(join(root, 'cli', 'dist', 'codex-footer.js'))], env_vars: [...CODEX_ENV], enabled: true };
 }
 
+/** The remark beside a command that may refuse. */
+const SAYS = 'it makes the change, or makes none and says what stops it';
 interface Row { id: string; status: string; message: string; fix?: string; note?: string }
 async function run(opts: RawGlobalOpts = {}): Promise<{ text: string; ok: boolean }> {
   writes = [];
@@ -155,8 +157,6 @@ beforeEach(() => {
   installed.footer.mockReset();
   // A footer answers as the program beside it does, unless a case says other.
   installed.footer.mockImplementation((node: string, script: string, folders: string[]) => installed.ask(join(dirname(existsSync(script) ? realpathSync(script) : script), 'index.js'), folders, { node }));
-  installed.setup.mockReset();
-  installed.setup.mockResolvedValue({ version: 'printed' });
   rpc.open.mockReset();
   rpc.open.mockRejectedValue(new Error('Could not start Codex.'));
   setup.registration.mockImplementation(registered);
@@ -1450,82 +1450,39 @@ describe('Codex CLI', () => {
     codex({ ...registered(), args: [join(home, 'dir', 'dist', 'codex-footer.js')] });
     expect((await rows()).codex?.status, 'Node starts what a folder names').toBe('warn');
   });
-  it("this one's own provider missing, or another's in its place, is mended by installing it again: `init codex` alone would write the same two paths", async () => {
+  it("what `init codex` would do is its own to say: one with no provider, or another's in its place, is sent there, and no more is foretold", async () => {
     const entry = registered();
     const provider = entry.args[0] as string;
     setup.registration.mockReturnValue(entry);
-    program('claudinho', join(root, 'lib', 'node_modules', '@claudinho', 'cli'));
-    process.env.PATH = [join(root, 'lib', 'node_modules', '@claudinho', 'cli'), bin].join(delimiter);
-    installed.setup.mockResolvedValue('failed');
     rmSync(provider);
-    const again = 'npm i -g @claudinho/cli@latest (then: claudinho init codex)';
     for (const more of [{}, { command: join(root, 'gone', 'node') }]) {
       codex({ ...entry, ...more });
       const { codex: row } = await rows();
-      expect(row?.status).toBe('fail');
-      expect(row?.fix).toBe(again);
+      expect(row).toEqual({ id: 'codex', status: 'fail', message: expect.any(String), fix: 'claudinho init codex' });
     }
     const theirs = put(join(root, 'theirs', 'dist', 'codex-footer.js'), '');
     put(join(root, 'theirs', 'package.json'), '{"name":"another"}');
     if (WIN) return;
     symlinkSync(theirs, provider);
     codex(entry);
-    installed.ask.mockClear();
-    const { codex: row } = await rows();
-    expect(row).toMatchObject({ status: 'warn', message: 'the footer is registered in a form Claudinho did not write, so it was not checked', fix: again });
-    // Where the terminal's is another copy, which has its own, that one refuses the entry too.
-    installed.setup.mockResolvedValueOnce({ version: 'printed' });
-    expect((await rows()).codex?.fix).toMatch(/^if it is not yours to keep, delete .*claudinho init codex$/);
-    expect(installed.ask.mock.calls.filter(([at]) => String(at).endsWith('index.js')), 'the program beside theirs is not run').toEqual([]);
-    codex(entry, { userAgent: 'codex/0.170.0 (x)' });
-    expect((await rows()).codex, 'where setup would refuse, that comes first').toMatchObject({ fix: 'claudinho init codex', note: expect.stringContaining('it changes noth') });
+    installed.footer.mockClear();
+    expect((await rows()).codex).toEqual({ id: 'codex', status: 'warn', message: 'the footer is registered in a form Claudinho did not write, so it was not checked', fix: 'claudinho init codex', note: SAYS });
+    expect(installed.footer, 'theirs is not run').not.toHaveBeenCalled();
   });
   it("the footer's own file is asked, as Codex starts it: one that does not answer is `✗`; one that answers is asked once, and nothing else is", async () => {
     const entry = registered();
     codex(entry);
     expect((await rows()).codex?.status).toBe('ok');
     expect(installed.footer.mock.calls).toEqual([[entry.command, entry.args[0], [bin]]]);
-    expect(installed.setup).not.toHaveBeenCalled();
     installed.footer.mockResolvedValue('failed');
     expect((await rows()).codex).toMatchObject({ status: 'fail', message: 'the footer runs a Claudinho that is gone or does not start', fix: 'claudinho init codex' });
     installed.footer.mockResolvedValue('unknown');
     expect((await rows()).codex).toMatchObject({ status: 'warn', message: 'the Claudinho the footer runs did not say its version, so it was not checked' });
   });
-  it('an installed one with no footer of its own to register is installed again first, wherever `init codex` would be typed', async () => {
-    const entry = registered();
-    const folder = join(root, 'lib', 'node_modules', '@claudinho', 'cli');
-    const path = program('claudinho', folder);
-    process.env.PATH = [folder, bin].join(delimiter);
-    const again = 'npm i -g @claudinho/cli@latest (then: claudinho init codex)';
-    const states = { none: undefined, off: { ...entry, enabled: false }, gone: { ...entry, args: [join(root, 'gone', 'node_modules', '@claudinho', 'cli', 'dist', 'codex-footer.js')] } };
-    for (const answer of ['failed', 'unknown', { version: 'printed' }]) {
-      installed.setup.mockResolvedValue(answer);
-      for (const [state, own] of Object.entries(states)) {
-        codex(own);
-        expect((await rows()).codex?.fix, `${state} ${JSON.stringify(answer)}`).toBe(answer === 'failed' ? again : 'claudinho init codex');
-      }
-    }
-    expect(installed.setup).toHaveBeenLastCalledWith(path, [folder, bin]);
-    // An entry of the user's own is still theirs to look at before it goes.
-    codex({ command: 'wrapper' });
-    for (const [answer, last] of [['failed', again], [{ version: 'printed' }, 'claudinho init codex']] as const) {
-      installed.setup.mockResolvedValue(answer);
-      expect((await rows()).codex?.fix).toMatch(/^if it is not yours to keep, delete the claudinho-footer entry in /);
-      expect((await rows()).codex?.fix?.endsWith(`: ${last}`), String((await rows()).codex?.fix)).toBe(true);
-    }
-    // One that is installed again anyway is not asked, nor is one where there is none.
-    installed.setup.mockClear();
-    codex();
-    installed.ask.mockResolvedValue({ version: '0.18.0' });
-    expect((await rows()).codex?.fix).toBe(again);
-    for (const one of [path, join(bin, WIN ? 'claudinho.cmd' : 'claudinho')]) rmSync(one);
-    expect((await rows()).codex?.fix).toBe('npm i -g @claudinho/cli (then: claudinho init codex)');
-    expect(installed.setup).not.toHaveBeenCalled();
-  });
   it('a config whose form would have `init codex` refuse is said before anybody types it', async () => {
     put(join(home, '.codex', 'config.toml'), '# mine\nfeatures = { other = true }\n');
     codex(undefined, { feature: false });
-    expect((await rows()).codex).toMatchObject({ status: 'warn', message: "one of Codex's settings, or its version, keeps the footer from working", fix: 'claudinho init codex', note: expect.stringContaining('it changes noth') });
+    expect((await rows()).codex).toMatchObject({ status: 'warn', message: "one of Codex's settings, or its version, keeps the footer from working", fix: 'claudinho init codex', note: SAYS });
   });
   it('nothing of what the settings run is printed: not a command, an address, nor a path', async () => {
     const editors = ['/opt/k=s3cret/claudinho.sh', '//s3cret@example.invalid/claudinho.sh', '/gone/s3cret/claudinho.sh', `${script(join(home, 's3cret', 'claudinho.sh'))} prompt`, 'node /gone/s3cret/claudinho.js'];
@@ -1638,29 +1595,30 @@ describe('Codex CLI', () => {
     rmSync(program);
     await check('npm i -g @claudinho/cli (then: claudinho init codex)', 'none');
   });
-  it('what the user added to an entry that goes is not lost without a word: its names, never its values', async () => {
+  it("an entry of the user's own is theirs: nobody is told to delete it, and the command says what it would take", async () => {
     for (const own of [{ cwd: root, env: { CLAUDINHO_TEAM: 's3cret' } }, { env: { PATH: '/x' } }, { command: 'wrapper' }]) {
       codex({ ...registered(), ...own });
-      expect((await rows()).codex?.fix, JSON.stringify(own)).toBe(`if it is not yours to keep, delete the claudinho-footer entry in ${join('~', '.codex', 'config.toml')} (note first what you added to it), then run: claudinho init codex`);
+      expect((await rows()).codex, JSON.stringify(own)).toMatchObject({ status: 'warn', fix: 'claudinho init codex', note: SAYS });
     }
   });
-  it('where a setting would have `init codex` refuse, what is gone is still said, and that it changes nothing', async () => {
+  it('where a setting would have `init codex` refuse, what is gone is still said, and that it may make no change', async () => {
     for (const gone of [{ command: join(root, 'gone', 'node') }, { args: [join(root, 'gone', 'dist', 'codex-footer.js')] }]) {
       codex({ ...registered(), ...gone, disabled_tools: ['football_footer'] });
-      expect((await rows()).codex).toMatchObject({ status: 'fail', fix: 'claudinho init codex', note: 'it changes nothing, and says what stops it' });
+      expect((await rows()).codex).toMatchObject({ status: 'fail', fix: 'claudinho init codex', note: 'it makes the change, or makes none and says what stops it' });
     }
   });
   it('one a Codex setting, another layer or an old Codex keeps from working is `!`; `init codex` says which, and nothing of the settings is printed; so where nothing is registered yet', async () => {
-    const blocked = { id: 'codex', status: 'warn', message: "one of Codex's settings, or its version, keeps the footer from working", fix: 'claudinho init codex', note: 'it changes nothing, and says what stops it' };
+    const blocked = { id: 'codex', status: 'warn', message: "one of Codex's settings, or its version, keeps the footer from working", fix: 'claudinho init codex', note: 'it makes the change, or makes none and says what stops it' };
     codex({ ...registered(), disabled_tools: ['football_footer', 's3cret'] });
     expect((await rows()).codex).toEqual(blocked);
     codex(registered(), { userAgent: 'codex/0.170.0' });
     expect((await rows()).codex).toEqual(blocked);
     codex(undefined, { userAgent: 'codex/0.170.0' });
     expect((await rows()).codex).toEqual(blocked);
-    // It sets nothing up, so nothing is installed for it.
-    installed.ask.mockResolvedValue('unknown');
-    expect((await rows()).codex?.fix).toBe('npx -y @claudinho/cli@latest init codex');
+    // It may set it up, so an installed one is what types it.
+    installed.ask.mockResolvedValue('failed');
+    expect((await rows()).codex).toMatchObject({ fix: expect.stringContaining('claudinho init codex'), note: SAYS });
+    expect((await rows()).codex?.fix).not.toContain('npx');
     installed.ask.mockResolvedValue({ version: '0.19.0' });
     codex(undefined, { project: { mcp_servers: { 'claudinho-footer': registered() } } });
     expect((await rows()).codex).toEqual(blocked);
@@ -1678,7 +1636,7 @@ describe('Codex CLI', () => {
       codex(entry);
       const { codex: row, all } = await rows();
       expect(row).toMatchObject({ status: 'warn', message: 'the footer is registered in a form Claudinho did not write, so it was not checked' });
-      expect(row?.fix).toMatch(/^if it is not yours to keep, delete the claudinho-footer entry in .*, then run: claudinho init codex$/);
+      expect(row?.fix).toBe('claudinho init codex');
       expect(JSON.stringify(all)).not.toContain('s3cret');
       expect((await run()).text).not.toContain('s3cret');
     }
@@ -1705,7 +1663,7 @@ describe('Codex CLI', () => {
       expect(JSON.stringify(all)).not.toContain('s3cret');
     }
   });
-  it('nothing is to be deleted while `init codex` would refuse to write it again', async () => {
+  it('nothing is said to be deleted, nor that it will work, while `init codex` would refuse to write it again', async () => {
     const other = { ...registered(), command: runnable(put(join(home, 'other', 'node'), '')) };
     const wrapper = { command: 'wrapper', args: [] };
     const moved = { ...registered(), args: [join(root, 'gone', 'dist', 'codex-footer.js')] };
@@ -1713,7 +1671,7 @@ describe('Codex CLI', () => {
       for (const more of [{ project: { features: { tui_extensions_statusline: false } } }, { userAgent: 'codex/0.170.0' }]) {
         codex(entry, more);
         expect((await rows()).codex?.fix).toBe('claudinho init codex');
-        expect((await run()).text).toContain('(it changes nothing, and says what stops it)');
+        expect((await run()).text).toContain('(it makes the change, or makes none and says what stops it)');
       }
     }
   });
@@ -1723,9 +1681,8 @@ describe('Codex CLI', () => {
     expect((await rows()).codex).toMatchObject({ status: 'warn', fix: 'claudinho init codex' });
     codex(registered(), large);
     expect((await rows()).codex?.status).toBe('ok');
-    // Another copy's would be written again, whole as it is.
     codex({ ...registered(), command: join(root, 'gone', 'node') }, large);
-    expect((await rows()).codex).toMatchObject({ status: 'fail', fix: 'claudinho init codex', note: 'it changes nothing, and says what stops it' });
+    expect((await rows()).codex).toMatchObject({ status: 'fail', fix: 'claudinho init codex' });
   });
   it('a Codex that refuses its own settings is not one that did not answer', async () => {
     program('codex');
@@ -1785,7 +1742,8 @@ describe('the whole of it', () => {
 
   it('never prints the home folder, in the text or the JSON', async () => {
     broken();
-    codex({ command: 'wrapper', args: [] });
+    codex({ command: join(home, 'wrapper'), args: [join(home, 'x')] });
+    writeFileSync(join(home, '.claude', 'settings.json'), '{');
     for (const { text } of [await run(), await run({ json: true })]) {
       expect(text).toContain('~');
       expect(text).not.toContain('arturo-home');
