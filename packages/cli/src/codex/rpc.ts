@@ -1,4 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
+import { inspectCommand, printCommands } from './typed';
 
 export type CodexRequest = (method: string, params: Record<string, unknown>) => Promise<unknown>;
 /** The bytes of one reply line (its newline excluded): each reply is bounded, never the session. */
@@ -17,7 +18,7 @@ export class CodexRejected extends Error {}
 /** A reply line over `REPLY_LIMIT`: the session stops, and nothing further is requested. */
 export class ReplyTooLarge extends Error {
   constructor() {
-    super('Codex config response exceeded the setup limit. No further changes were requested. To set up or remove the footer by hand, claudinho init codex --print (or --print --remove) prints the steps without starting Codex.');
+    super(`Codex config response exceeded the setup limit. No further changes were requested. To set up or remove the footer by hand, ${printCommands()} prints the steps without starting Codex.`);
     this.name = 'ReplyTooLarge';
   }
 }
@@ -54,7 +55,7 @@ export async function openCodexRpc() {
     kill();
   };
   const timer = setTimeout(() => fail(writing
-    ? 'Codex setup timed out during a config write; it may have completed. Inspect codex mcp get claudinho-footer and rerun setup to confirm.'
+    ? `Codex setup timed out during a config write; it may have completed. Inspect it with ${inspectCommand()}, then run the same command again, as you ran it, to confirm.`
     : 'Codex setup timed out. Check that codex app-server starts normally, then retry.'), TIMEOUT);
   child.on('error', () => fail(NOT_STARTED));
   // Node gives a child without pipes where the system had no file left to open.
