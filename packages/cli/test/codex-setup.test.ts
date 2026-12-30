@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -353,15 +353,57 @@ describe("an entry another copy of Claudinho wrote (an update that moved it, ano
     const mine = vi.fn().mockResolvedValueOnce(holds({ ...registration, enabled: false })).mockResolvedValueOnce(ok).mockResolvedValueOnce(installed);
     expect((await configureCodex({}, registration, mine)).message).not.toMatch(/another copy/);
   });
-  it('a command to type says to give it the CODEX_HOME this one had: without it, the next edits another config', async () => {
-    const taken = (command: string, script: string) => configureCodex({}, { ...registration, command, args: [script] }, vi.fn().mockResolvedValueOnce(holds(old))).catch((e: Error) => e.message);
-    const all = async () => [await taken('/node', passing[0] as string), await taken('/home/a/.npm/_npx/0f2ab1/node_modules/node/bin/node', '/installed/cli/dist/codex-footer.js'), (await configureCodex({ print: true, remove: true }, registration, vi.fn())).message];
-    try {
-      vi.stubEnv('CODEX_HOME', '/s3cret/profile');
-      for (const said of await all()) { expect(said).toMatch(/run: claudinho init codex( --remove)? \(with the same CODEX_HOME\)/); expect(said).not.toContain('s3cret'); }
-      vi.stubEnv('CODEX_HOME', '');
-      for (const said of await all()) { expect(said).toMatch(/run: claudinho init codex/); expect(said).not.toContain('same CODEX_HOME'); }
-    } finally { vi.unstubAllEnvs(); }
+  const HASH = 'k3v9q1zxw8m2n4b6c7d5f0g1hj';
+  const passing = [
+    `/home/a/.npm/_npx/0f2ab1/node_modules/@claudinho/cli/dist/codex-footer.js`,
+    `/home/a/.cache/pnpm/dlx/${HASH}/19a-3/node_modules/.pnpm/@claudinho+cli@1.0.0/node_modules/@claudinho/cli/dist/codex-footer.js`,
+    '/tmp/xfs-0f2ab1c3/dlx-4123/node_modules/@claudinho/cli/dist/codex-footer.js',
+    '/tmp/bunx-501-@claudinho/cli@latest/node_modules/@claudinho/cli/dist/codex-footer.js',
+    '/home/a/.bun/install/cache/.bunx-501/@claudinho/cli@latest/node_modules/@claudinho/cli/dist/codex-footer.js',
+    'C:\\Users\\a\\AppData\\Local\\npm-cache\\_npx\\0f2ab1\\node_modules\\@claudinho\\cli\\dist\\codex-footer.js',
+  ];
+  describe('a command to type next keeps what this one had', () => {
+    afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+    const NPX = passing[0] as string;
+    const said = (request: Parameters<typeof configureCodex>[2], as: Partial<typeof registration> = {}) => configureCodex({}, { ...registration, ...as }, request).then(() => 'no refusal', (e: Error) => e.message);
+    const large = () => Object.defineProperty(holds(old), REPLY_BYTES, { value: REPLY_LIMIT - WRITE_HEADROOM + 1 });
+    /** Every message that names one, by what it names. */
+    const PRINTS: [string, () => Promise<string>][] = [
+      ['init codex --print', () => said(vi.fn().mockResolvedValueOnce(large()))],
+      ['init codex --print (or --print --remove', async () => new ReplyTooLarge().message],
+      ['init codex --print (or --print --remove', () => said(vi.fn().mockResolvedValueOnce(read()).mockResolvedValueOnce(ok).mockRejectedValueOnce(new ReplyTooLarge()))],
+      ['init codex --print (or --print --remove', () => { vi.mocked(lookAtSmallFile).mockReturnValueOnce({ kind: 'grown', mtimeMs: 0 }); return said(vi.fn().mockResolvedValueOnce(read())); }],
+      ['init codex --remove', async () => (await configureCodex({ print: true, remove: true }, registration, vi.fn())).message.split('\n')[0] as string],
+    ];
+    /** These name the installed one, or Codex's own, whoever runs this. */
+    const OTHERS: [string, () => Promise<string>][] = [
+      ['run: claudinho init codex', () => said(vi.fn().mockResolvedValueOnce(holds(old)), { args: [NPX] })],
+      ['run: claudinho init codex', () => said(vi.fn().mockResolvedValueOnce(holds(old)), { command: '/home/a/.npm/_npx/0f2ab1/node_modules/node/bin/node' })],
+      ['codex mcp get claudinho-footer', () => said(vi.fn().mockResolvedValueOnce(holds(old)).mockResolvedValueOnce(ok).mockResolvedValueOnce(holds(old)))],
+    ];
+    it('a CODEX_HOME, which may be of this one command alone: without it the next looks at another config', async () => {
+      for (const [names, message] of [...PRINTS, ...OTHERS]) {
+        vi.stubEnv('CODEX_HOME', '/s3cret/profile');
+        const text = await message();
+        expect(text).toContain(names);
+        expect(text, names).toMatch(/[(;] ?with the same CODEX_HOME\)/);
+        expect(text).not.toContain('s3cret');
+        vi.stubEnv('CODEX_HOME', '');
+        expect(await message(), names).not.toContain('CODEX_HOME)');
+      }
+    });
+    it('npx: its claudinho is on the PATH of that one command', async () => {
+      for (const [names, message] of PRINTS) expect(await message()).toContain(`claudinho ${names}`);
+      const [node = '', , ...rest] = process.argv;
+      vi.spyOn(process, 'argv', 'get').mockReturnValue([node, '/home/a/.npm/_npx/0f2ab1/node_modules/.bin/claudinho', ...rest]);
+      for (const [names, message] of PRINTS) expect(await message()).toContain(`npx -y @claudinho/cli@latest ${names}`);
+    });
+    it('no other message spells one', () => {
+      for (const name of ['setup', 'rpc']) {
+        const code = readFileSync(new URL(`../src/codex/${name}.ts`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, '');
+        expect(code, name).not.toMatch(/init codex --|codex mcp get/);
+      }
+    });
   });
   it('a file Codex cannot read after its own edit is said as that, not as another setup', async () => {
     const request = vi.fn().mockResolvedValueOnce(holds(old)).mockResolvedValueOnce(ok).mockRejectedValueOnce(new CodexRejected('config/read'));
@@ -372,15 +414,6 @@ describe("an entry another copy of Claudinho wrote (an update that moved it, ano
     await expect(configureCodex({}, registration, request)).rejects.toThrow(/another setup may have run at the same time/);
   });
 
-  const HASH = 'k3v9q1zxw8m2n4b6c7d5f0g1hj';
-  const passing = [
-    `/home/a/.npm/_npx/0f2ab1/node_modules/@claudinho/cli/dist/codex-footer.js`,
-    `/home/a/.cache/pnpm/dlx/${HASH}/19a-3/node_modules/.pnpm/@claudinho+cli@1.0.0/node_modules/@claudinho/cli/dist/codex-footer.js`,
-    '/tmp/xfs-0f2ab1c3/dlx-4123/node_modules/@claudinho/cli/dist/codex-footer.js',
-    '/tmp/bunx-501-@claudinho/cli@latest/node_modules/@claudinho/cli/dist/codex-footer.js',
-    '/home/a/.bun/install/cache/.bunx-501/@claudinho/cli@latest/node_modules/@claudinho/cli/dist/codex-footer.js',
-    'C:\\Users\\a\\AppData\\Local\\npm-cache\\_npx\\0f2ab1\\node_modules\\@claudinho\\cli\\dist\\codex-footer.js',
-  ];
   it.each(passing)('a copy npx or the like runs once does not take it over, and says what to do: %s', async (script) => {
     const temporary = { ...registration, args: [script] };
     for (const entry of [old, registration]) {
