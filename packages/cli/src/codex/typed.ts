@@ -1,19 +1,14 @@
 /**
- * Setup's commands as a person can type them next. Two things of the command they ran are gone at the next: a
- * CODEX_HOME given to it alone (without it the next edits another config), and npx's `claudinho`, which is on the PATH
- * of that one command.
+ * How setup's messages name the command a person runs next. It is the one they ran, with a word added or taken out,
+ * and never spelled: npx puts its `claudinho` (its own copy, a project's, one off the PATH) in reach of that one
+ * command, and a CODEX_HOME given to it alone is gone at the next, which would edit another config.
  */
-import { CLI_PACKAGE, isTemporary } from '../installed';
+export const AGAIN = 'run the same command again, as you ran it';
+/** The steps to do by hand; a `--remove` stays, so those of a removal are a removal's. */
+export const WITH_PRINT = 'The same command, as you ran it, with --print added';
+export const WITHOUT_PRINT = 'run the same command, as you ran it, without --print';
 
-const homed = (): boolean => Boolean(process.env.CODEX_HOME);
-/** Beside a command: that it needs the same config folder. The folder itself is never printed. */
-export const sameHome = (): string => (homed() ? ' (with the same CODEX_HOME)' : '');
-/** Before `init codex`: the installed command, or npx where this copy is one it runs once. */
-const program = (): string => (isTemporary(process.argv[1] ?? '') ? `npx -y ${CLI_PACKAGE}@latest` : 'claudinho');
-
-/** `init codex` with these words, to type next. */
-export const setupCommand = (words: string): string => `${program()} init codex ${words}${sameHome()}`;
-/** The two that print the steps to do by hand. */
-export const printCommands = (): string => `${program()} init codex --print (or --print --remove${homed() ? '; with the same CODEX_HOME' : ''})`;
+/** Beside a command that is another than theirs. The folder itself is never printed. */
+export const sameHome = (): string => (process.env.CODEX_HOME ? ' (with the same CODEX_HOME)' : '');
 /** Codex's own, that shows the entry. */
 export const inspectCommand = (): string => `codex mcp get claudinho-footer${sameHome()}`;

@@ -41,11 +41,11 @@ footer's entry, or a table in it, is taken out and written again in one edit, an
 `features` itself is written so (where you would first delete an entry of your own, when either is inline at all). When install has to write, it refuses, writing nothing, if the config Codex returns leaves less than
 256 KiB under setup's 2 MiB read limit, so that the read-back fits (a config already as setup leaves it needs no write).
 Codex's own edit can still grow a config past it (for example when it rewrites
-stored hook approvals): setup then says the config is too large to read back and names `--print` and
-`--print --remove`. A `--profile` chosen when Codex starts is not a layer setup sees.
+stored hook approvals): setup then says the config is too large to read back, and that `--print` gives the steps by
+hand. A `--profile` chosen when Codex starts is not a layer setup sees.
 It does not alter the nine football MCP tools, register that server, or change the selected status line.
 `claudinho init codex --print` prints TOML to review and merge manually, without starting Codex or writing files;
-`--print --remove` names `claudinho init codex --remove` (it checks ownership), then prints the owned command and its
+`--print --remove` first says to run the same command without `--print` (it checks ownership), then prints the owned command and its
 args as a list, and the steps to remove it by hand: compare them with the `claudinho-footer` entry under `mcp_servers`
 (another copy of Claudinho writes a Node and the `codex-footer.js` of its own `@claudinho/cli`, with no `cwd`, and in `env` and `env_vars` nothing that starts it another way) in `$CODEX_HOME/config.toml` (by default `~/.codex/config.toml`; Codex may write a string in single quotes), then
 delete that entry alone, whichever TOML form it has. The steps run no Codex command: on Codex 0.171.0 to 0.173.x,
