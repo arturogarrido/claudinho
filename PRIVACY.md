@@ -156,7 +156,8 @@ no file of its own.
 
 `claudinho doctor` changes none of this: it reads the same Claude Code and Cursor CLI settings files, and asks
 `codex app-server` for Codex's settings when `codex` is on your PATH (starting it as `init codex` does), to say what is
-set up. It also runs the installed `claudinho --version` (and the footer's own, when one is registered, with its file started, as Codex does), which writes nothing and contacts nobody. Of those settings it prints only where the files are, and nothing of what they run; your home folder
+set up. It also runs the installed `claudinho --version` (and the footer's own, when one is registered, with its file started, as Codex does), and at times the installed
+`claudinho init codex --print`; these write nothing and contact nobody. Of those settings it prints only where the files are, and nothing of what they run; your home folder
 prints as `~`, and a path that names you in another way as its last part alone. Claudinho writes nothing and sends nothing.
 
 ## Data sharing and retention

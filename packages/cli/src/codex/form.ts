@@ -6,14 +6,44 @@
  * is TOML, so what is a key, a value and a text is told by TOML's own tokens, never by how a line looks.
  */
 
-/** A text (of many lines or one, by either quote), a comment, a line's end, a sign, spaces, or a word. */
-const TOKEN = /"""(?:[^"\\]+|\\[\s\S]|"(?!""))*"{3,5}|'''(?:[^']+|'(?!''))*'{3,5}|"(?:[^"\\\n]+|\\.)*"|'[^'\n]*'|#[^\n]*|\n|[[\]{}=.]|[^\S\n]+|[^\s"'#[\]{}=.]+/g;
+/** A comment, a line's end, a sign, spaces, or a word: every token but a text. */
+const TOKEN = /#[^\n]*|\n|[[\]{}=.]|[^\S\n]+|[^\s"'#[\]{}=.]+/y;
 
-/** A part of a key as TOML reads it, without its quotes. */
+/** Where the text that opens at a quote ends: one of many lines after its last quote, else its closing quote or its line. */
+function textEnd(text: string, from: number): number {
+  const quote = text.charAt(from);
+  const long = text.startsWith(quote.repeat(3), from);
+  const close = long ? quote.repeat(3) : quote;
+  let at = from + close.length;
+  while (at < text.length) {
+    if (quote === '"' && text[at] === '\\') at += 2;
+    else if (text.startsWith(close, at)) {
+      at += close.length;
+      // Up to two quotes of its own may stand before the three that close it.
+      for (let own = 0; long && own < 2 && text[at] === quote; own += 1) at += 1;
+      return at;
+    } else if (!long && text[at] === '\n') return at;
+    else at += 1;
+  }
+  return text.length;
+}
+
+/** The tokens of a TOML file, each character read once: no pattern goes over a text again, however it ends. */
+function* tokens(text: string): Generator<string> {
+  for (let at = 0; at < text.length; ) {
+    TOKEN.lastIndex = at;
+    const quoted = text[at] === '"' || text[at] === "'";
+    const end = quoted ? textEnd(text, at) : at + (TOKEN.exec(text)?.[0].length ?? 1);
+    yield text.slice(at, end);
+    at = end;
+  }
+}
+
+/** A part of a key as TOML reads it, without its quotes; a tab, a line's end and the like are a space, which no key looked for has. */
 function part(token: string): string {
   if (token.startsWith("'")) return token.slice(1, -1);
   if (!token.startsWith('"')) return token;
-  return token.slice(1, -1).replace(/\\(?:x(.{2})|u(.{4})|U(.{8})|(.))/g, (_all, x?: string, u?: string, long?: string, one?: string) => one ?? String.fromCodePoint(Number.parseInt(x ?? u ?? long ?? '', 16)));
+  return token.slice(1, -1).replace(/\\(?:x(.{2})|u(.{4})|U(.{8})|(.))/g, (_all, x?: string, u?: string, long?: string, one?: string) => (one === undefined ? String.fromCodePoint(Number.parseInt(x ?? u ?? long ?? '', 16)) : /["\\]/.test(one) ? one : ' '));
 }
 
 /** The tables written inline right under a comment or an empty line, each by its whole key. */
@@ -25,7 +55,7 @@ export function inlineUnderGap(text: string): string[] {
   let key: string[] = [];
   let at: 'key' | 'header' | 'equals' | 'value' = 'key';
   let depth = 0;
-  for (const [token] of text.matchAll(TOKEN)) {
+  for (const token of tokens(text)) {
     if (token === '\n') {
       if (depth > 0) continue;
       if (at === 'header') table = key;

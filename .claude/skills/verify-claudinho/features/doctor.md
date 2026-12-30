@@ -4,8 +4,8 @@
 
 Checks the setup on this machine, a row each for what you follow, the saved scores, Claude Code, Cursor CLI and Codex
 CLI, with what to type where a row is not right, then, once something is followed, the statusline as it reads now. It
-writes nothing itself: no request to a score provider, no refresher. It runs the installed `claudinho --version`
-and the footer's own. With `codex` on PATH it starts `codex app-server`,
+writes nothing itself: no request to a score provider, no refresher. It runs the installed `claudinho --version`,
+the footer's own and its server, and, before it names `claudinho init codex`, the installed one's `--print`. With `codex` on PATH it starts `codex app-server`,
 which may write in Codex's own folder.
 
 ## How a user reaches it

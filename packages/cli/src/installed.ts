@@ -11,20 +11,26 @@ import { basename, delimiter, dirname, join, sep } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { stopProgram } from './codex/rpc';
 import { real } from './home';
-import { readSmallFile } from './paths';
+import { lookAtSmallFile } from './paths';
 
 /** The name of the package this program is. */
 export const CLI_PACKAGE = '@claudinho/cli';
 /** A manifest of ours is a few KiB. */
 const MAX_MANIFEST_BYTES = 64 * 1024;
 
-/** The name of the package in a folder, by its manifest; undefined where none says one. */
+/**
+ * The name of the package in a folder, by its manifest; undefined where there is none, or it says none; empty, which is
+ * nobody's, for one that is there and cannot be read whole: what it says is not known, and a folder above does not say it.
+ */
 export function packageName(folder: string): string | undefined {
+  const file = lookAtSmallFile(join(folder, 'package.json'), MAX_MANIFEST_BYTES);
+  if (file.kind === 'absent') return undefined;
+  if (file.kind !== 'read') return '';
   try {
-    const manifest = JSON.parse(readSmallFile(join(folder, 'package.json'), MAX_MANIFEST_BYTES)?.toString('utf8') ?? 'null') as { name?: unknown } | null;
+    const manifest = JSON.parse(file.bytes.toString('utf8').replace(/^\uFEFF/, '')) as { name?: unknown } | null;
     return typeof manifest?.name === 'string' ? manifest.name : undefined;
   } catch {
-    return undefined;
+    return '';
   }
 }
 
@@ -46,7 +52,9 @@ export function packageOf(file: string): string | undefined {
 
 /** What an installer names its own folders, below the home folder or anywhere: the one that left a program there. */
 const INSTALLERS: ReadonlyArray<readonly [RegExp, string]> = [
-  // First: npm's own folder can be in another's (a Node that pnpm or Volta installed).
+  // Volta keeps a package it installed in npm's own form.
+  [/[\\/]tools[\\/]image[\\/]packages[\\/]/i, 'volta install'],
+  // Then npm: its own folder can be in another's (a Node that pnpm or Volta installed).
   [/[\\/]lib[\\/]node_modules[\\/]@claudinho[\\/]|[\\/]Roaming[\\/]npm[\\/]/i, 'npm i -g'],
   [/[\\/]\.?volta[\\/]/i, 'volta install'],
   [/[\\/]\.bun[\\/]/i, 'bun add -g'],
@@ -117,26 +125,44 @@ interface How {
  * Its version: the same `claudinho --version` a person types, which reads no setting, asks no one and writes nothing,
  * with these folders as its PATH (its Node is found there).
  */
-export function askVersion(path: string, folders: readonly string[], { node, env: given = process.env, timeout = TIMEOUT_MS }: How = {}): Promise<Answer> {
+export const askVersion = (path: string, folders: readonly string[], how: How = {}): Promise<Answer> => askInstalled(path, ['--version'], versionLine, folders, how);
+
+/**
+ * Whether the `claudinho` of the terminal has a footer to register: it is asked for the entry it would write
+ * (`claudinho init codex --print`), whatever its installer left on the PATH. It starts its own footer once to answer,
+ * and neither Codex nor its config is touched. `failed` where it has none.
+ */
+export const askSetup = (path: string, folders: readonly string[]): Promise<Answer> =>
+  askInstalled(path, ['init', 'codex', '--print'], (lines) => (lines.includes('[mcp_servers.claudinho-footer]') ? 'printed' : undefined), folders, { timeout: 2 * TIMEOUT_MS });
+
+/** Ask a program with constant words, and read its answer. */
+function askInstalled(path: string, words: readonly string[], version: Question['version'], folders: readonly string[], { node, env: given = process.env, timeout = TIMEOUT_MS }: How): Promise<Answer> {
   // Windows runs a `.cmd` through its shell alone, where a path would be read again (`%`, `&`): the constant text
-  // `claudinho --version` enters it, and the program's folder comes first, before the folder this runs in.
+  // `claudinho` and its words enter it, and the program's folder comes first, before the folder this runs in.
   const shell = process.platform === 'win32' && node === undefined;
   // Of two spellings of PATH there, Node hands on the first by its letters, which is this one. A shell's coverage
   // folder it hands on to every child, which would write in it, unless it is named here as none.
   const env: NodeJS.ProcessEnv = { ...given, PATH: (shell ? [dirname(path), ...folders] : folders).join(delimiter), NODE_V8_COVERAGE: undefined, ...(shell ? { NoDefaultCurrentDirectoryInExePath: '1' } : {}) };
-  const [command, args] = node === undefined ? [shell ? 'claudinho' : path, ['--version']] : [node, [path, '--version']];
-  return ask(command, args, { env, shell, timeout, version: versionLine });
+  const [command, args] = node === undefined ? [shell ? 'claudinho' : path, words] : [node, [path, ...words]];
+  return ask(command, args, { env, shell, timeout, version });
 }
 
 /**
- * The version of a footer's own file, asked as Codex starts it: with its Node, none of this environment's settings for a
- * Node, and the first words of a client, which read no setting and start nothing. It ends once its input does.
+ * The version of a footer: of the program its server runs, the one beside it. Both have to start, each asked as Codex
+ * starts the server: with its Node, and none of this environment's settings for a Node. The server hears the first words
+ * of a client, which read no setting and start nothing, and ends once its input does.
  */
-export const askFooter = (node: string, script: string, folders: readonly string[], timeout = TIMEOUT_MS): Promise<Answer> =>
-  ask(node, [script], { env: { ...nodeless(), PATH: folders.join(delimiter), NODE_V8_COVERAGE: undefined }, shell: false, timeout, input: `${HELLO}\n`, version: footerVersion });
+export async function askFooter(node: string, script: string, folders: readonly string[], timeout = TIMEOUT_MS): Promise<Answer> {
+  const env = nodeless();
+  const [server, program] = await Promise.all([
+    ask(node, [script], { env: { ...env, PATH: folders.join(delimiter), NODE_V8_COVERAGE: undefined }, shell: false, timeout, input: `${HELLO}\n`, version: footerVersion }),
+    askVersion(join(dirname(real(script) ?? script), 'index.js'), folders, { node, env, timeout }),
+  ]);
+  return server === 'failed' || program === 'failed' ? 'failed' : server === 'unknown' ? server : program;
+}
 
 /** This environment with none of its settings for a Node: as Codex hands it to the footer. */
-export const nodeless = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^NODE_/i.test(name)));
+const nodeless = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^NODE_/i.test(name)));
 
 interface Question {
   readonly env: NodeJS.ProcessEnv;
