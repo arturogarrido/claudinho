@@ -50,22 +50,18 @@ describe('askVersion', () => {
   it.each(['a b', '100%Dev', '%PATH%', 'Apps$', "o'neil", 'a&b', 'a(x)', 'a^b!'])('in a folder named %s', async (folder) => {
     expect(await ask(installed("console.log('0.19.0')", folder))).toEqual({ version: '0.19.0' });
   });
-  it('a script is run with the Node named, and the settings and the folder it is given', async () => {
+  it('a script is run with the Node named, and the variables it is given', async () => {
     const folder = join(root, "a %b' &c");
     mkdirSync(folder);
     const script = join(folder, 'index.cjs');
-    writeFileSync(script, "console.log(process.argv[2] === '--version' && process.env.CLAUDINHO_TEAM === 'own' && !process.env.NODE_OPTIONS ? (process.cwd().endsWith('&c') ? '1.19.0' : '0.19.0') : '9.9.9')");
+    writeFileSync(script, "console.log(process.argv[2] === '--version' && process.env.CLAUDINHO_TEAM === 'own' && !process.env.NODE_OPTIONS ? '0.19.0' : '9.9.9')");
     vi.stubEnv('NODE_OPTIONS', '--no-warnings');
     const node = process.execPath;
     expect(await askVersion(script, PATHS, { node })).toEqual({ version: '9.9.9' });
-    const { NODE_OPTIONS: _, ...rest } = process.env;
-    const env = { ...rest, CLAUDINHO_TEAM: 'own' };
-    expect(await askVersion(script, PATHS, { node, env })).toEqual({ version: '0.19.0' });
-    expect(await askVersion(script, PATHS, { node, env, cwd: folder })).toEqual({ version: '1.19.0' });
+    const { NODE_OPTIONS: _, ...env } = process.env;
+    expect(await askVersion(script, PATHS, { node, env: { ...env, CLAUDINHO_TEAM: 'own' } })).toEqual({ version: '0.19.0' });
     vi.unstubAllEnvs();
     expect(await askVersion(join(folder, 'gone.js'), PATHS, { node })).toBe('failed');
-    // It cannot start in a folder that is gone, or that is a file.
-    for (const cwd of [join(folder, 'gone'), script]) expect(await askVersion(script, PATHS, { node, cwd }), cwd).toBe('failed');
   });
   it('one that ends without a version has failed: its package is gone, or it is another program', async () => {
     for (const script of ["require('./gone.cjs')", 'process.exit(1)', '', "console.log('hello')", "console.log('version 1')", "console.log('node 22.1.0')", "console.error('0.19.0')", "console.log('0.19.0'); process.exitCode = 3"]) expect(await ask(installed(script)), script).toBe('failed');
