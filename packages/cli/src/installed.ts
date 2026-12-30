@@ -73,7 +73,7 @@ export function askVersion(path: string, folders: readonly string[], { node, nod
     child.stdout.on('data', (chunk: string) => {
       said += chunk;
       bytes += Buffer.byteLength(chunk);
-      if (bytes > MAX_BYTES && !settled) stop('failed');
+      if (bytes > MAX_BYTES) stop('failed');
     });
     const judge = (code: number | null): void => {
       const version = said.split(/\r?\n/).filter((line) => VERSION_LINE.test(line)).at(-1);
