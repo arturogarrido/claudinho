@@ -11,7 +11,7 @@ import { type CacheState, writeState } from '../src/cache';
 // due; in a test worker that would start a real process (a vitest fork
 // entry with `_refresh` as its argument), which the CI runner on Windows
 // waited on until its limit. The spawn is someone else's test.
-vi.mock('node:child_process', () => ({ spawn: vi.fn(() => ({ unref: vi.fn() })) }));
+vi.mock('node:child_process', () => ({ spawn: vi.fn(() => ({ unref: vi.fn(), on: vi.fn() })) }));
 import { cmdBracket, cmdDoctor, cmdHook, cmdLive, cmdMarkets, cmdMatch, cmdNext, cmdPrompt, cmdTable, cmdToday, cmdVibe } from '../src/commands';
 import type { CliConfig } from '../src/config';
 import { described } from './config-of';

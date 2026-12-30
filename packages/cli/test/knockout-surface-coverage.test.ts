@@ -32,7 +32,7 @@ import { described } from './config-of';
 // The ambient commands start a detached refresher when one is due: someone else's test.
 vi.mock('node:child_process', async (importOriginal) => {
   const mod = await importOriginal<typeof import('node:child_process')>();
-  return { ...mod, spawn: vi.fn(() => ({ unref() {} })) };
+  return { ...mod, spawn: vi.fn(() => ({ unref() {}, on() {} })) };
 });
 import { makeT } from '../src/i18n';
 import { type CacheState, writeState } from '../src/cache';
