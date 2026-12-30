@@ -1649,6 +1649,9 @@ describe('Codex CLI', () => {
     expect((await rows()).codex).toMatchObject({ status: 'warn', fix: 'claudinho init codex' });
     codex(registered(), large);
     expect((await rows()).codex?.status).toBe('ok');
+    // Another copy's would be written again, whole as it is.
+    codex({ ...registered(), command: join(root, 'gone', 'node') }, large);
+    expect((await rows()).codex).toMatchObject({ status: 'fail', fix: 'claudinho init codex', note: 'it changes nothing, and says what stops it' });
   });
   it('a Codex that refuses its own settings is not one that did not answer', async () => {
     program('codex');
