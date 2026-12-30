@@ -33,7 +33,7 @@ function installed(script: string, folder = 'bin'): string {
   chmodSync(path, 0o755);
   return path;
 }
-const ask = (path: string, timeout?: number) => askVersion(path, [dirname(path), ...PATHS], timeout);
+const ask = (path: string, timeout?: number) => askVersion(path, [dirname(path), ...PATHS], { timeout });
 
 describe('askVersion', () => {
   it('asks for the version alone, and reads it', async () => {
@@ -44,10 +44,22 @@ describe('askVersion', () => {
     vi.stubEnv('VOLTA_HOME', root);
     expect(await ask(installed("console.log(process.env.VOLTA_HOME ? '0.19.0' : '')"))).toEqual({ version: '0.19.0' });
     vi.unstubAllEnvs();
+    expect(await ask(installed("console.log('0.11.2'); console.log('0.19.0')"))).toEqual({ version: '0.19.0' });
     expect(await ask(installed("console.log('a wrapper says hello'); console.log('0.19.0')"))).toEqual({ version: '0.19.0' });
   });
   it.each(['a b', '100%Dev', '%PATH%', 'Apps$', "o'neil", 'a&b', 'a(x)', 'a^b!'])('in a folder named %s', async (folder) => {
     expect(await ask(installed("console.log('0.19.0')", folder))).toEqual({ version: '0.19.0' });
+  });
+  it('a script is run with the Node named, its options with it or not', async () => {
+    const folder = join(root, "a %b' &c");
+    mkdirSync(folder);
+    const script = join(folder, 'index.cjs');
+    writeFileSync(script, "console.log(process.argv[2] === '--version' && process.env.NODE_OPTIONS === undefined ? '0.19.0' : '9.9.9')");
+    vi.stubEnv('NODE_OPTIONS', '--no-warnings');
+    expect(await askVersion(script, PATHS, { node: process.execPath })).toEqual({ version: '9.9.9' });
+    expect(await askVersion(script, PATHS, { node: process.execPath, nodeOptions: false })).toEqual({ version: '0.19.0' });
+    vi.unstubAllEnvs();
+    expect(await askVersion(join(folder, 'gone.js'), PATHS, { node: process.execPath })).toBe('failed');
   });
   it('one that ends without a version has failed: its package is gone, or it is another program', async () => {
     for (const script of ["require('./gone.cjs')", 'process.exit(1)', '', "console.log('hello')", "console.log('version 1')", "console.log('node 22.1.0')", "console.error('0.19.0')", "console.log('0.19.0'); process.exitCode = 3"]) expect(await ask(installed(script)), script).toBe('failed');
@@ -71,6 +83,8 @@ describe('askVersion', () => {
   });
   it('what it writes is read up to a bound, and what it leaves running is not waited for', async () => {
     expect(await ask(installed("setInterval(() => process.stdout.write('x'.repeat(65536)), 1)"))).toBe('failed');
+    // Bytes, not letters.
+    expect(await ask(installed("process.stdout.write('\\u5b57'.repeat(30000) + '\\n0.19.0')"))).toBe('failed');
     expect(await ask(installed("require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { stdio: 'inherit' }).unref(); console.log('0.19.0')"))).toEqual({ version: '0.19.0' });
   }, 15_000);
   it('what it printed can arrive after it ended; once its output is closed nothing more is waited for', async () => {
@@ -86,6 +100,26 @@ describe('askVersion', () => {
         if (ends.includes('close')) child.emit('close', 0);
         else await vi.advanceTimersByTimeAsync(1000);
         expect(await answer).toEqual({ version: '0.19.0' });
+        expect(vi.getTimerCount(), 'nothing keeps doctor open').toBe(0);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it.skipIf(WIN)('one that hangs or never stops writing is stopped, its output let go of, and what it says of itself is not shown', async () => {
+    vi.useFakeTimers();
+    try {
+      for (const ends of ['hangs', 'floods', 'exits']) {
+        const child = Object.assign(new EventEmitter(), { kill: vi.fn(), stdout: new PassThrough() });
+        vi.mocked(spawn).mockReturnValueOnce(child as never);
+        const answer = askVersion('/x/claudinho', []);
+        expect(vi.mocked(spawn).mock.lastCall?.[2]).toMatchObject({ stdio: ['ignore', 'pipe', 'ignore'] });
+        if (ends === 'floods') child.stdout.write('x'.repeat(65537));
+        if (ends === 'exits') child.emit('exit', 0);
+        await vi.advanceTimersByTimeAsync(ends === 'hangs' ? 5000 : 200);
+        expect(await answer, ends).toBe(ends === 'hangs' ? 'unknown' : 'failed');
+        expect(child.stdout.destroyed, ends).toBe(true);
+        expect(child.kill, ends).toHaveBeenCalledTimes(ends === 'exits' ? 0 : 1);
       }
     } finally {
       vi.useRealTimers();

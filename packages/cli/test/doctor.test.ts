@@ -7,7 +7,7 @@
  * what an editor's settings run, or say a thing it cannot know.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,7 +40,7 @@ const ago = (min: number): string => new Date(NOW.getTime() - min * 60_000).toIS
 const WIN = process.platform === 'win32';
 const CLI = fileURLToPath(new URL('../dist/index.js', import.meta.url));
 
-const ENV = ['HOME', 'USERPROFILE', 'PATH', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'CODEX_HOME', 'LANG', 'CLAUDINHO_LANG', 'CLAUDINHO_TZ', 'CLAUDINHO_TEAM', 'CLAUDINHO_COMPETITION', 'CLAUDINHO_SOURCE', 'APPDATA', 'LOCALAPPDATA'] as const;
+const ENV = ['HOME', 'USERPROFILE', 'PATH', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'CODEX_HOME', 'LANG', 'CLAUDINHO_LANG', 'CLAUDINHO_TZ', 'CLAUDINHO_TEAM', 'CLAUDINHO_COMPETITION', 'CLAUDINHO_SOURCE', 'APPDATA', 'LOCALAPPDATA', 'CLAUDINHO_VERSION'] as const;
 const saved: Record<string, string | undefined> = {};
 let root: string;
 let home: string;
@@ -101,7 +101,12 @@ function runnable(path: string): string {
   chmodSync(path, 0o755);
   return path;
 }
-const registered = (): Entry => ({ command: runnable(once(join(root, 'cli', 'bin', WIN ? 'node.exe' : 'node'))), args: [once(join(root, 'cli', 'codex-footer.js'))], env_vars: ['HOME', 'PATH'], enabled: true });
+/** The package a program or a provider of ours is in. */
+const ours = (folder: string): string => (existsSync(join(folder, 'package.json')) ? '' : put(join(folder, 'package.json'), JSON.stringify({ name: '@claudinho/cli' })));
+function registered(): Entry {
+  ours(root);
+  return { command: runnable(once(join(root, 'cli', 'bin', WIN ? 'node.exe' : 'node'))), args: [once(join(root, 'cli', 'codex-footer.js'))], env_vars: ['HOME', 'PATH'], enabled: true };
+}
 
 interface Row { id: string; status: string; message: string; fix?: string; note?: string }
 async function run(opts: RawGlobalOpts = {}): Promise<{ text: string; ok: boolean }> {
@@ -139,6 +144,7 @@ beforeEach(() => {
   process.env.PATH = bin;
   process.env.XDG_CONFIG_HOME = join(home, '.config');
   process.env.XDG_CACHE_HOME = join(home, '.cache');
+  process.env.CLAUDINHO_VERSION = '0.19.0';
   outSpy.mockImplementation((s) => writes.push(String(s)) > 0);
   errSpy.mockImplementation(() => true);
   fetchSpy.mockRejectedValue(new Error('doctor asked the network'));
@@ -202,7 +208,7 @@ describe('a machine where everything works', () => {
     expect(tree(root)).toEqual(before);
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(vi.mocked(spawn)).not.toHaveBeenCalled();
-    expect(installed.ask.mock.calls.map(([path]) => path)).toEqual([join(bin, WIN ? 'claudinho.cmd' : 'claudinho')]);
+    expect(installed.ask.mock.calls.map(([path]) => path)).toEqual([join(bin, WIN ? 'claudinho.cmd' : 'claudinho'), join(root, 'cli', 'index.js')]);
     expect(request.mock.calls.map(([method]) => method)).toEqual(['config/read']);
     expect(close).toHaveBeenCalledTimes(1);
   });
@@ -403,6 +409,12 @@ describe('Following', () => {
     }
     const fix = 'it is not a folder, or it is a link to nothing: delete it or move it away';
     expect(await rows()).toMatchObject({ following: { message: expect.stringMatching(/: ~\/\.config$/), fix }, scores: { message: expect.stringMatching(/: ~\/\.cache$/), fix } });
+  });
+  it.skipIf(WIN)('a name that ends with a backslash is a name', async () => {
+    const at = put(join(home, 'archives\\'), '');
+    process.env.XDG_CONFIG_HOME = join(at, 'config');
+    process.env.XDG_CACHE_HOME = join(at, 'cache');
+    expect(await rows()).toMatchObject({ following: { fix: expect.stringMatching(/^XDG_CONFIG_HOME names/) }, scores: { fix: expect.stringMatching(/^XDG_CACHE_HOME names/) } });
   });
   it('a variable is to be unset only where that mends it: what stands in the way of the place used without it is to go', async () => {
     const unset = (variable: string) => `${variable} names that place, and it is no folder: correct it or unset it`;
@@ -846,6 +858,7 @@ describe('Claude Code', () => {
     const { claude } = await rows();
     expect(claude?.status).toBe('warn');
     expect(claude?.fix).toMatch(/^remove the hook/);
+    expect(claude?.fix).toContain(join('~', '.claude', 'settings.json'));
   });
   it.skipIf(WIN)('off this PATH the plugin finds one, and `init plugin` is typed through npx', async () => {
     program('claudinho', join(home, '.volta', 'bin'));
@@ -895,6 +908,7 @@ describe('Claude Code', () => {
     const { claude } = await rows();
     expect(claude?.status).toBe('warn');
     expect(claude?.fix).toMatch(/statusLine/);
+    expect(claude?.fix).toContain(join('~', '.claude', 'settings.json'));
     expect(claude?.fix).not.toMatch(/init plugin/);
   });
   it('the plugin with no Claudinho to run is `✗`', async () => {
@@ -976,7 +990,7 @@ describe('Claude Code', () => {
       claudeSettings(settings);
       expect((await rows()).claude, what).toMatchObject(fails(what));
     }
-    for (const command of ['claudinho prompt', 'claudinho prompt --lang es', 'FORCE_COLOR=1 claudinho prompt']) {
+    for (const command of ['claudinho prompt', 'claudinho prompt --lang es']) {
       cursorSettings({ statusLine: { type: 'command', command } });
       expect((await rows()).cursor, command).toMatchObject(fails('its status line'));
     }
@@ -984,7 +998,9 @@ describe('Claude Code', () => {
     expect((await rows()).following?.fix).toContain('npx -y @claudinho/cli follow premier-league');
     codex();
     expect((await rows()).codex).toMatchObject({ status: 'off', fix: 'install @claudinho/cli@latest again with what installed it, then run: claudinho init codex' });
-    // A command of the user's own is not that one's.
+    // One of the user's own with settings of its own for it may work there; another command is not that one's.
+    cursorSettings({ statusLine: { type: 'command', command: 'NODE_OPTIONS= claudinho prompt' } });
+    expect((await rows()).cursor?.status).toBe('off');
     cursorSettings({ statusLine: { type: 'command', command: 'npx -y @claudinho/cli prompt' } });
     expect((await rows()).cursor?.status).toBe('off');
   });
@@ -1027,33 +1043,84 @@ describe('Claude Code', () => {
     program('claudinho', join(home, '.volta', 'bin'));
     cursorSettings({ statusLine: STATUS });
     expect((await rows()).cursor).toMatchObject({ status: 'warn', fix: 'add that folder to your PATH' });
+    expect(installed.ask.mock.lastCall?.[1]).toEqual([bin, join(home, '.volta', 'bin')]);
     installed.ask.mockResolvedValue('failed');
     expect((await rows()).cursor).toMatchObject({ status: 'fail', fix: 'npm i -g @claudinho/cli' });
   });
-  it('the footer of a Claudinho that does not say where it is, is told by its version', async () => {
+  it('the footer is asked for its version as Codex runs it, with its own Node and the program beside it', async () => {
     program('claudinho');
     const footer = put(join(root, 'far', 'cli', 'dist', 'codex-footer.js'), 'x');
-    const manifest = (name: string, version: string) => put(join(root, 'far', 'cli', 'package.json'), JSON.stringify({ name, version }));
-    codex({ ...registered(), args: [footer] });
-    for (const [name, version, status] of [['@claudinho/cli', '0.19.0', 'ok'], ['@claudinho/cli', '0.18.0', 'warn'], ['another', '0.19.0', 'warn']] as const) {
-      manifest(name, version);
-      expect((await rows()).codex?.status, `${name} ${version}`).toBe(status);
+    ours(join(root, 'far', 'cli'));
+    const beside = join(root, 'far', 'cli', 'dist', 'index.js');
+    const entry = { ...registered(), args: [footer] };
+    codex(entry);
+    const answers = (its: unknown, installedOne: unknown = { version: '0.19.0' }) => installed.ask.mockImplementation(async (at: string) => (at === beside ? its : installedOne));
+    // Another package of the same version is as good as the installed one.
+    for (const [its, status] of [[{ version: '0.19.0' }, 'ok'], [{ version: '0.18.0' }, 'warn'], ['unknown', 'warn'], ['failed', 'fail']] as const) {
+      answers(its);
+      expect((await rows()).codex?.status, JSON.stringify(its)).toBe(status);
     }
-    manifest('@claudinho/cli', '0.19.0');
+    expect((await rows()).codex).toMatchObject({ message: 'the footer runs a Claudinho that is gone or does not start', fix: expect.stringMatching(/^delete .*claudinho-footer.*claudinho init codex$/) });
+    answers('unknown');
+    expect((await rows()).codex).toMatchObject({ message: 'the Claudinho the footer runs did not say its version, so it was not checked', fix: 'claudinho doctor' });
+    expect(installed.ask).toHaveBeenLastCalledWith(beside, expect.any(Array), { node: entry.command, nodeOptions: false });
+    answers({ version: '0.18.0' }, { version: '0.18.0' });
+    expect((await rows()).codex?.status).toBe('ok');
+    // Beside one that says nothing, it is compared with this doctor's.
     for (const answer of ['failed', 'unknown'] as const) {
-      installed.ask.mockResolvedValue(answer);
+      answers({ version: '0.19.0' }, answer);
+      expect((await rows()).codex?.status, answer).toBe('ok');
+      answers({ version: '0.18.0' }, answer);
       expect((await rows()).codex?.status, answer).toBe('warn');
       expect((await rows()).codex?.fix, answer).toContain(answer === 'failed' ? 'npx -y @claudinho/cli init codex' : 'claudinho init codex');
     }
-    rmSync(join(root, 'far', 'cli', 'package.json')); // two versions nobody knows are not one
-    expect((await rows()).codex?.status).toBe('warn');
     if (WIN) return;
-    installed.ask.mockResolvedValue({ version: '0.19.0' });
-    manifest('@claudinho/cli', '0.19.0');
+    // Where the installed one does not start either, that one comes first.
+    answers('failed', 'failed');
+    expect((await rows()).codex).toMatchObject({ status: 'fail', fix: 'install @claudinho/cli@latest again with what installed it' });
+    // Through a link, Node runs what is beside the file itself.
+    answers({ version: '0.19.0' });
     mkdirSync(join(root, 'far', 'links'));
     symlinkSync(footer, join(root, 'far', 'links', 'codex-footer.js'));
     codex({ ...registered(), args: [join(root, 'far', 'links', 'codex-footer.js')] });
     expect((await rows()).codex?.status).toBe('ok');
+    expect(installed.ask.mock.lastCall?.[0]).toBe(beside);
+  });
+  it('one older than this doctor may not know the command: it is updated first', async () => {
+    vi.stubEnv('CLAUDINHO_VERSION', '0.20.0');
+    try {
+      program('claudinho');
+      put(join(bin, 'node_modules', '@claudinho', 'cli', 'package.json'), '{}');
+      const npm = 'npm i -g @claudinho/cli@latest';
+      follow('{');
+      claudeSettings('{');
+      cursorSettings({});
+      codex();
+      for (const [answer, first] of [[{ version: '0.11.2' }, true], [{ version: '0.19.9' }, true], ['failed', true], [{ version: '0.20.0' }, false], [{ version: '0.21.0-rc.1' }, false], [{ version: '1.0.0' }, false], ['unknown', false]] as const) {
+        installed.ask.mockResolvedValue(answer);
+        const { following, claude, cursor, codex: footer } = await rows();
+        const typed = (command: string) => (first ? `${npm} (then: ${command})` : command);
+        expect(following?.fix, JSON.stringify(answer)).toBe(typed('claudinho follow premier-league'));
+        expect(claude?.fix, JSON.stringify(answer)).toMatch(new RegExp(`${first ? 'latest \\(then: claudinho doctor\\)' : ': claudinho doctor'}$`));
+        expect(cursor?.fix, JSON.stringify(answer)).toBe(typed('claudinho init cursor'));
+        expect(footer?.fix, JSON.stringify(answer)).toBe(typed('claudinho init codex'));
+      }
+      // Where no installer is known, npx fetches this one: it takes an installed one only where npm put it.
+      rmSync(join(bin, 'node_modules'), { recursive: true });
+      installed.ask.mockResolvedValue({ version: '0.11.2' });
+      expect((await rows()).following?.fix).toBe('npx -y @claudinho/cli follow premier-league');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+  it.skipIf(WIN)('nvm’s folders are looked in as the plugin does: those that hold a Claudinho first, so the Node beside it runs it', async () => {
+    const nvm = (version: string) => join(home, '.nvm', 'versions', 'node', version, 'bin');
+    for (const version of ['v24.11.1', 'v22.23.4', 'v20.1.0']) program('node', nvm(version));
+    program('claudinho', nvm('v22.23.4'));
+    claudeSettings({ enabledPlugins: PLUGIN });
+    await rows();
+    const folders = installed.ask.mock.lastCall?.[1] as string[];
+    expect(folders.filter((f) => f.includes('.nvm'))).toEqual(['v22.23.4', 'v24.11.1', 'v20.1.0'].map(nvm));
   });
   it('a plugin turned off is not on, and another program’s status line is not ours', async () => {
     program('claudinho');
@@ -1133,6 +1200,13 @@ describe('Cursor CLI', () => {
     expect((await run()).text).toContain(`→ claudinho init-cursor-statusline --command "${command}"\n`);
     cursorSettings({ statusLine: { type: 'command', command } });
     expect((await rows()).cursor?.status).toBe('ok');
+    // It is asked as that command runs it.
+    expect(installed.ask).toHaveBeenLastCalledWith(join(nvm, 'claudinho'), expect.any(Array), { node: join(nvm, 'node') });
+    for (const [answer, status] of [['failed', 'fail'], ['unknown', 'warn']] as const) {
+      installed.ask.mockResolvedValue(answer);
+      expect((await rows()).cursor?.status, answer).toBe(status);
+    }
+    installed.ask.mockResolvedValue({ version: '0.19.0' });
     process.env.PATH = `${nvm}/`;
     expect((await rows()).cursor?.status).toBe('ok');
     // Through another way to that folder, `~` would name a file that is not there.
@@ -1304,7 +1378,7 @@ describe('Codex CLI', () => {
     expect(row).toMatchObject({ status: 'fail', message: 'the footer runs a Node that is gone or cannot be run' });
     expect(row?.fix).toBe(`delete the claudinho-footer entry in ${join('~', '.codex', 'config.toml')}, then run: claudinho init codex`);
     codex({ ...registered(), args: [join(home, 'gone', 'codex-footer.js')] });
-    expect((await rows()).codex?.message).toBe('the footer runs a Claudinho that is gone or cannot be read');
+    expect((await rows()).codex?.message).toBe('the footer runs a Claudinho that is gone or does not start');
   });
   it('so is a Node that is a folder, one no PATH has, and one that may not be run', async () => {
     const folder = join(home, 'versions', 'node');
@@ -1325,7 +1399,7 @@ describe('Codex CLI', () => {
       const unread = put(join(home, 'unread', 'codex-footer.js'), '');
       chmodSync(unread, 0o000);
       codex({ ...registered(), args: [unread] });
-      expect((await rows()).codex).toMatchObject({ status: 'fail', message: 'the footer runs a Claudinho that is gone or cannot be read' });
+      expect((await rows()).codex).toMatchObject({ status: 'fail', message: 'the footer runs a Claudinho that is gone or does not start' });
     }
     mkdirSync(join(home, 'dir', 'codex-footer.js'), { recursive: true });
     codex({ ...registered(), args: [join(home, 'dir', 'codex-footer.js')] });
@@ -1354,6 +1428,7 @@ describe('Codex CLI', () => {
     mkdirSync(join(root, 'far', 'deep'), { recursive: true });
     program('claudinho', join(root, 'far', 'bin'));
     symlinkSync(join(root, 'far', 'deep'), join(home, 'link'));
+    ours(join(root, 'far'));
     codex({ ...registered(), args: [put(join(root, 'far', 'bin', 'codex-footer.js'), '')] });
     process.env.PATH = [`${home}/link/../bin`, bin].join(delimiter);
     rmSync(join(bin, 'claudinho'));
@@ -1362,6 +1437,7 @@ describe('Codex CLI', () => {
   it('one that runs another Claudinho than the installed one or this one is `!`', async () => {
     if (WIN) return;
     const pkg = join(root, 'lib', 'cli', 'dist');
+    ours(join(root, 'lib', 'cli'));
     put(join(pkg, 'index.js'), '');
     chmodSync(join(pkg, 'index.js'), 0o755);
     rmSync(join(bin, 'claudinho'));
@@ -1370,7 +1446,10 @@ describe('Codex CLI', () => {
     expect((await rows()).codex?.status).toBe('ok');
     const other = put(join(home, 'old', 'codex-footer.js'), '');
     codex({ ...registered(), args: [other] });
+    // What is no package of ours is not run.
+    installed.ask.mockClear();
     expect((await rows()).codex).toMatchObject({ status: 'warn', message: 'the footer runs another Claudinho than this one' });
+    expect(installed.ask).toHaveBeenCalledTimes(1);
   });
   it('one that is there and off, or not whole, is `!` and `init codex` completes it', async () => {
     codex(registered(), { feature: false });
@@ -1416,17 +1495,6 @@ describe('Codex CLI', () => {
     expect((await rows()).codex?.fix).toContain('delete the claudinho-footer entry');
     codex({ ...registered(), command: runnable(put(join(home, 'other', 'node'), '')) });
     expect((await rows()).codex?.status).toBe('ok');
-  });
-  it('our own provider by another name of the same file is ours, and another file is not', async () => {
-    const [script = ''] = registered().args;
-    const again = join(root, 'again', 'codex-footer.js');
-    mkdirSync(dirname(again));
-    linkSync(script, again);
-    codex({ ...registered(), args: [again] });
-    expect((await rows()).codex).toMatchObject({ status: 'ok', message: 'the footer is set up' });
-    rmSync(again);
-    put(again, '');
-    expect((await rows()).codex).toMatchObject({ status: 'warn', message: 'the footer runs another Claudinho than this one' });
   });
   it('a file is told by its number on its own disk; one that has none is not told so', () => {
     expect(oneFile({ dev: 1n, ino: 7n }, { dev: 1n, ino: 7n })).toBe(true);
