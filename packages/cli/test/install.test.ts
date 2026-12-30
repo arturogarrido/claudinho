@@ -272,6 +272,24 @@ describe('initPlugin: removes exactly the entries init claude writes, keeps ever
     expect(w.hooks.UserPromptSubmit[0].hooks.map((h: { command: string }) => h.command)).toEqual(['lint']);
   });
 
+  it('keeps an entry that only holds that text (another type, a file name with arguments), and names it', () => {
+    for (const own of [{ type: 'prompt', command: 'claudinho hook' }, { command: 'claudinho hook' }, { type: 'command', command: 'claudinho hook', args: ['x'] }, { type: 'command', command: 'node', args: ['/x/claudinho', 'hook'] }]) {
+      const before = JSON.stringify({ statusLine: { type: 'prompt', command: 'claudinho prompt' }, hooks: { UserPromptSubmit: [{ hooks: [own] }] } });
+      writeFileSync(path, before);
+      const res = initPlugin({ path });
+      expect(res.action, JSON.stringify(own)).toBe('already');
+      expect(readFileSync(path, 'utf8')).toBe(before);
+      expect(res.message).toContain(`\n  ${[own.command, ...('args' in own ? (own.args ?? []) : [])].join(' ')}\n`);
+      expect(res.message).toContain('\n  claudinho prompt\n');
+    }
+  });
+
+  it('removes one of ours whatever was added beside its command (a timeout, a padding)', () => {
+    writeFileSync(path, JSON.stringify({ statusLine: { type: 'command', command: 'claudinho prompt', padding: 2 }, hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'claudinho hook', timeout: 5 }] }] } }));
+    expect(initPlugin({ path }).action).toBe('written');
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({});
+  });
+
   it('with nothing of ours in the file, writes nothing and says so; prints the install lines either way', () => {
     const before = JSON.stringify({ theme: 'dark' });
     writeFileSync(path, before);
