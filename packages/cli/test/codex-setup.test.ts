@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const rpc = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock('../src/codex/rpc', async (original) => ({ ...(await original<typeof import('../src/codex/rpc')>()), openCodexRpc: rpc.open }));
+vi.mock('../src/paths', async (original) => { const real = await original<typeof import('../src/paths')>(); return { ...real, lookAtSmallFile: vi.fn(real.lookAtSmallFile) }; });
+import { lookAtSmallFile } from '../src/paths';
 import { CODEX_ENV, planCodexSetup, configureCodex, codexSnippet, initCodex, lookAtFooter, WRITE_HEADROOM } from '../src/codex/setup';
 import { CodexRejected, REPLY_BYTES, REPLY_LIMIT, ReplyTooLarge } from '../src/codex/rpc';
 import { createFooterRpc } from '../src/codex/server';
@@ -50,6 +52,12 @@ describe('Codex setup ownership and atomic edit plan', () => {
       expect(() => planCodexSetup(value, registration)).toThrow(/config/);
     }
     expect(() => planCodexSetup(read({}, [{ name: { type: 'project' }, config: { mcp_servers: { 'claudinho-footer': registration } } }]), registration)).toThrow(/another config layer/);
+  });
+  it('writes nothing in a config file that grew while it was read, nor removes: what is above an entry was not seen', () => {
+    for (const [remove, config] of [[false, {}], [true, { mcp_servers: { 'claudinho-footer': registration } }]] as const) {
+      vi.mocked(lookAtSmallFile).mockReturnValueOnce({ kind: 'grown', mtimeMs: 0 });
+      expect(() => planCodexSetup(read(config), registration, remove)).toThrow(/^Nothing was changed: setup could not look at the whole Codex config file/);
+    }
   });
   it('forwards ambient settings by name, never snapshots their values or secrets', () => {
     for (const key of ['XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'APPDATA', 'LOCALAPPDATA', 'CLAUDINHO_COMPETITION', 'CLAUDINHO_TEAM', 'CLAUDINHO_LANG', 'CLAUDINHO_TZ', 'CLAUDINHO_FLAGS', 'CLAUDINHO_COMPACT', 'CLAUDINHO_MAX', 'TERM_PROGRAM', 'LANG', 'TZ']) expect(CODEX_ENV).toContain(key);
