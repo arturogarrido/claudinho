@@ -155,16 +155,20 @@ const pathFolders = (): string[] => wholePath().filter((f) => isAbsolute(f));
 const PROJECT_BIN = /[\\/]node_modules[\\/]\.bin[\\/]*$/;
 const installFolders = (): string[] => pathFolders().filter((f) => !PROJECT_BIN.test(f));
 /**
- * The PATH a command typed here is run with once doctor ended: this one or, where doctor runs through npx, this one
- * without what npx put there. Nothing says whose a project's folder is, so both, where they differ.
+ * The PATH a command typed here is run with once doctor ended: this one, without npx's own folder. What runs a package
+ * (npx, `dlx`) can also have put each folder of the project there, once, and nothing says whether it did: then both.
  */
 function typedPaths(): string[][] {
-  const whole = wholePath();
-  const without = whole.filter((f) => !(isAbsolute(f) && PROJECT_BIN.test(f)));
+  const whole = wholePath().filter((f) => !throwaway(f));
+  if (process.env.npm_config_user_agent === undefined) return [whole];
+  const seen = new Set<string>();
+  const without = whole.filter((f) => !isAbsolute(f) || !PROJECT_BIN.test(f) || seen.size === seen.add(f).size);
   return without.length < whole.length ? [whole, without] : [whole];
 }
-/** A project's own `node_modules/.bin` on the PATH; not the throwaway one of npx, `dlx` or bunx. */
-const projectFolders = (): string[] => pathFolders().filter((f) => PROJECT_BIN.test(f) && !/[\\/](_npx|bunx-[^\\/]*|[^\\/]*dlx[^\\/]*)[\\/]/.test(f));
+/** The throwaway one of npx, `dlx` or bunx. */
+const throwaway = (folder: string): boolean => PROJECT_BIN.test(folder) && /[\\/](_npx|bunx-[^\\/]*|[^\\/]*dlx[^\\/]*)[\\/]/.test(folder);
+/** A project's own `node_modules/.bin` on the PATH. */
+const projectFolders = (): string[] => pathFolders().filter((f) => PROJECT_BIN.test(f) && !throwaway(f));
 
 /**
  * nvm's version folders' `bin`, the newest eight of the first 256 entries, those that hold a Claudinho first, as the
@@ -818,16 +822,24 @@ async function codex({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRo
   const replace: Fix = look.refused ? why : init(t('doctor.fix.codexReplace', { file, keep }));
   if (look.kind === 'foreign') return { id, status: 'warn', says: [t('doctor.codex.foreign')], fix: replace };
   const { command, script } = look;
-  const anew: Fix = look.refused ? why : init(t('doctor.fix.codexEntry', { file, keep }));
+  // One to be installed first can write this very entry then, or another (pnpm keeps a folder for each version): doctor
+  // looks again after it, and nothing is deleted for it before.
+  const first = cli === undefined || (cli.answer !== 'unknown' && !typable(cli)) ? setUp('claudinho doctor', cli, t) : undefined;
+  const anew: Fix = look.refused ? why : (first ?? init(t('doctor.fix.codexEntry', { file, keep })));
   if (!usable(command, constants.X_OK)) return { id, status: 'fail', says: [t('doctor.codex.noNode')], fix: anew };
   if (!usable(script, constants.R_OK)) return { id, status: 'fail', says: [t('doctor.codex.noCli')], fix: anew };
   // `init codex` changes the entry it would write itself, and refuses any other: the installed one says which that is.
-  // This doctor can be another copy (npx) or run with another Node. One to be installed first can be elsewhere then
-  // (pnpm keeps a folder for each version), so it is not asked.
+  // This doctor can be another copy (npx) or run with another Node. Where the terminal would run another `claudinho`, a
+  // project's, that one is not run to know.
+  const same = async (path: string[]): Promise<boolean> => {
+    const found = findProgram('claudinho', path.map((f) => f || (WINDOWS ? f : '.')));
+    if (cli === undefined || !typable(cli) || found === undefined || real(found) !== real(cli.path)) return false;
+    const its = await askRegistration(cli.path, path, nodeless());
+    return its?.command === command && its.args.length === 1 && its.args[0] === script;
+  };
   const change = async (byInstalled: Fix): Promise<Fix> => {
-    const all = cli && typable(cli) ? await Promise.all(typedPaths().map((path) => askRegistration(cli.path, path, nodeless()))) : [undefined];
-    if (all.every((its) => its?.command === command && its.args.length === 1 && its.args[0] === script)) return byInstalled;
-    return look.kind === 'entry' && look.ours ? anew : replace;
+    if ((await Promise.all(typedPaths().map(same))).every(Boolean)) return byInstalled;
+    return first || (look.kind === 'entry' && look.ours) ? anew : replace;
   };
   if (look.blocked) return { id, status: 'warn', says: [t('doctor.codex.blocked')], fix: await change(why) };
   // The provider runs the program beside it, with its own Node. Asked only where the package it is in is ours.
@@ -835,7 +847,7 @@ async function codex({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRo
   const other: DoctorRow = { id, status: 'warn', says: [t('doctor.codex.other')], fix: replace };
   if (!isOurPackage(join(dirname(program), '..'))) return other;
   const answer = await askVersion(program, pathFolders(), { node: command, env: nodeless() });
-  if (answer === 'failed') return { id, status: 'fail', says: [t('doctor.codex.noCli')], fix: cli?.answer === 'failed' ? reinstall(cli, t) : anew };
+  if (answer === 'failed') return { id, status: 'fail', says: [t('doctor.codex.noCli')], fix: anew };
   if (answer === 'unknown') return { id, status: 'warn', says: [t('doctor.codex.unanswered')], fix: type('claudinho doctor', cli, t) };
   // Of this doctor's version or the installed one's it is as good as either, wherever it is.
   if (answer.version !== ownVersion() && !(typeof cli?.answer === 'object' && cli.answer.version === answer.version)) return other;
