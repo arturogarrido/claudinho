@@ -263,7 +263,7 @@ describe('just installed', () => {
     process.env.PATH = [join(root, '_npx', 'abc', 'node_modules', '.bin'), bin].join(delimiter);
     program('claude');
     const { following, claude } = await rows();
-    expect(following?.fix).toBe('npx -y @claudinho/cli follow premier-league');
+    expect(following?.fix).toBe('npx -y @claudinho/cli@latest follow premier-league');
     expect(claude?.fix).toBe('npm i -g @claudinho/cli (then: claudinho init claude)');
     expect((await run()).text).toContain('→ npm i -g @claudinho/cli   (then: claudinho init claude)');
   });
@@ -302,7 +302,7 @@ describe('Following', () => {
   ])('a saved choice that is lost (%s) is `✗`, with the file and the command that writes it again', async (_label, text, said) => {
     follow(text);
     const { following, all } = await rows();
-    expect(following).toMatchObject({ status: 'fail', fix: 'npx -y @claudinho/cli follow premier-league' });
+    expect(following).toMatchObject({ status: 'fail', fix: 'npx -y @claudinho/cli@latest follow premier-league' });
     expect((await run()).text).toContain('(or the one you followed; it writes the file again)\n');
     expect(following?.message).toMatch(said);
     expect(following?.message).toContain(join('~', '.config', 'claudinho', 'config.json'));
@@ -314,7 +314,7 @@ describe('Following', () => {
     expect((await rows()).following?.message).toMatch(/link/);
     rmSync(join(home, '.config', 'claudinho', 'config.json'));
     mkdirSync(join(home, '.config', 'claudinho', 'config.json'));
-    expect((await rows()).following).toMatchObject({ status: 'fail', fix: 'it is a folder: delete it, then run: npx -y @claudinho/cli follow premier-league' });
+    expect((await rows()).following).toMatchObject({ status: 'fail', fix: 'it is a folder: delete it, then run: npx -y @claudinho/cli@latest follow premier-league' });
   });
   it('CLAUDINHO_TEAM over a saved team is `!`, and so is one that names no team; with no saved team it is said, and works', async () => {
     follow(LIGA);
@@ -342,7 +342,7 @@ describe('Following', () => {
     const dir = dirname(follow('{'));
     chmodSync(dir, 0o500);
     try {
-      expect((await rows()).following).toMatchObject({ status: 'fail', fix: 'give your user permission to write in its folder, then run: npx -y @claudinho/cli follow premier-league' });
+      expect((await rows()).following).toMatchObject({ status: 'fail', fix: 'give your user permission to write in its folder, then run: npx -y @claudinho/cli@latest follow premier-league' });
     } finally {
       chmodSync(dir, 0o700);
     }
@@ -511,7 +511,7 @@ describe('Scores', () => {
 
   it('several failed tries are `✗`, with their count, the last good one and the command that says what happened', async () => {
     snapshot('mex.1', slice({ failures: 4, updatedAt: ago(185) }));
-    expect((await rows()).scores).toMatchObject({ status: 'fail', message: 'the last 4 tries to read the fixtures failed; the last good one was 3 h ago', fix: 'npx -y @claudinho/cli today' });
+    expect((await rows()).scores).toMatchObject({ status: 'fail', message: 'the last 4 tries to read the fixtures failed; the last good one was 3 h ago', fix: 'npx -y @claudinho/cli@latest today' });
   });
   it('none ever good says so', async () => {
     snapshot('mex.1', slice({ failures: 3 }));
@@ -539,7 +539,7 @@ describe('Scores', () => {
         throw new Error('the network is down');
       });
       await runRefresh({ source: 'espn', competition: 'mex.1', now: NOW, jitterMs: 0 });
-      expect((await during)?.scores).toMatchObject({ status: 'warn', message: 'a read of the fixtures began moments ago, so the last tries were not judged', fix: 'wait a minute, then run: npx -y @claudinho/cli doctor' });
+      expect((await during)?.scores).toMatchObject({ status: 'warn', message: 'a read of the fixtures began moments ago, so the last tries were not judged', fix: 'wait a minute, then run: npx -y @claudinho/cli@latest doctor' });
       expect((await rows()).scores).toMatchObject({ status: 'fail', message: expect.stringContaining('the last 2 tries') });
     } finally {
       vi.useRealTimers();
@@ -563,14 +563,14 @@ describe('Scores', () => {
   });
   it('the command asks of the competition that failed: the one the flag chose too', async () => {
     snapshot('esp.1', slice({ failures: 3 }));
-    expect((await rows({ competition: 'laliga' })).scores?.fix).toBe('npx -y @claudinho/cli today --competition laliga');
+    expect((await rows({ competition: 'laliga' })).scores?.fix).toBe('npx -y @claudinho/cli@latest today --competition laliga');
     follow({ ...LIGA, also: ALSO });
-    expect((await rows()).scores?.fix).toBe('npx -y @claudinho/cli today --competition laliga');
+    expect((await rows()).scores?.fix).toBe('npx -y @claudinho/cli@latest today --competition laliga');
     // To be asked again as it was asked: without the flag it would answer for another competition.
     snapshot('esp.1', slice({ failures: 1 }));
     claimLock(NOW.getTime());
-    expect((await rows({ competition: 'laliga' })).scores?.fix).toBe('wait a minute, then run: npx -y @claudinho/cli doctor --competition laliga');
-    expect((await rows()).scores?.fix).toBe('wait a minute, then run: npx -y @claudinho/cli doctor');
+    expect((await rows({ competition: 'laliga' })).scores?.fix).toBe('wait a minute, then run: npx -y @claudinho/cli@latest doctor --competition laliga');
+    expect((await rows()).scores?.fix).toBe('wait a minute, then run: npx -y @claudinho/cli@latest doctor');
   });
   it("an extra team's read is said while the main competition has none", async () => {
     follow({ ...LIGA, also: ALSO });
@@ -863,12 +863,12 @@ describe('Claude Code', () => {
   it.skipIf(WIN)('off this PATH the plugin finds one, and `init plugin` is typed through npx', async () => {
     program('claudinho', join(home, '.volta', 'bin'));
     claudeSettings({ enabledPlugins: PLUGIN, statusLine: STATUS });
-    expect((await rows()).claude?.fix).toBe('npx -y @claudinho/cli init plugin');
+    expect((await rows()).claude?.fix).toBe('npx -y @claudinho/cli@latest init plugin');
   });
   it.skipIf(WIN || process.getuid?.() === 0)('a settings file nobody may read, or in a folder nobody may enter, was not checked: `!`, never "not set up"', async () => {
     const path = claudeSettings({ statusLine: STATUS });
     chmodSync(path, 0o000);
-    const denied = { status: 'warn', message: 'its settings file could not be read (permissions), so it was not checked: ~/.claude/settings.json', fix: 'give your user permission to read it, then run: npx -y @claudinho/cli doctor' };
+    const denied = { status: 'warn', message: 'its settings file could not be read (permissions), so it was not checked: ~/.claude/settings.json', fix: 'give your user permission to read it, then run: npx -y @claudinho/cli@latest doctor' };
     expect((await rows()).claude).toMatchObject(denied);
     chmodSync(path, 0o600);
     chmodSync(dirname(path), 0o000);
@@ -995,7 +995,7 @@ describe('Claude Code', () => {
       expect((await rows()).cursor, command).toMatchObject(fails('its status line'));
     }
     follow('{'); // a choice that is lost: a command writes it again
-    expect((await rows()).following?.fix).toContain('npx -y @claudinho/cli follow premier-league');
+    expect((await rows()).following?.fix).toContain('npx -y @claudinho/cli@latest follow premier-league');
     codex();
     expect((await rows()).codex).toMatchObject({ status: 'off', fix: 'install @claudinho/cli@latest again with what installed it, then run: claudinho init codex' });
     // One of the user's own with settings of its own for it may work there; another command is not that one's.
@@ -1030,7 +1030,7 @@ describe('Claude Code', () => {
     rmSync(path);
     program('claudinho', join(home, '.volta', 'bin'));
     installed.ask.mockResolvedValue('unknown');
-    expect((await rows()).claude).toMatchObject({ status: 'warn', fix: 'npx -y @claudinho/cli doctor' });
+    expect((await rows()).claude).toMatchObject({ status: 'warn', fix: 'npx -y @claudinho/cli@latest doctor' });
     // The first one found is the one it runs, whatever works after it.
     program('claudinho');
     installed.ask.mockImplementation(async (at: string) => (at === path ? 'failed' : { version: '0.19.0' }));
@@ -1062,8 +1062,31 @@ describe('Claude Code', () => {
     }
     expect((await rows()).codex).toMatchObject({ message: 'the footer runs a Claudinho that is gone or does not start', fix: expect.stringMatching(/^delete .*claudinho-footer.*claudinho init codex$/) });
     answers('unknown');
-    expect((await rows()).codex).toMatchObject({ message: 'the Claudinho the footer runs did not say its version, so it was not checked', fix: 'claudinho doctor' });
-    expect(installed.ask).toHaveBeenLastCalledWith(beside, expect.any(Array), { node: entry.command, nodeOptions: false });
+    expect((await rows()).codex).toMatchObject({ message: 'the Claudinho the footer runs did not say its version, so it was not checked', fix: 'npx -y @claudinho/cli@latest doctor' });
+    // With what Codex gives it: its registration's own settings, and of this shell's for Node, those it forwards.
+    vi.stubEnv('NODE_OPTIONS', '--no-warnings');
+    vi.stubEnv('NODE_PATH', '/x');
+    const asked = () => installed.ask.mock.calls.findLast(([at]) => at === beside) as unknown as [string, string[], { node: string; cwd?: string; env: Record<string, string> }];
+    await rows();
+    expect(asked()).toMatchObject([beside, [bin], { node: entry.command }]);
+    expect(asked()[2].env).toMatchObject({ HOME: home });
+    expect(asked()[2].env).not.toHaveProperty('NODE_OPTIONS');
+    expect(asked()[2]).not.toHaveProperty('cwd');
+    codex({ ...entry, cwd: root, env: { CLAUDINHO_TEAM: 's3cret', PATH: ['/a', bin].join(delimiter) }, env_vars: ['HOME', 'PATH', 'NODE_OPTIONS', { name: 'NODE_PATH' }] });
+    expect(JSON.stringify((await rows()).all)).not.toContain('s3cret');
+    expect(asked()).toMatchObject([beside, ['/a', bin], { cwd: root, env: { NODE_OPTIONS: '--no-warnings', NODE_PATH: '/x', CLAUDINHO_TEAM: 's3cret' } }]);
+    codex({ ...entry, env: { NODE_OPTIONS: '--its-own' } });
+    await rows();
+    expect(asked()[2].env.NODE_OPTIONS).toBe('--its-own');
+    vi.unstubAllEnvs();
+    // A folder that is Codex's to place, or settings in another shape: not judged.
+    installed.ask.mockClear();
+    for (const own of [{ cwd: 'here' }, { cwd: 7 }, { env: ['x'] }, { env: { A: 1 } }]) {
+      codex({ ...entry, ...own });
+      expect((await rows()).codex, JSON.stringify(own)).toMatchObject({ status: 'warn', message: 'the footer is registered in a form Claudinho did not write, so it was not checked' });
+    }
+    expect(installed.ask.mock.calls.filter(([at]) => at === beside)).toEqual([]);
+    codex(entry);
     answers({ version: '0.18.0' }, { version: '0.18.0' });
     expect((await rows()).codex?.status).toBe('ok');
     // Beside one that says nothing, it is compared with this doctor's.
@@ -1072,7 +1095,7 @@ describe('Claude Code', () => {
       expect((await rows()).codex?.status, answer).toBe('ok');
       answers({ version: '0.18.0' }, answer);
       expect((await rows()).codex?.status, answer).toBe('warn');
-      expect((await rows()).codex?.fix, answer).toContain(answer === 'failed' ? 'npx -y @claudinho/cli init codex' : 'claudinho init codex');
+      expect((await rows()).codex?.fix, answer).toMatch(/^install @claudinho\/cli@latest again with what installed it; if it is not yours to keep, delete .*, then run: claudinho init codex$/);
     }
     if (WIN) return;
     // Where the installed one does not start either, that one comes first.
@@ -1096,19 +1119,21 @@ describe('Claude Code', () => {
       claudeSettings('{');
       cursorSettings({});
       codex();
-      for (const [answer, first] of [[{ version: '0.11.2' }, true], [{ version: '0.19.9' }, true], [{ version: '0.20.0' }, true], ['failed', true], [{ version: '0.20.1' }, false], [{ version: '0.21.0-rc.1' }, false], [{ version: '1.0.0' }, false], ['unknown', false]] as const) {
+      for (const [answer, first] of [[{ version: '0.11.2' }, true], [{ version: '0.19.9' }, true], [{ version: '0.20.0' }, true], ['failed', true], [{ version: '0.20.1' }, false], [{ version: '0.21.0-rc.1' }, false], [{ version: '1.0.0' }, false], ['unknown', undefined]] as const) {
         installed.ask.mockResolvedValue(answer);
         const { following, claude, cursor, codex: footer } = await rows();
-        const typed = (command: string) => (first ? `${npm} (then: ${command})` : command);
+        // One that did not say its version may not know them either: npx has one that does, but what is set up runs the installed one.
+        const setUp = (command: string) => (first === false ? command : `${npm} (then: ${command})`);
+        const typed = (command: string) => (first === undefined ? command.replace('claudinho', 'npx -y @claudinho/cli@latest') : setUp(command));
         expect(following?.fix, JSON.stringify(answer)).toBe(typed('claudinho follow premier-league'));
-        expect(claude?.fix, JSON.stringify(answer)).toMatch(new RegExp(`${first ? 'latest \\(then: claudinho doctor\\)' : ': claudinho doctor'}$`));
-        expect(cursor?.fix, JSON.stringify(answer)).toBe(typed('claudinho init cursor'));
-        expect(footer?.fix, JSON.stringify(answer)).toBe(typed('claudinho init codex'));
+        expect(claude?.fix, JSON.stringify(answer)).toBe(`correct the file, then run: ${typed('claudinho doctor')}`);
+        expect(cursor?.fix, JSON.stringify(answer)).toBe(setUp('claudinho init cursor'));
+        expect(footer?.fix, JSON.stringify(answer)).toBe(setUp('claudinho init codex'));
       }
-      // Where no installer is known, npx fetches this one: it takes an installed one only where npm put it.
+      // Where no installer is known, npx has the latest: it would take any other one it finds by the bare name.
       rmSync(join(bin, 'node_modules'), { recursive: true });
       installed.ask.mockResolvedValue({ version: '0.11.2' });
-      expect((await rows()).following?.fix).toBe('npx -y @claudinho/cli follow premier-league');
+      expect((await rows()).following?.fix).toBe('npx -y @claudinho/cli@latest follow premier-league');
     } finally {
       vi.unstubAllEnvs();
     }
@@ -1211,6 +1236,20 @@ describe('Cursor CLI', () => {
       installed.ask.mockResolvedValue(answer);
       expect((await rows()).cursor?.status, answer).toBe(status);
     }
+    expect((await rows()).cursor?.fix).toBe('claudinho --version');
+    // Where that one alone does not start, the short one is set up again; where neither does, it is installed first.
+    const alone = async (_at: string, _folders: string[], how?: object) => (how ? 'failed' : { version: '0.19.0' });
+    installed.ask.mockImplementation(alone);
+    expect((await rows()).cursor).toMatchObject({ status: 'fail', fix: 'claudinho init cursor' });
+    installed.ask.mockResolvedValue('failed');
+    expect((await rows()).cursor).toMatchObject({ status: 'fail', fix: 'npm i -g @claudinho/cli@latest (then: claudinho init cursor)' });
+    // Nor is it given where it would not start, or did not say.
+    cursorSettings({ statusLine: STATUS });
+    installed.ask.mockImplementation(alone);
+    expect((await rows()).cursor).toEqual({ id: 'cursor', status: 'ok', message: 'the status line is set up' });
+    installed.ask.mockImplementation(async (_at: string, _folders: string[], how?: object) => (how ? 'unknown' : { version: '0.19.0' }));
+    expect((await rows()).cursor).not.toHaveProperty('fix');
+    cursorSettings({ statusLine: { type: 'command', command } });
     installed.ask.mockResolvedValue({ version: '0.19.0' });
     process.env.PATH = `${nvm}/`;
     expect((await rows()).cursor?.status).toBe('ok');
@@ -1763,7 +1802,7 @@ describe('the whole of it', () => {
         expect(text, String(width)).toContain('`claudinho prompt`');
         expect(text, String(width)).toContain('npm i -g @claudinho/cli\n');
         cursorSettings('{');
-        expect((await run()).text, String(width)).toContain('npx -y @claudinho/cli doctor\n');
+        expect((await run()).text, String(width)).toContain('npx -y @claudinho/cli@latest doctor\n');
         // French puts a space before its colon: the line does not break there.
         expect((await run({ lang: 'fr' })).text, String(width)).not.toMatch(/^\s*[:;]/m);
         cursorSettings({ statusLine: STATUS });

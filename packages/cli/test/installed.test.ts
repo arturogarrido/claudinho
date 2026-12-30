@@ -50,16 +50,22 @@ describe('askVersion', () => {
   it.each(['a b', '100%Dev', '%PATH%', 'Apps$', "o'neil", 'a&b', 'a(x)', 'a^b!'])('in a folder named %s', async (folder) => {
     expect(await ask(installed("console.log('0.19.0')", folder))).toEqual({ version: '0.19.0' });
   });
-  it('a script is run with the Node named, its options with it or not', async () => {
+  it('a script is run with the Node named, and the settings and the folder it is given', async () => {
     const folder = join(root, "a %b' &c");
     mkdirSync(folder);
     const script = join(folder, 'index.cjs');
-    writeFileSync(script, "console.log(process.argv[2] === '--version' && process.env.NODE_OPTIONS === undefined ? '0.19.0' : '9.9.9')");
+    writeFileSync(script, "console.log(process.argv[2] === '--version' && process.env.CLAUDINHO_TEAM === 'own' && !process.env.NODE_OPTIONS ? `${process.cwd().endsWith('&c') ? 1 : 0}.19.0` : '9.9.9')");
     vi.stubEnv('NODE_OPTIONS', '--no-warnings');
-    expect(await askVersion(script, PATHS, { node: process.execPath })).toEqual({ version: '9.9.9' });
-    expect(await askVersion(script, PATHS, { node: process.execPath, nodeOptions: false })).toEqual({ version: '0.19.0' });
+    const node = process.execPath;
+    expect(await askVersion(script, PATHS, { node })).toEqual({ version: '9.9.9' });
+    const { NODE_OPTIONS: _, ...rest } = process.env;
+    const env = { ...rest, CLAUDINHO_TEAM: 'own' };
+    expect(await askVersion(script, PATHS, { node, env })).toEqual({ version: '0.19.0' });
+    expect(await askVersion(script, PATHS, { node, env, cwd: folder })).toEqual({ version: '1.19.0' });
     vi.unstubAllEnvs();
-    expect(await askVersion(join(folder, 'gone.js'), PATHS, { node: process.execPath })).toBe('failed');
+    expect(await askVersion(join(folder, 'gone.js'), PATHS, { node })).toBe('failed');
+    // It cannot start in a folder that is gone, or that is a file.
+    for (const cwd of [join(folder, 'gone'), script]) expect(await askVersion(script, PATHS, { node, cwd }), cwd).toBe('failed');
   });
   it('one that ends without a version has failed: its package is gone, or it is another program', async () => {
     for (const script of ["require('./gone.cjs')", 'process.exit(1)', '', "console.log('hello')", "console.log('version 1')", "console.log('node 22.1.0')", "console.error('0.19.0')", "console.log('0.19.0'); process.exitCode = 3"]) expect(await ask(installed(script)), script).toBe('failed');
@@ -83,7 +89,8 @@ describe('askVersion', () => {
   });
   it('what it writes is read up to a bound, and what it leaves running is not waited for', async () => {
     expect(await ask(installed("setInterval(() => process.stdout.write('x'.repeat(65536)), 1)"))).toBe('failed');
-    // Bytes, not letters.
+    // Bytes, not letters, as they came: 50,000 that are no UTF-8 are within it.
+    expect(await ask(installed("process.stdout.write(Buffer.concat([Buffer.alloc(50000, 0xe9), Buffer.from('\\n0.19.0\\n')]))"))).toEqual({ version: '0.19.0' });
     expect(await ask(installed("process.stdout.write('\\u5b57'.repeat(30000) + '\\n0.19.0')"))).toBe('failed');
     expect(await ask(installed("require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { stdio: 'inherit' }).unref(); console.log('0.19.0')"))).toEqual({ version: '0.19.0' });
   }, 15_000);
