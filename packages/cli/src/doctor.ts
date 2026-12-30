@@ -750,15 +750,18 @@ const nodeless = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(proc
 async function codex({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRow> {
   const id = 'codex';
   if (findProgram('codex', pathFolders()) === undefined) return { id, status: 'off', says: [t('doctor.notFound')] };
-  const init = (text?: string): Fix => setUp('claudinho init codex', cli, t, text);
   const silent: DoctorRow = { id, status: 'warn', says: [t('doctor.codex.silent')] };
-  const { codexRegistration, lookAtFooter } = await import('./codex/setup');
+  const { codexRegistration, isWhole, lookAtFooter } = await import('./codex/setup');
+  const own = codexRegistration();
+  // An installation without its own provider has none to register: it is installed again first.
+  const again = cli && { ...cli, answer: 'failed' as const };
+  const init = (text?: string): Fix => setUp('claudinho init codex', isWhole(own) ? cli : again, t, text);
   const { CodexRejected, openCodexRpc } = await import('./codex/rpc');
   let look: ReturnType<typeof lookAtFooter>;
   try {
     const rpc = await openCodexRpc();
     try {
-      look = lookAtFooter(await rpc.request('config/read', { includeLayers: true, cwd: process.cwd() }), rpc.info, codexRegistration());
+      look = lookAtFooter(await rpc.request('config/read', { includeLayers: true, cwd: process.cwd() }), rpc.info, own);
     } catch (error) {
       // Codex's own file: with it unread, nothing is known of a footer.
       return error instanceof CodexRejected ? { id, status: 'warn', says: [t('doctor.codex.rejected')], fix: { text: t('doctor.fix.codexSettings') } } : silent;
@@ -778,6 +781,8 @@ async function codex({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRo
     return { id, status: 'off', says: [t('doctor.notSetUp')], fix: init() };
   }
   if (look.kind === 'foreign') {
+    // Another's file in the place of this installation's own: `init codex` would write the same two paths.
+    if (look.replaced && !look.refused) return { id, status: 'warn', says: [t('doctor.codex.foreign')], fix: setUp('claudinho init codex', again, t) };
     // One that works for its owner is theirs to replace.
     return { id, status: 'warn', says: [t('doctor.codex.foreign')], fix: look.refused ? why : init(t('doctor.fix.codexReplace', { file: shown(look.file) })) };
   }

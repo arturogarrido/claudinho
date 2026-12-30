@@ -126,7 +126,9 @@ refuses when the footer's own `disabled_tools` lists `football_footer` or its `e
 picker lists providers from the allowed tools); setup leaves that setting as you wrote it. Entries you added to its
 `env_vars` are kept. When setup repairs its entry (a name appended, the entry re-enabled), Codex's editor rewrites the
 whole entry in its own style (each list on one line, without the comments inside it), and `--remove` also drops a
-comment written directly above the entry. When install has to write, it refuses, writing nothing, if the config Codex
+comment written directly above the entry. An entry written inline (`claudinho-footer = { … }`, or its `env`) under a
+comment or an empty line is written again as a table, without the comments in it or above it, and setup refuses when
+`mcp_servers` or `features` itself is written so: Codex's editor would leave that file unreadable. When install has to write, it refuses, writing nothing, if the config Codex
 returns leaves less than 256 KiB under setup's 2 MiB read limit, so that its read-back fits (a config already as setup
 leaves it needs no write); `--print` then gives the entry to add by hand.
 Codex's own edit can still grow a config past that limit (for example when it rewrites stored hook approvals): setup

@@ -236,7 +236,7 @@ export function buildProgram(): Command {
     .command('codex')
     .description('set up the opt-in Codex CLI football footer (experimental Codex statusline API)')
     .option('--print', 'print TOML for manual merging without changing configuration')
-    .option('--remove', 'remove this installation’s footer registration; keep the shared feature flag')
+    .option('--remove', 'remove the footer registration Claudinho wrote, this copy or another; keep the shared feature flag')
     .action(async (opts, cmd) => {
       try { await cmdInitCodex(opts, ctxFrom(cmd)); }
       catch (e) { fail(e); }

@@ -26,10 +26,10 @@ export function packageName(folder: string): string | undefined {
 }
 
 /**
- * Whether a path is in the folder where npx, pnpm's `dlx` (one named by a hash), Yarn's (by a process) or bunx puts a
- * package to run it once: it may be gone afterwards.
+ * Whether a path is in the folder where npx, pnpm's `dlx` (one named by a hash), Yarn's (by a process, in one named by
+ * a number) or bunx (by a user) puts a package to run it once: it may be gone afterwards.
  */
-export const isTemporary = (path: string): boolean => /[\\/](_npx|dlx[\\/][0-9a-z]{20,}|dlx-\d+|bunx-[^\\/]+)[\\/]/.test(path);
+export const isTemporary = (path: string): boolean => /[\\/](_npx|dlx[\\/][0-9a-z]{20,}|xfs-[0-9a-f]+[\\/]dlx-\d+|\.bunx-\d+|bunx-\d+-[^\\/]+)[\\/]/.test(path);
 
 /** The version it printed; `failed`: it does not start, or ends without one; `unknown`: nobody can tell (no answer in time). */
 export type Answer = { readonly version: string } | 'failed' | 'unknown';
