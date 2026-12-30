@@ -1584,13 +1584,20 @@ describe('Codex CLI', () => {
     expect((await rows()).codex?.fix).toMatch(/^delete the claudinho-footer entry in .*, then run: claudinho init codex$/);
     process.env.PATH = [relative(process.cwd(), project), bin].join(delimiter);
     expect((await rows()).codex?.fix).toMatch(/^delete /);
-    expect(installed.registration).not.toHaveBeenCalled();
+    // An empty folder of the PATH is the one the terminal is in; not on Windows.
+    const here = process.cwd();
+    process.chdir(project);
+    process.env.PATH = ['', bin].join(delimiter);
+    const fix = (await rows()).codex?.fix;
+    process.chdir(here);
+    if (!WIN) expect(fix).toMatch(/^delete /);
+    if (!WIN) expect(installed.registration).not.toHaveBeenCalled();
     expect(installed.ask.mock.calls.some(([path]) => String(path).includes(project))).toBe(false);
     vi.unstubAllEnvs();
   });
   it('one to be installed first can write another entry then, or this one again: nothing is deleted before doctor looked again', async () => {
     const entry = { ...registered(), env: { CLAUDINHO_TEAM: 'mex' } };
-    const states = [{ enabled: false }, { disabled_tools: ['football_footer'] }, { args: [join(root, 'gone', 'codex-footer.js')] }, { command: join(root, 'gone', 'node') }];
+    const states = [{ enabled: false }, { disabled_tools: ['football_footer'] }, { args: [join(root, 'gone', 'codex-footer.js')] }, { command: join(root, 'gone', 'node') }, { command: runnable(put(join(home, 'other', 'node'), '')), enabled: false }];
     const program = join(bin, WIN ? 'claudinho.cmd' : 'claudinho');
     const check = async (fix: string, why: string) => {
       for (const own of states) {
