@@ -168,14 +168,13 @@ export function planCodexSetup(reply: unknown, registration: Registration, remov
 }
 
 /**
- * The footer as `doctor` reads it from a `config/read` reply. Two paths of ours leave here, and what Codex starts them
- * with (`starts`), which can hold anything: it is for the child alone, never printed.
+ * The footer as `doctor` reads it from a `config/read` reply. No value of an entry leaves here but two paths of ours.
  * `refused`: `init codex` would refuse with no entry there too (Codex's version, another layer, no room left).
  */
 export type FooterLook =
   | { readonly kind: 'unreadable' }
   | { readonly kind: 'none'; readonly refused: boolean }
-  /** An entry that does not run a Node on our provider's file and nothing else: not one setup wrote. */
+  /** An entry that does not run a Node on our provider's file, as setup starts it: not one setup wrote. */
   | { readonly kind: 'foreign'; readonly refused: boolean; readonly file: string }
   | {
       readonly kind: 'entry';
@@ -185,7 +184,6 @@ export type FooterLook =
       /** What it runs: a Node, and the provider's file. */
       readonly command: string;
       readonly script: string;
-      readonly starts: FooterStart;
       /** It is this installation's, so `init codex` changes it; it refuses any other. */
       readonly ours: boolean;
       /** A setting (its own tool filters among them), or Codex's version, keeps it from working, or from being completed. */
@@ -194,23 +192,23 @@ export type FooterLook =
       readonly unfinished: boolean;
     };
 
-/** What an entry adds for its child: its folder and its variables, and the names of this environment's it forwards. */
-export interface FooterStart {
-  readonly cwd?: string;
-  readonly env: Readonly<Record<string, string>>;
-  readonly forwards: readonly string[];
+/** A name forwarded from this environment; not one from elsewhere, which Codex starts no local footer with, nor a setting for its Node. */
+function isForwarded(entry: unknown): boolean {
+  const { name, source = 'local' } = typeof entry === 'string' ? { name: entry } : obj(entry);
+  return typeof name === 'string' && source === 'local' && !/^NODE_/i.test(name);
 }
 
-/** The user can add these to an entry of ours; undefined for a shape Codex refuses, or a folder that is Codex's to place. */
-function startOf({ cwd, env = {}, env_vars: names }: Obj): FooterStart | undefined {
-  if (cwd !== undefined && (typeof cwd !== 'string' || !isAbsolute(cwd))) return undefined;
-  if (!isTable(env) || !Object.values(env).every((value) => typeof value === 'string')) return undefined;
-  const forwards = (Array.isArray(names) ? names : []).map((entry) => (typeof entry === 'string' ? entry : String(obj(entry).name)));
-  return { ...(cwd === undefined ? {} : { cwd }), env: env as Record<string, string>, forwards };
-}
+/**
+ * Whether Codex starts an entry as setup wrote it. The user may set what the footer shows (the names setup forwards)
+ * and forward more; a folder of its own, or a variable that decides which program runs or how, makes it another one.
+ */
+const startsAsWritten = ({ cwd, env = {}, env_vars: names }: Obj): boolean =>
+  cwd === undefined &&
+  isTable(env) && Object.entries(env).every(([name, value]) => CODEX_ENV.includes(name) && typeof value === 'string') &&
+  (!Array.isArray(names) || names.every(isForwarded));
 
-/** The two paths setup writes, each absolute (a Node by its bare name too): anything else there is not ours to print. */
-const isNode = (command: string) => /(^|[\\/])node(js)?[\d.]*(\.exe)?$/i.test(command) && (isAbsolute(command) || !/[\\/]/.test(command));
+/** The two paths setup writes, each absolute: anything else there is not ours to print. */
+const isNode = (command: string) => isAbsolute(command) && /[\\/]node(js)?[\d.]*(\.exe)?$/i.test(command);
 const isProvider = (script: string) => isAbsolute(script) && /[\\/]codex-footer\.js$/.test(script);
 
 /**
@@ -242,10 +240,9 @@ export function lookAtFooter(reply: unknown, info: unknown, registration: Regist
   const { command, args } = obj(raw);
   const script = isNames(args) && args.length === 1 ? args[0] : undefined;
   const ours = isOurs(raw, registration);
-  const starts = startOf(obj(raw));
-  if (typeof command !== 'string' || script === undefined || starts === undefined || !(ours || (isNode(command) && isProvider(script)))) return { kind: 'foreign', refused, file };
+  if (typeof command !== 'string' || script === undefined || !startsAsWritten(obj(raw)) || !(ours || (isNode(command) && isProvider(script)))) return { kind: 'foreign', refused, file };
   const found = edits(reply, { ...registration, command, args: [script] });
-  return { kind: 'entry', refused, file, command, script, starts, ours, blocked: found === undefined, unfinished: (found ?? 0) > 0 };
+  return { kind: 'entry', refused, file, command, script, ours, blocked: found === undefined, unfinished: (found ?? 0) > 0 };
 }
 
 /** Whether a removal's read-back shows ours gone (no entry, or one that is not ours). */

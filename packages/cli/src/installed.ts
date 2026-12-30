@@ -17,17 +17,12 @@ const TIMEOUT_MS = 5000;
 const MAX_BYTES = 64 * 1024;
 /** After it ended, for what it printed to arrive: something it left running can hold its output open. */
 const LAST_WORDS_MS = 200;
-/** Its file, its Node or the folder it starts in is gone, is none, or may not be used. */
-const CANNOT_START = ['ENOENT', 'EACCES', 'ENOTDIR'];
-/** Any other error is the system's, which would not start it now, or not in this form: it says nothing of the program. */
-const refusal = (error: unknown): Answer => (CANNOT_START.includes(String((error as NodeJS.ErrnoException).code)) ? 'failed' : 'unknown');
 const VERSION_LINE = /^\d{1,6}\.\d{1,6}\.\d{1,6}(?:-[\w.-]{1,32})?$/;
 
 interface How {
   /** The Node to run it with, for a script that is not run by its own first line. */
   readonly node?: string;
-  /** The folder it starts in and its variables, where they are not this program's own. */
-  readonly cwd?: string;
+  /** Its variables, where they are not this program's own. */
   readonly env?: NodeJS.ProcessEnv;
   readonly timeout?: number;
 }
@@ -36,7 +31,7 @@ interface How {
  * Ask the program at this path for its version, with these folders as its PATH (its Node is found there). It is the
  * same `claudinho --version` a person types: it reads no setting, asks no one and writes nothing.
  */
-export function askVersion(path: string, folders: readonly string[], { node, cwd, env: given = process.env, timeout = TIMEOUT_MS }: How = {}): Promise<Answer> {
+export function askVersion(path: string, folders: readonly string[], { node, env: given = process.env, timeout = TIMEOUT_MS }: How = {}): Promise<Answer> {
   // Windows runs a `.cmd` through its shell alone, where a path would be read again (`%`, `&`): the constant text
   // `claudinho --version` enters it, and the program's folder comes first, before the folder this runs in.
   const shell = process.platform === 'win32' && node === undefined;
@@ -46,9 +41,10 @@ export function askVersion(path: string, folders: readonly string[], { node, cwd
   return new Promise((resolve) => {
     let child: ChildProcessByStdio<null, Readable, null>;
     try {
-      child = spawn(command, args, { cwd, env, shell, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
-    } catch (error) {
-      resolve(refusal(error));
+      child = spawn(command, args, { env, shell, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch {
+      // The system would not start it now, or not in this form: that says nothing of the program.
+      resolve('unknown');
       return;
     }
     const said: Buffer[] = [];
@@ -66,7 +62,7 @@ export function askVersion(path: string, folders: readonly string[], { node, cwd
       stopProgram(child);
     };
     const limit = setTimeout(() => stop('unknown'), timeout);
-    child.on('error', (error) => settle(refusal(error)));
+    child.on('error', ({ code }: NodeJS.ErrnoException) => settle(code === 'ENOENT' || code === 'EACCES' ? 'failed' : 'unknown'));
     // Node gives a child without pipes where the system had no file left to open.
     if (!child.stdout) {
       settle('unknown');

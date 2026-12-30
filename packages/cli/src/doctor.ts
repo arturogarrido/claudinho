@@ -49,7 +49,6 @@ import { isKnownSource, KNOWN_SOURCES } from './data';
 import type { Painter } from './format';
 import { real, tilde } from './home';
 import type { Translator } from './i18n';
-import type { FooterStart } from './codex/setup';
 import { type Answer, askVersion } from './installed';
 import {
   claudeSettingsPath,
@@ -143,10 +142,8 @@ function findProgram(name: string, folders: readonly string[]): string | undefin
   return undefined;
 }
 
-/** A PATH's absolute folders. */
-const foldersOf = (path: string): string[] => path.split(delimiter).filter((f) => isAbsolute(f));
-/** This terminal's. */
-const pathFolders = (): string[] => foldersOf(process.env.PATH ?? process.env.Path ?? '');
+/** This terminal's PATH, its absolute folders. */
+const pathFolders = (): string[] => (process.env.PATH ?? process.env.Path ?? '').split(delimiter).filter((f) => isAbsolute(f));
 
 /**
  * The folders an INSTALLED program can be in: not a `node_modules/.bin`, which
@@ -771,11 +768,15 @@ interface FileId {
   readonly ino: bigint;
 }
 
-/** What Codex gives the footer's Node of this environment, and its own: none of this shell's settings for a Node, unless the entry forwards them. */
-const footerEnv = ({ env, forwards }: FooterStart): NodeJS.ProcessEnv => ({
-  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^NODE_/i.test(name) || forwards.includes(name))),
-  ...env,
-});
+/** This environment as Codex hands it to the footer: with none of its settings for a Node. */
+const footerEnv = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^NODE_/i.test(name)));
+
+/** Whether this folder, its links followed, is where the installed Claudinho's program is: linked to from the PATH or, as npm does on Windows, beside it. */
+function holds(folder: string, cli: Cli | undefined): boolean {
+  if (cli === undefined) return false;
+  const places = [dirname(real(cli.path) ?? cli.path), join(dirname(cli.path), 'node_modules', '@claudinho', 'cli', 'dist')];
+  return places.some((place) => (real(place) ?? place) === folder);
+}
 
 async function codex({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRow> {
   const id = 'codex';
@@ -811,25 +812,26 @@ async function codex({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRo
   // `init codex` refuses an entry that is not its own: one that works for its owner is theirs to replace.
   const replace: Fix = look.refused ? why : init(t('doctor.fix.codexReplace', { file }));
   if (look.kind === 'foreign') return { id, status: 'warn', says: [t('doctor.codex.foreign')], fix: replace };
-  const { command, script, starts } = look;
-  const ownPath = Object.entries(starts.env).find(([name]) => (WINDOWS ? name.toUpperCase() : name) === 'PATH')?.[1];
-  const folders = ownPath === undefined ? pathFolders() : foldersOf(ownPath);
+  const { command, script } = look;
   const anew: Fix = look.refused ? why : init(t('doctor.fix.codexEntry', { file }));
-  const nodeRuns = isAbsolute(command) ? usable(command, constants.X_OK) : findProgram(command, folders) !== undefined;
-  if (!nodeRuns) return { id, status: 'fail', says: [t('doctor.codex.noNode')], fix: anew };
+  if (!usable(command, constants.X_OK)) return { id, status: 'fail', says: [t('doctor.codex.noNode')], fix: anew };
   if (!usable(script, constants.R_OK)) return { id, status: 'fail', says: [t('doctor.codex.noCli')], fix: anew };
-  if (look.blocked) return { id, status: 'warn', says: [t('doctor.codex.blocked')], fix: look.ours ? why : replace };
-  // The provider runs the program beside it, with its own Node: that one is asked, with what Codex starts it with, and
-  // only where the package it is in is ours.
+  // The provider runs the program beside it, with its own Node.
   const program = join(dirname(real(script) ?? script), 'index.js');
+  const installed = holds(dirname(program), cli);
+  // `init codex` changes the entry of the copy it is run from alone: this doctor's own, run through npx, is not the
+  // installed one's.
+  const change = look.ours && installed ? undefined : look.ours ? anew : replace;
+  if (look.blocked) return { id, status: 'warn', says: [t('doctor.codex.blocked')], fix: change ?? why };
+  // Asked only where the package it is in is ours.
   const other: DoctorRow = { id, status: 'warn', says: [t('doctor.codex.other')], fix: replace };
   if (!isOurPackage(join(dirname(program), '..'))) return other;
-  const answer = await askVersion(program, folders, { node: command, ...(starts.cwd === undefined ? {} : { cwd: starts.cwd }), env: footerEnv(starts) });
-  if (answer === 'failed') return { id, status: 'fail', says: [t('doctor.codex.noCli')], fix: cli?.answer === 'failed' ? reinstall(cli, t) : anew };
+  const answer = await askVersion(program, pathFolders(), { node: command, env: footerEnv() });
+  if (answer === 'failed') return { id, status: 'fail', says: [t('doctor.codex.noCli')], fix: installed && cli?.answer === 'failed' ? reinstall(cli, t) : anew };
   if (answer === 'unknown') return { id, status: 'warn', says: [t('doctor.codex.unanswered')], fix: type('claudinho doctor', cli, t) };
   // Of this doctor's version or the installed one's it is as good as either, wherever it is.
   if (answer.version !== ownVersion() && !(typeof cli?.answer === 'object' && cli.answer.version === answer.version)) return other;
-  if (look.unfinished) return { id, status: 'warn', says: [t('doctor.codex.incomplete')], fix: look.ours ? init() : replace };
+  if (look.unfinished) return { id, status: 'warn', says: [t('doctor.codex.incomplete')], fix: change ?? init() };
   return { id, status: 'ok', says: [t('doctor.codex.on')] };
 }
 
