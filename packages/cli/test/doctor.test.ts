@@ -105,8 +105,8 @@ function runnable(path: string): string {
 /** The package a program or a provider of ours is in. */
 const ours = (folder: string): string => (existsSync(join(folder, 'package.json')) ? '' : put(join(folder, 'package.json'), JSON.stringify({ name: '@claudinho/cli' })));
 function registered(): Entry {
-  ours(root);
-  return { command: runnable(once(join(root, 'cli', 'bin', WIN ? 'node.exe' : 'node'))), args: [once(join(root, 'cli', 'codex-footer.js'))], env_vars: [...CODEX_ENV], enabled: true };
+  ours(join(root, 'cli'));
+  return { command: runnable(once(join(root, 'cli', 'bin', WIN ? 'node.exe' : 'node'))), args: [once(join(root, 'cli', 'dist', 'codex-footer.js'))], env_vars: [...CODEX_ENV], enabled: true };
 }
 
 interface Row { id: string; status: string; message: string; fix?: string; note?: string }
@@ -209,7 +209,7 @@ describe('a machine where everything works', () => {
     expect(tree(root)).toEqual(before);
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(vi.mocked(spawn)).not.toHaveBeenCalled();
-    expect(installed.ask.mock.calls.map(([path]) => path)).toEqual([join(bin, WIN ? 'claudinho.cmd' : 'claudinho'), join(root, 'cli', 'index.js')]);
+    expect(installed.ask.mock.calls.map(([path]) => path)).toEqual([join(bin, WIN ? 'claudinho.cmd' : 'claudinho'), join(root, 'cli', 'dist', 'index.js')]);
     expect(request.mock.calls.map(([method]) => method)).toEqual(['config/read']);
     expect(close).toHaveBeenCalledTimes(1);
   });
@@ -838,7 +838,7 @@ describe('Claude Code', () => {
   });
   it("one in a project's own folder is to look at, for the plugin and the status line alike", async () => {
     // Whatever its name: `dlx` alone is not what a runner makes.
-    for (const work of ['work', 'mydlx', 'dlx', 'dlx-tools']) {
+    for (const work of ['work', 'mydlx', 'dlx', 'dlx-tools', 'bunx-me']) {
       const own = join(home, work, 'node_modules', '.bin');
       program('claudinho', own);
       process.env.PATH = [own, bin].join(delimiter);
@@ -849,7 +849,7 @@ describe('Claude Code', () => {
         expect(claude?.message).toContain(join('~', work, 'node_modules', '.bin'));
       }
     }
-    for (const thrown of ['dlx-1234', join('dlx', 'k3v9q1zxw8m2n4b6c7d5f0g1hj'), 'bunx-501-x']) {
+    for (const thrown of [join('xfs-0f2ab1c3', 'dlx-1234'), join('dlx', 'k3v9q1zxw8m2n4b6c7d5f0g1hj'), 'bunx-501-x', '.bunx-501']) {
       const runner = join(root, thrown, 'node_modules', '.bin');
       program('claudinho', runner);
       process.env.PATH = [runner, bin].join(delimiter);
@@ -1108,9 +1108,9 @@ describe('Claude Code', () => {
     expect((await rows()).codex).toMatchObject({ status: 'fail', fix: 'install @claudinho/cli@latest again with what installed it, then run: claudinho init codex' });
     // Through a link, Node runs what is beside the file itself.
     answers({ version: '0.19.0' });
-    mkdirSync(join(root, 'far', 'links'));
-    symlinkSync(footer, join(root, 'far', 'links', 'codex-footer.js'));
-    codex({ ...registered(), args: [join(root, 'far', 'links', 'codex-footer.js')] });
+    mkdirSync(join(root, 'far', 'links', 'dist'), { recursive: true });
+    symlinkSync(footer, join(root, 'far', 'links', 'dist', 'codex-footer.js'));
+    codex({ ...registered(), args: [join(root, 'far', 'links', 'dist', 'codex-footer.js')] });
     expect((await rows()).codex?.status).toBe('ok');
     expect(installed.ask.mock.lastCall?.[0]).toBe(beside);
   });
@@ -1426,7 +1426,7 @@ describe('Codex CLI', () => {
     const { codex: row } = await rows();
     expect(row).toMatchObject({ status: 'fail', message: 'the footer runs a Node that is gone or cannot be run' });
     expect(row?.fix).toBe('claudinho init codex');
-    codex({ ...registered(), args: [join(home, 'gone', 'codex-footer.js')] });
+    codex({ ...registered(), args: [join(home, 'gone', 'dist', 'codex-footer.js')] });
     expect((await rows()).codex).toMatchObject({ status: 'fail', message: 'the footer runs a Claudinho that is gone or does not start', fix: 'claudinho init codex' });
   });
   it('so is a Node that is a folder, and one that may not be run; one by its bare name is for the PATH Codex has: not checked', async () => {
@@ -1444,14 +1444,38 @@ describe('Codex CLI', () => {
       expect((await rows()).codex?.status, command).toBe('warn');
     }
     if (!WIN && process.getuid?.() !== 0) {
-      const unread = put(join(home, 'unread', 'codex-footer.js'), '');
+      const unread = put(join(home, 'unread', 'dist', 'codex-footer.js'), '');
       chmodSync(unread, 0o000);
       codex({ ...registered(), args: [unread] });
       expect((await rows()).codex).toMatchObject({ status: 'fail', message: 'the footer runs a Claudinho that is gone or does not start' });
     }
-    mkdirSync(join(home, 'dir', 'codex-footer.js'), { recursive: true });
-    codex({ ...registered(), args: [join(home, 'dir', 'codex-footer.js')] });
-    expect((await rows()).codex?.status).toBe('fail');
+    mkdirSync(join(home, 'dir', 'dist', 'codex-footer.js'), { recursive: true });
+    codex({ ...registered(), args: [join(home, 'dir', 'dist', 'codex-footer.js')] });
+    expect((await rows()).codex?.status, 'Node starts what a folder names').toBe('warn');
+  });
+  it("this one's own provider missing, or another's in its place, is mended by installing it again: `init codex` alone would write the same two paths", async () => {
+    const entry = registered();
+    const provider = entry.args[0] as string;
+    setup.registration.mockReturnValue(entry);
+    program('claudinho', join(root, 'lib', 'node_modules', '@claudinho', 'cli'));
+    process.env.PATH = [join(root, 'lib', 'node_modules', '@claudinho', 'cli'), bin].join(delimiter);
+    rmSync(provider);
+    const again = 'npm i -g @claudinho/cli@latest (then: claudinho init codex)';
+    for (const more of [{}, { command: join(root, 'gone', 'node') }]) {
+      codex({ ...entry, ...more });
+      const { codex: row } = await rows();
+      expect(row?.status).toBe('fail');
+      expect(row?.fix).toBe(again);
+    }
+    const theirs = put(join(root, 'theirs', 'dist', 'codex-footer.js'), '');
+    put(join(root, 'theirs', 'package.json'), '{"name":"another"}');
+    if (WIN) return;
+    symlinkSync(theirs, provider);
+    codex(entry);
+    installed.ask.mockClear();
+    const { codex: row } = await rows();
+    expect(row).toMatchObject({ status: 'warn', message: 'the footer is registered in a form Claudinho did not write, so it was not checked', fix: again });
+    expect(installed.ask, 'the program beside theirs is not run').toHaveBeenCalledTimes(1);
   });
   it('nothing of what the settings run is printed: not a command, an address, nor a path', async () => {
     const editors = ['/opt/k=s3cret/claudinho.sh', '//s3cret@example.invalid/claudinho.sh', '/gone/s3cret/claudinho.sh', `${script(join(home, 's3cret', 'claudinho.sh'))} prompt`, 'node /gone/s3cret/claudinho.js'];
@@ -1460,10 +1484,10 @@ describe('Codex CLI', () => {
       cursorSettings({ statusLine: { type: 'command', command } });
       for (const lang of ['en', 'es', 'pt', 'fr']) for (const { text } of [await run({ lang }), await run({ lang, json: true })]) expect(text, command).not.toContain('s3cret');
     }
-    const there = put(join(home, 's3cret', 'codex-footer.js'), '');
+    const there = put(join(home, 's3cret', 'dist', 'codex-footer.js'), '');
     const entries = [
       ...['/usr/bin/env API_TOKEN=s3cret /usr/local/bin/node', '//s3cret@example.invalid/node', '/gone/s3cret/node'].map((command) => ({ command })),
-      ...['/opt/x.js --import=https://user:s3cret@example.invalid/codex-footer.js', '//s3cret@example.invalid/codex-footer.js', '/gone/s3cret/codex-footer.js', there].map((path) => ({ args: [path] })),
+      ...['/opt/x.js --import=https://user:s3cret@example.invalid/codex-footer.js', '//s3cret@example.invalid/codex-footer.js', '/gone/s3cret/dist/codex-footer.js', there].map((path) => ({ args: [path] })),
     ];
     for (const entry of entries) {
       codex({ ...registered(), ...entry });
@@ -1477,7 +1501,7 @@ describe('Codex CLI', () => {
     program('claudinho', join(root, 'far', 'bin'));
     symlinkSync(join(root, 'far', 'deep'), join(home, 'link'));
     ours(join(root, 'far'));
-    codex({ ...registered(), args: [put(join(root, 'far', 'bin', 'codex-footer.js'), '')] });
+    codex({ ...registered(), args: [put(join(root, 'far', 'dist', 'codex-footer.js'), '')] });
     process.env.PATH = [`${home}/link/../bin`, bin].join(delimiter);
     rmSync(join(bin, 'claudinho'));
     expect((await rows()).codex?.status).toBe('ok');
@@ -1492,18 +1516,18 @@ describe('Codex CLI', () => {
     symlinkSync(join(pkg, 'index.js'), join(bin, 'claudinho'));
     codex({ ...registered(), args: [put(join(pkg, 'codex-footer.js'), '')] });
     expect((await rows()).codex?.status).toBe('ok');
-    const other = put(join(home, 'old', 'codex-footer.js'), '');
+    const other = put(join(home, 'old', 'dist', 'codex-footer.js'), '');
     codex({ ...registered(), args: [other] });
     // What is no package of ours is not run, nor judged.
     for (const manifest of [undefined, '{', 'null', '{"name":"another"}']) {
-      if (manifest !== undefined) put(join(home, 'package.json'), manifest);
+      if (manifest !== undefined) put(join(home, 'old', 'package.json'), manifest);
       installed.ask.mockClear();
       expect((await rows()).codex, manifest).toMatchObject({ status: 'warn', message: 'the footer is registered in a form Claudinho did not write, so it was not checked' });
       expect(installed.ask, manifest).toHaveBeenCalledTimes(1);
     }
     // Of ours, and of another version than either.
-    put(join(home, 'package.json'), '{"name":"@claudinho/cli"}');
-    installed.ask.mockImplementation(async (at: string) => ({ version: at === join(home, 'old', 'index.js') ? '0.18.0' : '0.19.0' }));
+    put(join(home, 'old', 'package.json'), '{"name":"@claudinho/cli"}');
+    installed.ask.mockImplementation(async (at: string) => ({ version: at === join(home, 'old', 'dist', 'index.js') ? '0.18.0' : '0.19.0' }));
     expect((await rows()).codex).toEqual({ id: 'codex', status: 'warn', message: 'the footer runs another Claudinho than this one', fix: 'claudinho init codex' });
   });
   it('one that is there and off, or not whole, is `!` and `init codex` completes it', async () => {
@@ -1519,7 +1543,7 @@ describe('Codex CLI', () => {
     };
     expect(await off()).toEqual(Array(3).fill('claudinho init codex'));
     // With no other one asked than the installed one and the footer's, for their versions.
-    expect(new Set(installed.ask.mock.calls.map(([at]) => at))).toEqual(new Set([join(bin, WIN ? 'claudinho.cmd' : 'claudinho'), join(root, 'cli', 'index.js')]));
+    expect(new Set(installed.ask.mock.calls.map(([at]) => at))).toEqual(new Set([join(bin, WIN ? 'claudinho.cmd' : 'claudinho'), join(root, 'cli', 'dist', 'index.js')]));
   });
   it('whichever copy of Claudinho wrote it, and whichever one the terminal runs, `init codex` is all there is to type', async () => {
     vi.stubEnv('npm_config_user_agent', 'npm/10.9.9');
@@ -1535,7 +1559,7 @@ describe('Codex CLI', () => {
         const said = `${path[0]} ${JSON.stringify({ ...its, ...more })}`;
         codex({ ...registered(), ...its, ...more });
         expect((await rows()).codex, said).toEqual({ id: 'codex', status: 'ok', message: 'the footer is set up' });
-        for (const wrong of [{ enabled: false }, { args: [join(root, 'gone', 'codex-footer.js')] }, { command: join(root, 'gone', 'node') }]) {
+        for (const wrong of [{ enabled: false }, { args: [join(root, 'gone', 'dist', 'codex-footer.js')] }, { command: join(root, 'gone', 'node') }]) {
           codex({ ...registered(), ...its, ...more, ...wrong });
           expect((await rows()).codex?.fix, `${said} ${JSON.stringify(wrong)}`).toBe('claudinho init codex');
         }
@@ -1546,7 +1570,7 @@ describe('Codex CLI', () => {
   });
   it('the installed one is installed first where it is older, does not start or is not there', async () => {
     const entry = { ...registered(), env: { CLAUDINHO_TEAM: 'mex' } };
-    const states = [{ enabled: false }, { args: [join(root, 'gone', 'codex-footer.js')] }, { command: join(root, 'gone', 'node') }, { command: runnable(put(join(home, 'other', 'node'), '')), enabled: false }];
+    const states = [{ enabled: false }, { args: [join(root, 'gone', 'dist', 'codex-footer.js')] }, { command: join(root, 'gone', 'node') }, { command: runnable(put(join(home, 'other', 'node'), '')), enabled: false }];
     const program = join(bin, WIN ? 'claudinho.cmd' : 'claudinho');
     const check = async (fix: string, why: string) => {
       for (const own of states) {
@@ -1571,7 +1595,7 @@ describe('Codex CLI', () => {
     }
   });
   it('where a setting would have `init codex` refuse, what is gone is still said, and that it changes nothing', async () => {
-    for (const gone of [{ command: join(root, 'gone', 'node') }, { args: [join(root, 'gone', 'codex-footer.js')] }]) {
+    for (const gone of [{ command: join(root, 'gone', 'node') }, { args: [join(root, 'gone', 'dist', 'codex-footer.js')] }]) {
       codex({ ...registered(), ...gone, disabled_tools: ['football_footer'] });
       expect((await rows()).codex).toMatchObject({ status: 'fail', fix: 'claudinho init codex', note: 'it changes nothing, and says what stops it' });
     }
@@ -1634,7 +1658,7 @@ describe('Codex CLI', () => {
   it('nothing is to be deleted while `init codex` would refuse to write it again', async () => {
     const other = { ...registered(), command: runnable(put(join(home, 'other', 'node'), '')) };
     const wrapper = { command: 'wrapper', args: [] };
-    const moved = { ...registered(), args: [join(root, 'gone', 'codex-footer.js')] };
+    const moved = { ...registered(), args: [join(root, 'gone', 'dist', 'codex-footer.js')] };
     for (const entry of [other, wrapper, moved]) {
       for (const more of [{ project: { features: { tui_extensions_statusline: false } } }, { userAgent: 'codex/0.170.0' }]) {
         codex(entry, more);

@@ -1,11 +1,11 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const rpc = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock('../src/codex/rpc', async (original) => ({ ...(await original<typeof import('../src/codex/rpc')>()), openCodexRpc: rpc.open }));
-import { CODEX_ENV, planCodexSetup, configureCodex, codexSnippet, codexRegistration, initCodex, lookAtFooter, WRITE_HEADROOM } from '../src/codex/setup';
+import { CODEX_ENV, planCodexSetup, configureCodex, codexSnippet, initCodex, lookAtFooter, WRITE_HEADROOM } from '../src/codex/setup';
 import { REPLY_BYTES, REPLY_LIMIT, ReplyTooLarge } from '../src/codex/rpc';
 import { createFooterRpc } from '../src/codex/server';
 
@@ -189,7 +189,7 @@ describe("an entry another copy of Claudinho wrote (an update that moved it, ano
   const CLAUDINHO = '{"name":"@claudinho/cli"}';
 
   it('takes the two paths of this one and keeps everything the user set', () => {
-    const own = { startup_timeout_sec: 30, enabled_tools: ['football_footer'], env: { CLAUDINHO_TEAM: 'ARS' }, enabled: false, env_vars: ['HTTPS_PROXY', { name: 'TZ', source: 'local' }] };
+    const own = { startup_timeout_sec: 30, enabled_tools: ['football_footer'], env: { CLAUDINHO_TEAM: 'ARS' }, enabled: false, env_vars: ['HTTPS_PROXY', 'MY_NODE_ENV', { name: 'TZ', source: 'local' }] };
     const [edit, ...rest] = planCodexSetup(holds({ ...old, ...own }), registration).edits;
     expect(rest).toEqual([]);
     expect(edit).toEqual({
@@ -222,9 +222,14 @@ describe("an entry another copy of Claudinho wrote (an update that moved it, ano
     ['a Node named from wherever Codex is', { command: 'node' }],
     ['a relative Node', { command: './node' }],
     ['another program', { command: '/usr/bin/env' }],
+    ['one whose name ends as a Node', { command: '/usr/bin/ts-node' }],
+    ['one whose name starts as a Node', { command: '/usr/bin/node.sh' }],
     ['no file', { args: [] }],
     ['more than the file', { args: ['--import=/x.js', '/old/cli/dist/codex-footer.js'] }],
     ['another file', { args: ['/old/cli/dist/wrapper.js'] }],
+    ['a file whose name ends as ours', { args: ['/old/cli/dist/my-codex-footer.js'] }],
+    ['a file of ours that is not where a package has it', { args: ['/old/cli/codex-footer.js'] }],
+    ['a file in a folder whose name ends as ours', { args: ['/old/cli/my-dist/codex-footer.js'] }],
     ['a relative file', { args: ['dist/codex-footer.js'] }],
     ['arguments that are no list', { args: '/old/cli/dist/codex-footer.js' }],
   ];
@@ -234,6 +239,13 @@ describe("an entry another copy of Claudinho wrote (an update that moved it, ano
   it('nor is one whose package has another name, or none while its file is there', () => {
     const refused = [provider('fork', '{"name":"somebody-elses"}'), provider('gone-fork', '{"name":"somebody-elses"}', false), provider('wrapper'), provider('broken', '{'), provider('empty', 'null'), provider('unnamed', '{}')];
     for (const script of refused) for (const remove of [false, true]) expect(() => planCodexSetup(holds({ ...old, args: [script] }), registration, remove), script).toThrow(NOT_OURS);
+    // The package a file is in is the nearest that says its name, as Node has it.
+    const inner = provider('inner', undefined, false);
+    writeFileSync(join(dirname(inner), 'package.json'), '{"name":"somebody-elses"}');
+    // A folder by that name is one Node starts, from the file its manifest names.
+    const folder = provider('folder', undefined, false);
+    mkdirSync(folder);
+    for (const script of [inner, folder]) for (const remove of [false, true]) expect(() => planCodexSetup(holds({ ...old, args: [script] }), registration, remove), script).toThrow(NOT_OURS);
     // Gone, it runs nothing: nobody loses a footer.
     for (const script of [provider('claudinho', CLAUDINHO), provider('pruned', undefined, false), provider('moved', CLAUDINHO, false)]) {
       expect(planCodexSetup(holds({ ...old, args: [script] }), registration).edits[0]?.value, script).toEqual(registration);
@@ -297,8 +309,9 @@ describe("an entry another copy of Claudinho wrote (an update that moved it, ano
   const passing = [
     `/home/a/.npm/_npx/0f2ab1/node_modules/@claudinho/cli/dist/codex-footer.js`,
     `/home/a/.cache/pnpm/dlx/${HASH}/19a-3/node_modules/.pnpm/@claudinho+cli@1.0.0/node_modules/@claudinho/cli/dist/codex-footer.js`,
-    '/tmp/xfs-1/dlx-4123/node_modules/@claudinho/cli/dist/codex-footer.js',
+    '/tmp/xfs-0f2ab1c3/dlx-4123/node_modules/@claudinho/cli/dist/codex-footer.js',
     '/tmp/bunx-501-@claudinho/cli@latest/node_modules/@claudinho/cli/dist/codex-footer.js',
+    '/home/a/.bun/install/cache/.bunx-501/@claudinho/cli@latest/node_modules/@claudinho/cli/dist/codex-footer.js',
     'C:\\Users\\a\\AppData\\Local\\npm-cache\\_npx\\0f2ab1\\node_modules\\@claudinho\\cli\\dist\\codex-footer.js',
   ];
   it.each(passing)('a copy npx or the like runs once does not take it over, and says what to do: %s', async (script) => {
@@ -308,6 +321,10 @@ describe("an entry another copy of Claudinho wrote (an update that moved it, ano
       await expect(configureCodex({}, temporary, request)).rejects.toThrow(/^Nothing was changed: .*temporary.*npm i -g @claudinho\/cli.*claudinho init codex/);
       expect(request).toHaveBeenCalledTimes(1);
     }
+  });
+  it('nor does one started by a Node that is so (npx --package=node), whose path the entry would keep', async () => {
+    const node = { ...registration, command: '/home/a/.npm/_npx/0f2ab1/node_modules/node/bin/node' };
+    await expect(configureCodex({}, node, vi.fn().mockResolvedValueOnce(holds(old)))).rejects.toThrow(/^Nothing was changed: .*Node.*temporary/);
   });
   it('but registers a first one, leaves its own, and removes any', async () => {
     const temporary = { ...registration, args: [passing[0] as string] };
@@ -323,7 +340,7 @@ describe("an entry another copy of Claudinho wrote (an update that moved it, ano
     const large = Object.defineProperty(holds(old), REPLY_BYTES, { value: REPLY_LIMIT, enumerable: false });
     await expect(configureCodex({}, temporary, vi.fn().mockResolvedValueOnce(large))).rejects.toThrow(/2 MiB read limit/);
   });
-  it.each(['/home/a/mydlx/node_modules/@claudinho/cli/dist/codex-footer.js', '/home/a/dlx/node_modules/@claudinho/cli/dist/codex-footer.js', '/home/a/dlx-tools/cli/dist/codex-footer.js', '/home/a/my_npx/cli/dist/codex-footer.js'])('a folder of the user\'s with such a name is an install as any other: %s', async (script) => {
+  it.each(['/home/a/mydlx/node_modules/@claudinho/cli/dist/codex-footer.js', '/home/a/dlx/node_modules/@claudinho/cli/dist/codex-footer.js', '/home/a/dlx-tools/cli/dist/codex-footer.js', '/home/a/dlx-123/cli/dist/codex-footer.js', '/home/a/bunx-2/cli/dist/codex-footer.js', '/home/a/my_npx/cli/dist/codex-footer.js', '/home/a/bunx-me/cli/dist/codex-footer.js'])('a folder of the user\'s with such a name is an install as any other: %s', async (script) => {
     const mine = { ...registration, args: [script] };
     const request = vi.fn().mockResolvedValueOnce(holds(old)).mockResolvedValueOnce(ok).mockResolvedValueOnce(holds(mine));
     expect(await configureCodex({}, mine, request)).toMatchObject({ action: 'written' });
@@ -339,7 +356,70 @@ describe("an entry another copy of Claudinho wrote (an update that moved it, ano
   });
   it('print --remove says which other entry is Claudinho\'s too', async () => {
     const { message } = await configureCodex({ print: true, remove: true }, registration, vi.fn());
-    expect(message.replace(/\n#\s*/g, ' ')).toMatch(/another copy of Claudinho wrote it only where the command is a Node and its one argument the codex-footer\.js of a package named @claudinho\/cli; otherwise leave it/);
+    expect(message.replace(/\n#\s*/g, ' ')).toMatch(/another copy of Claudinho wrote it only where the command is a Node and its one argument the codex-footer\.js of a package named @claudinho\/cli, and where it has no cwd, no name in env but .*TZ.*, and no name in env_vars that starts with NODE_ or has another source than local; otherwise leave it/);
+    for (const name of CODEX_ENV) expect(message).toContain(name);
+  });
+});
+
+describe("a file Codex's own editor would leave unreadable: a table written inline, with a comment or an empty line above it", () => {
+  let file: string;
+  beforeEach(() => { file = join(realpathSync(mkdtempSync(join(tmpdir(), 'cinline-'))), 'config.toml'); });
+  afterEach(() => rmSync(dirname(file), { recursive: true, force: true }));
+  const ok = { status: 'ok', overriddenMetadata: null };
+  const entry = { command: '/old/bin/node', args: ['/old/cli/dist/codex-footer.js'], env: { TZ: 'UTC' } };
+  const obj = (sentIt: unknown) => sentIt as { edits: { keyPath: string; value: unknown }[] };
+  /** The edits sent for this file, or the refusal; `config` is what Codex reads in it. */
+  const sent = async (text: string | undefined, config: Record<string, unknown>, opts = {}): Promise<unknown> => {
+    if (text !== undefined) writeFileSync(file, text);
+    const at = (c: Record<string, unknown>) => ({ layers: [{ name: { type: 'user', file, profile: null }, version: 'v', config: c }] });
+    const after = at((opts as { remove?: boolean }).remove ? {} : { mcp_servers: { 'claudinho-footer': registration }, features: { tui_extensions_statusline: true } });
+    const request = vi.fn().mockResolvedValueOnce(at(config)).mockResolvedValueOnce(ok).mockResolvedValueOnce(after);
+    try { await configureCodex(opts, registration, request); } catch (error) { expect(request).toHaveBeenCalledTimes(1); return String(error); }
+    return obj(request.mock.calls[1]?.[1]).edits.map(({ keyPath, value }) => [keyPath, value === null ? null : 'value']);
+  };
+  const on = { features: { tui_extensions_statusline: true } };
+  const held = { ...on, mcp_servers: { 'claudinho-footer': entry } };
+  const KEY = 'mcp_servers.claudinho-footer';
+  const INLINE = '{ command = "/old/bin/node", args = ["/old/cli/dist/codex-footer.js"], env = { TZ = "UTC" } }';
+  const TABLE = '[mcp_servers.claudinho-footer]\ncommand = "/old/bin/node"\nargs = ["/old/cli/dist/codex-footer.js"]\n';
+
+  it.each([
+    ['a comment above it', `[mcp_servers]\nother = { command = "x" }\n# the footer\nclaudinho-footer = ${INLINE}\n`],
+    ['an empty line above it', `[mcp_servers]\nother = { command = "x" }\n\nclaudinho-footer = ${INLINE}\n`],
+    ['a line of spaces above it, and Windows line ends', `[mcp_servers]\r\nother = { command = "x" }\r\n \t\r\n  claudinho-footer={}\r\n`],
+    ['its whole key, quoted', `# the footer\nmcp_servers . "claudinho-footer" = ${INLINE}\n`],
+    ['a header with quotes', `[ "mcp_servers" ] # all\n# the footer\n'claudinho-footer' = ${INLINE}\n`],
+    ['its variables so, in its own table', `${TABLE}# my team\nenv = { TZ = "UTC" }\n`],
+    ['its variables so, by a dotted key', `[mcp_servers]\nclaudinho-footer.command = "x"\n# my team\nclaudinho-footer.env = { TZ = "UTC" }\n`],
+  ])('the entry with %s is taken out and written again, whole, in one edit of the file', async (_label, text) => {
+    expect(await sent(text, held)).toEqual([[KEY, null], [KEY, 'value']]);
+    expect(await sent(text, held, { remove: true }), 'a removal needs no more').toEqual([[KEY, null]]);
+  });
+  it.each([
+    ['a table, with comments', `# all\n${TABLE}\n# my team\n[mcp_servers.claudinho-footer.env]\n# where\nTZ = "UTC"\n`],
+    ['inline, right under the line before', `[mcp_servers]\nother = { command = "x" }\nclaudinho-footer = ${INLINE}\n`],
+    ['a table, beside another whose variables are inline', `${TABLE}env = { TZ = "UTC" }\n\n[mcp_servers.other]\n# theirs\nenv = { TZ = "UTC" }\n`],
+    ['a file nobody can read', undefined],
+  ])('written as %s it is edited in place, and its comments stay', async (_label, text) => {
+    expect(await sent(text, held)).toEqual([[KEY, 'value']]);
+  });
+  it('what holds others beside ours is not rewritten: setup refuses before it writes, and says what to change', async () => {
+    const servers = '# mine\nmcp_servers = { other = { command = "x" } }\n';
+    const features = '\nfeatures = { other = true }\n';
+    const refused = (key: string) => new RegExp(`Nothing was changed: .*${key} .*inline.*\\[${key}\\].*run it again`);
+    expect(await sent(servers, { ...on, mcp_servers: { other: {} } })).toMatch(refused('mcp_servers'));
+    expect(await sent(features, { features: { other: true } })).toMatch(refused('features'));
+    expect(await sent(servers, held, { remove: true })).toMatch(refused('mcp_servers'));
+    expect(await sent(features, held, { remove: true })).toEqual([[KEY, null]]);
+    // Only where it would edit there, and only for one so written.
+    expect(await sent(`${features}\n${TABLE}`, held)).toEqual([[KEY, 'value']]);
+    expect(await sent('features = { other = true }\n', { features: { other: true } })).toEqual([[KEY, 'value'], ['features.tui_extensions_statusline', 'value']]);
+    expect(await sent('[profiles.work]\n# theirs\nfeatures = { other = true }\n', {})).toEqual([[KEY, 'value'], ['features.tui_extensions_statusline', 'value']]);
+  });
+  it.runIf(process.platform !== 'win32' && process.getuid?.() !== 0)('nor does a file that may not be read stop it', async () => {
+    writeFileSync(file, '');
+    chmodSync(file, 0o000);
+    expect(await sent(undefined, held)).toEqual([[KEY, 'value']]);
   });
 });
 
@@ -605,12 +685,25 @@ describe('the reply bound, measured as Codex sent it, and what a write that cros
 
 describe('initCodex: the Codex it talks to, and when it talks to none', () => {
   const session = (userAgent: unknown) => ({ info: { userAgent }, request: vi.fn().mockResolvedValue(installedHere()), close: vi.fn(async () => {}) });
-  const installedHere = () => read({ mcp_servers: { 'claudinho-footer': codexRegistration() }, features: { tui_extensions_statusline: true } });
-  beforeEach(() => { rpc.open.mockReset(); });
+  const installedHere = () => read({ mcp_servers: { 'claudinho-footer': here }, features: { tui_extensions_statusline: true } });
+  let here: typeof registration;
+  beforeEach(() => {
+    rpc.open.mockReset();
+    here = { ...registration, args: [join(mkdtempSync(join(tmpdir(), 'cwhole-')), 'codex-footer.js')] };
+    writeFileSync(here.args[0] as string, '');
+  });
+  afterEach(() => rmSync(dirname(here.args[0] as string), { recursive: true, force: true }));
 
+  it('a copy whose own provider is missing registers nothing, and says to install it again; it still removes', async () => {
+    rmSync(here.args[0] as string);
+    for (const opts of [{}, { print: true }]) await expect(initCodex(opts, here)).rejects.toThrow(/^Nothing was changed: .*missing.*npm i -g @claudinho\/cli.*claudinho init codex/);
+    expect(rpc.open).not.toHaveBeenCalled();
+    const s = session('codex_cli_rs/0.174.0'); s.request.mockResolvedValue(read()); rpc.open.mockResolvedValue(s);
+    expect(await initCodex({ remove: true }, here)).toMatchObject({ action: 'already' });
+  });
   it('print never opens Codex', async () => {
     rpc.open.mockImplementation(async () => { throw new Error('no codex on PATH'); });
-    for (const remove of [false, true]) expect(await initCodex({ print: true, remove })).toMatchObject({ action: 'printed' });
+    for (const remove of [false, true]) expect(await initCodex({ print: true, remove }, here)).toMatchObject({ action: 'printed' });
     expect(rpc.open).not.toHaveBeenCalled();
   });
   it.each([
@@ -623,7 +716,7 @@ describe('initCodex: the Codex it talks to, and when it talks to none', () => {
     'codex_vscode/0.174.0 (Mac OS 27.2.1; arm64)',
   ])('installs with %j', async (userAgent) => {
     const s = session(userAgent); rpc.open.mockResolvedValue(s);
-    expect(await initCodex({})).toMatchObject({ action: 'already' });
+    expect(await initCodex({}, here)).toMatchObject({ action: 'already' });
     expect(s.close).toHaveBeenCalledTimes(1);
   });
   it.each([
@@ -639,19 +732,19 @@ describe('initCodex: the Codex it talks to, and when it talks to none', () => {
   ])('refuses an older Codex (%j), naming 0.171.0, and asks it nothing', async (userAgent) => {
     const s = session(userAgent); rpc.open.mockResolvedValue(s);
     // Read as older, never as unreadable (that message names 0.171.0 too).
-    await expect(initCodex({})).rejects.toThrow(/has no custom status line.*0\.171\.0/);
+    await expect(initCodex({}, here)).rejects.toThrow(/has no custom status line.*0\.171\.0/);
     expect(s.request).not.toHaveBeenCalled();
     expect(s.close).toHaveBeenCalledTimes(1);
   });
   it.each([undefined, '', 'codex', 'codex_cli_rs/x.y.z', 5, 'Codex Desktop', 'Codex Desktop/x.y.z', '/0.174.0', 'Codex\nDesktop/0.174.0', 'Codex\rDesktop/0.174.0', 'codex_cli_rs/0.174.0x (Mac OS 27.2.0; arm64)'])('refuses a version it cannot read (%j)', async (userAgent) => {
     const s = session(userAgent); rpc.open.mockResolvedValue(s);
-    await expect(initCodex({})).rejects.toThrow(/version/i);
+    await expect(initCodex({}, here)).rejects.toThrow(/version/i);
     expect(s.request).not.toHaveBeenCalled();
   });
   it('removal asks no version', async () => {
     const s = session('codex_cli_rs/0.100.0');
     s.request.mockResolvedValueOnce(read());
     rpc.open.mockResolvedValue(s);
-    expect(await initCodex({ remove: true })).toMatchObject({ action: 'already' });
+    expect(await initCodex({ remove: true }, here)).toMatchObject({ action: 'already' });
   });
 });
