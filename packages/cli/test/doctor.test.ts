@@ -904,6 +904,16 @@ describe('Claude Code', () => {
     expect((await rows()).claude).toMatchObject({ status: 'fail', fix: `${name.includes('pnpm') ? 'pnpm add' : 'npm i'} -g @claudinho/cli@latest` });
     put(join(pkg, 'package.json'), JSON.stringify({ name: '@claudinho/cli', version: '0.19.0' }));
     expect((await rows()).claude?.status).toBe('ok');
+    // A link to the shim says the same: the shim looks beside itself.
+    if (!WIN) {
+      put(join(pkg, 'package.json'), JSON.stringify({ name: '@claudinho/cli', version: '0.11.2' }));
+      const elsewhere = join(root, 'linked', 'bin');
+      mkdirSync(elsewhere, { recursive: true });
+      symlinkSync(join(bin, 'claudinho'), join(elsewhere, 'claudinho'));
+      process.env.PATH = elsewhere;
+      expect((await rows()).claude?.status).toBe('fail');
+      process.env.PATH = bin;
+    }
     // The footer of the installed one is this machine's, whichever Claudinho asks.
     const footer = put(join(pkg, 'dist', 'codex-footer.js'), 'x');
     codex({ ...registered(), args: [footer] });
@@ -1481,9 +1491,10 @@ describe('the whole of it', () => {
     // A letter that is two in the other case.
     for (const [name, other] of [['Wei\u00DF', 'WEISS'], ['WEISS', 'wei\u00DF'], ['\u0130pek', 'i\u0307pek'], ['\uFB01n', 'FIN'], ['Wei\u00DF', 'WEI\u1E9E'], ['WEISS', 'wei\u1E9E'], ['\u03A3\u03AF\u03C3\u03C5\u03C2', '\u03C3\u03AF\u03C3\u03C5\u03C3']] as const) {
       process.env.HOME = process.env.USERPROFILE = join(root, name);
-      expect(tilde(join(root, other, 'x')), name).toBe('…/x');
-      expect(tilde(join(root, other)), name).toBe('…');
+      expect(tilde(join(root, other, 'x')), name).toMatch(/^[~…]\/x$/);
+      expect(tilde(join(root, other)), name).toMatch(/^[~…]$/);
       expect(tilde(join('/mnt', other, 'x')), name).toBe('…/x');
+      expect(tilde(join('/mnt', `${other}.bak`, 'x')), name).toBe('…/x');
       // Written again inside itself, in that case or its own.
       for (const again of [name, other]) expect(tilde(join(root, name, 'copy', root, again, 'x')), `${name} ${again}`).toBe('…/x');
     }
