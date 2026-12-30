@@ -351,10 +351,13 @@ describe('Following', () => {
     rmSync(dir, { recursive: true });
     put(dir, '');
     expect((await rows()).following).toEqual({ id: 'following', status: 'warn', message: 'nothing yet, and a choice could not be saved: ~/.config/claudinho', fix: 'it is not a folder, or it is a link to nothing: delete it or move it away' });
-    // The variable is blamed only for a place it names, or one it needs.
-    for (const place of [dir, join(dir, 'deeper')]) {
-      process.env.XDG_CONFIG_HOME = place;
-      expect((await rows()).following?.fix, place).toBe('XDG_CONFIG_HOME names that place, and it is no folder: correct it or unset it');
+    // The variable is blamed only for a place it names, or one it needs; and not where that file is in the way without it too.
+    const elsewhere = put(join(home, 'a-file'), '');
+    for (const [place, fix] of [[elsewhere, 'XDG_CONFIG_HOME names that place, and it is no folder: correct it or unset it'], [dir, 'it is not a folder, or it is a link to nothing: delete it or move it away']] as const) {
+      for (const at of [place, join(place, 'deeper')]) {
+        process.env.XDG_CONFIG_HOME = at;
+        expect((await rows()).following?.fix, at).toBe(fix);
+      }
     }
   });
   it.skipIf(WIN)('a config path too long to look at is said, never thrown', async () => {
@@ -968,15 +971,15 @@ describe('Claude Code', () => {
       expect((await rows()).claude).toMatchObject({ status: 'fail', fix: 'pnpm add -g @claudinho/cli@latest' });
       put(join(pkg, 'package.json'), JSON.stringify({ name: '@claudinho/cli', version: '0.19.0' }));
       expect((await rows()).claude?.status).toBe('ok');
-      codex({ ...registered(), args: [put(join(pkg, 'dist', 'codex-footer.js'), 'x')] });
+      codex({ ...registered(), args: [put(WIN ? join(pkg, 'dist', 'codex-footer.js') : join(root, pkg, 'dist', 'codex-footer.js'), 'x')] });
       expect((await rows()).codex).toMatchObject({ status: 'ok' });
     } finally {
       process.chdir(cwd);
     }
   });
-  it.skipIf(WIN)('a shim that runs itself ends', async () => {
-    writeFileSync(program('claudinho'), '@"%~dp0\\.bin\\claudinho"\r\n');
-    symlinkSync(bin, join(bin, '.bin'));
+  it('a shim that runs itself ends', async () => {
+    process.env.PATH = join(root, '.bin');
+    writeFileSync(program('claudinho', process.env.PATH), `@"%~dp0\\..\\.bin\\claudinho${WIN ? '.cmd' : ''}" %*\r\n`);
     claudeSettings({ enabledPlugins: PLUGIN });
     expect((await rows()).claude?.status).toBe('ok');
   });
@@ -1358,7 +1361,7 @@ describe('Codex CLI', () => {
     expect(oneFile({ dev: 1n, ino: 7n }, { dev: 1n, ino: 7n })).toBe(true);
     expect(oneFile({ dev: 1n, ino: 7n }, { dev: 2n, ino: 7n })).toBe(false);
     expect(oneFile({ dev: 1n, ino: 7n }, { dev: 1n, ino: 8n })).toBe(false);
-    expect(oneFile({ dev: 1n, ino: 0n }, { dev: 1n, ino: 0n })).toBeUndefined();
+    for (const [one, other] of [[0n, 0n], [0n, 7n], [7n, 0n]] as const) expect(oneFile({ dev: 1n, ino: one }, { dev: 1n, ino: other })).toBeUndefined();
   });
   it.runIf(process.platform === 'darwin')('nor does the data volume\u2019s own spelling of it make it another one', async () => {
     const [script = ''] = registered().args;
