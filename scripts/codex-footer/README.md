@@ -45,7 +45,7 @@ It does not alter the nine football MCP tools, register that server, or change t
 `claudinho init codex --print` prints TOML to review and merge manually, without starting Codex or writing files;
 `--print --remove` names `claudinho init codex --remove` (it checks ownership), then prints the owned command and its
 args as a list, and the steps to remove it by hand: compare them with the `claudinho-footer` entry under `mcp_servers`
-in `$CODEX_HOME/config.toml` (by default `~/.codex/config.toml`; Codex may write a string in single quotes), then
+(another copy of Claudinho writes a Node and the `codex-footer.js` of its own `@claudinho/cli`) in `$CODEX_HOME/config.toml` (by default `~/.codex/config.toml`; Codex may write a string in single quotes), then
 delete that entry alone, whichever TOML form it has. The steps run no Codex command: on Codex 0.171.0 to 0.173.x,
 `codex mcp remove` rewrites every MCP server and drops an empty `enabled_tools` list (`codex mcp get` shows the merged
 entry, which a trusted project can supply).
@@ -57,8 +57,9 @@ claudinho init codex --remove
 ```
 
 Removal leaves the shared experimental feature setting as it was, for other providers. The registration uses absolute Node
-and CLI paths: if an upgrade moves either installation, check the `claudinho-footer` entry under `mcp_servers` in `$CODEX_HOME/config.toml`, then delete
-it by hand if you intend to replace that old registration, and rerun setup.
+and CLI paths: if an upgrade moves either installation, rerun setup: it updates an entry another copy of Claudinho wrote and keeps what
+you set in it. An entry Claudinho did not write is refused; delete it by hand if you intend to replace it, then rerun
+setup.
 If setup reports a config/version error, fix the configuration in Codex and retry. A write timeout is uncertain:
 inspect the registration and rerun setup to confirm. Setup never retries a conflicting write automatically.
 

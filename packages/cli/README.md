@@ -115,9 +115,13 @@ A cold start shows `⚽ —` until its first refresh, which the first read start
 the next refresh starts a minute later and recovers without reselection.
 
 Setup uses Codex’s native versioned config editor to add `mcp_servers.claudinho-footer` and enable
-`features.tui_extensions_statusline`, then reads the config back. Other settings remain in place; an existing entry
-with a different command is refused, and so is another config Codex reads from the directory you run setup in
-(a trusted project’s `.codex/config.toml`) that defines the footer or turns the custom statusline off. Install also
+`features.tui_extensions_statusline`, then reads the config back. Other settings remain in place. When
+another copy of Claudinho wrote the footer's entry (before an update moved it, or with another Node), setup makes it run
+this copy and keeps what you set in it. Setup refuses an entry Claudinho did not write, and another copy's entry that was
+changed to start another way: with a `cwd`, with an `env` variable other than those setup forwards, or with a `NODE_*` or
+remote name in `env_vars`. Run through `npx` or the like, setup does not take over another copy's entry, because its own
+files are temporary. It also refuses when another config Codex reads from the directory you run setup in (a trusted
+project’s `.codex/config.toml`) defines the footer or turns the custom statusline off. Install also
 refuses when the footer's own `disabled_tools` lists `football_footer` or its `enabled_tools` leaves it out (the
 picker lists providers from the allowed tools); setup leaves that setting as you wrote it. Entries you added to its
 `env_vars` are kept. When setup repairs its entry (a name appended, the entry re-enabled), Codex's editor rewrites the
@@ -127,8 +131,8 @@ returns leaves less than 256 KiB under setup's 2 MiB read limit, so that its rea
 leaves it needs no write); `--print` then gives the entry to add by hand.
 Codex's own edit can still grow a config past that limit (for example when it rewrites stored hook approvals): setup
 then says the config is too large to read back, and `--print` or `--print --remove` gives the manual steps.
-`--print` prints TOML without starting Codex or editing files. `--remove` removes only this installation’s
-provider, leaving the shared feature setting as it was. First choose **Default status line** in Codex to restore the stock footer.
+`--print` prints TOML without starting Codex or editing files. `--remove` removes only an entry
+Claudinho wrote, this copy or another, leaving the shared feature setting as it was. First choose **Default status line** in Codex to restore the stock footer.
 Setup respects `CODEX_HOME` for an isolated profile.
 
 Codex reads the footer about once a second. During a match (live, finished in the last ten minutes, syncing, or
@@ -138,8 +142,7 @@ too.
 
 This is separate from the nine football MCP tools in `@claudinho/mcp`. Codex’s custom statusline API is
 experimental; setup needs Codex **0.171.0** or later and was verified on **0.174.0**. If Node or the CLI installation moves,
-check the `claudinho-footer` entry under `mcp_servers` in `$CODEX_HOME/config.toml` (by default `~/.codex/config.toml`);
-if you intend to replace that old registration, delete the entry by hand, then rerun setup.
+run `claudinho init codex` again.
 [Repeatable offline demo and troubleshooting](https://github.com/arturogarrido/claudinho/tree/main/scripts/codex-footer)
 use a temporary cache and disposable Codex profile.
 
@@ -317,8 +320,7 @@ it reads now.
 
 It exits 1 when there is a `✗` (or, as every command, when an option is one it does not know). It writes nothing itself
 and asks no score provider for anything. It runs `claudinho --version`, to see that the one an editor would find starts and
-is not too old for the plugin, and the same of the Claudinho your Codex footer runs (and, where that footer is off or not whole, `claudinho init codex --print`, to
-see whether `init codex` can complete it). For the Codex row, with `codex` on
+is not too old for the plugin, and the same of the Claudinho your Codex footer runs. For the Codex row, with `codex` on
 your PATH, it starts Codex's own `codex app-server` and asks it for its settings; Codex may write in its own folder and contact its own servers, as it
 does whenever it starts. It never runs a statusline command or a
 hook of your own (one that `init` wrote and you added to is yours too), so it never says that one works: that is `-`, or `✗` when the statusline runs a file that is gone or

@@ -12,7 +12,9 @@
  */
 import { randomBytes } from 'node:crypto';
 import {
+  accessSync,
   closeSync,
+  constants,
   fchmodSync,
   lstatSync,
   mkdirSync,
@@ -124,5 +126,16 @@ export function writeFileAtomic(path: string, data: string, opts: AtomicWriteOpt
   } catch (e) {
     rmSync(tmp, { force: true });
     throw e;
+  }
+}
+
+/** A file, not a folder, that may be read or run (`mode`); false for one that cannot be looked at. */
+export function usable(path: string, mode: number): boolean {
+  try {
+    if (!statSync(path).isFile()) return false;
+    accessSync(path, process.platform === 'win32' ? constants.F_OK : mode);
+    return true;
+  } catch {
+    return false;
   }
 }

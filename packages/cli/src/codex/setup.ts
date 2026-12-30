@@ -1,7 +1,11 @@
-import { isAbsolute } from 'node:path';
+import { constants } from 'node:fs';
+import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { real } from '../home';
 import type { InitResult } from '../install';
+import { CLI_PACKAGE, isTemporary, packageName } from '../installed';
+import { usable } from '../paths';
 import { openCodexRpc, REPLY_BYTES, REPLY_LIMIT, ReplyTooLarge, type CodexRequest } from './rpc';
 
 export const CODEX_ENV = [
@@ -13,7 +17,13 @@ export const CODEX_ENV = [
 ];
 export interface Registration { command: string; args: string[]; env_vars: string[]; enabled: boolean }
 interface Edit { keyPath: string; value: unknown; mergeStrategy: 'replace' }
-interface SetupPlan { filePath: string; expectedVersion: string; edits: Edit[] }
+interface SetupPlan {
+  filePath: string;
+  expectedVersion: string;
+  edits: Edit[];
+  /** The entry is another copy's of Claudinho, which an install makes this one's. */
+  takesOver: boolean;
+}
 export interface CodexSetupOptions { print?: boolean; remove?: boolean }
 type Obj = Record<string, unknown>;
 const isTable = (x: unknown): x is Obj => x !== null && typeof x === 'object' && !Array.isArray(x);
@@ -35,6 +45,8 @@ export const WRITE_HEADROOM = 256 * 1024;
 /** The install refusal: the rule it applied, from the reply's counted bytes (rounded up to KiB) and the two bounds. */
 const tooLarge = (bytes: number): string =>
   `Nothing was changed: the config Codex returned is ${Math.ceil(bytes / 1024)} KiB, and setup keeps ${WRITE_HEADROOM / 1024} KiB free under its ${REPLY_LIMIT / 1024 / 1024} MiB read limit so it can read its own write back. claudinho init codex --print prints the entry to write by hand.`;
+/** The refusal of a copy that is gone, or may be, once npx or the like has run it: the entry it would take over outlives it. */
+const TEMPORARY = `Nothing was changed: the Codex footer is registered to another copy of Claudinho, and this one is temporary (npx, or the like, runs it once). Install it first, npm i -g ${CLI_PACKAGE}, then run: claudinho init codex`;
 const UNCERTAIN = 'Codex accepted the change, but the configuration read back does not confirm it: another setup may have run at the same time. Inspect it with codex mcp get claudinho-footer, then rerun the same claudinho init codex command.';
 const READ_BACK_TOO_LARGE = 'Codex accepted the change, but its config is now too large for setup to read back within its limit, so setup cannot confirm it. claudinho init codex --print (or --print --remove) prints the manual steps.';
 
@@ -67,9 +79,10 @@ function codexRemovalSteps(registration: Registration): string {
     '#    command and args with those above by value, not by quoting: Codex may write a string in',
     '#    single quotes, each backslash once.',
     '# 2) If there is no such entry in any form, there is nothing to remove. If its command or',
-    '#    args differ, it is not this installation\'s: leave it.',
-    '# 3) Only if they match, delete that entry alone, and whole: the table with its header, or',
-    '#    the whole inline assignment, or every claudinho-footer dotted key. In every form, delete',
+    '#    args differ, another copy of Claudinho wrote it only where the command is a Node and its',
+    `#    one argument the codex-footer.js of a package named ${CLI_PACKAGE}; otherwise leave it.`,
+    '# 3) Only if Claudinho wrote it, delete that entry alone, and whole: the table with its header,',
+    '#    or the whole inline assignment, or every claudinho-footer dotted key. In every form, delete',
     '#    any [mcp_servers.claudinho-footer.…] or [[mcp_servers.claudinho-footer.…]] table too.',
     '#    Keep what follows it, a comment that introduces the next table included.',
     '#    Then save the file.'].join('\n');
@@ -99,9 +112,58 @@ function requireTables(config: Obj, where: string): void {
   }
 }
 
+const isNames = (x: unknown): x is string[] => Array.isArray(x) && x.every((name) => typeof name === 'string');
+
 /** This installation's entry: the same command and the same args. */
 const isOurs = (entry: unknown, registration: Registration) =>
   isTable(entry) && entry.command === registration.command && isDeepStrictEqual(entry.args, registration.args);
+
+/** A name forwarded from this environment; not one from elsewhere, which Codex starts no local footer with, nor a setting for its Node. */
+function isForwarded(entry: unknown): boolean {
+  const { name, source = 'local' } = typeof entry === 'string' ? { name: entry } : obj(entry);
+  return typeof name === 'string' && source === 'local' && !/^NODE_/i.test(name);
+}
+
+/**
+ * Whether Codex starts an entry as setup wrote it. The user may set what the footer shows (the names setup forwards)
+ * and forward more; a folder of its own, or a variable that decides which program runs or how, makes it another one.
+ */
+const startsAsWritten = ({ cwd, env = {}, env_vars: names }: Obj): boolean =>
+  cwd === undefined &&
+  isTable(env) && Object.entries(env).every(([name, value]) => CODEX_ENV.includes(name) && typeof value === 'string') &&
+  (!Array.isArray(names) || names.every(isForwarded));
+
+/** The two paths setup writes, each absolute. */
+const isNode = (command: string) => isAbsolute(command) && /[\\/]node(js)?[\d.]*(\.exe)?$/i.test(command);
+const isProvider = (script: string) => isAbsolute(script) && /[\\/]codex-footer\.js$/.test(script);
+
+/**
+ * Whether a provider's file is some copy of Claudinho's: the package it is in says so, by the file a link leads to, as
+ * Node reads it. Where nothing names a package, only a file that is gone, or cannot be read, may be one (an update
+ * removed the folder): it runs nothing anybody would lose.
+ */
+function isClaudinhos(script: string): boolean {
+  const name = packageName(join(dirname(real(script) ?? script), '..'));
+  return name === undefined ? !usable(script, constants.R_OK) : name === CLI_PACKAGE;
+}
+
+/** What an entry runs, a Node and the provider's file. */
+interface Runs { readonly command: string; readonly script: string }
+
+/**
+ * What an entry that setup wrote runs, this copy of Claudinho or another (one an update moved, one of another Node);
+ * undefined for any other. The one rule of whose an entry is: setup changes and removes these alone, and `doctor`
+ * judges these alone.
+ */
+function runsOfOurs(entry: unknown, registration: Registration): Runs | undefined {
+  const { command, args } = obj(entry);
+  const script = isNames(args) && args.length === 1 ? args[0] : undefined;
+  if (typeof command !== 'string' || script === undefined || !startsAsWritten(obj(entry))) return undefined;
+  return isOurs(entry, registration) || (isNode(command) && isProvider(script) && isClaudinhos(script)) ? { command, script } : undefined;
+}
+
+/** Whether setup may change and remove an entry. Its own is its own whatever else the user wrote in it. */
+const isSetups = (entry: unknown, registration: Registration): boolean => isOurs(entry, registration) || runsOfOurs(entry, registration) !== undefined;
 
 /** Every entry the user wrote, verbatim, then the names setup forwards that none of them holds. */
 function mergedEnvVars(value: unknown, wanted: readonly string[]): unknown[] {
@@ -116,8 +178,6 @@ function mergedEnvVars(value: unknown, wanted: readonly string[]): unknown[] {
   return [...value, ...wanted.filter((name) => !names.has(name))];
 }
 
-const isNames = (x: unknown): x is string[] => Array.isArray(x) && x.every((name) => typeof name === 'string');
-
 /** Our entry's tool filters must let Codex expose the footer's tool; setup never rewrites them. */
 function requireToolAllowed(entry: Obj): void {
   const hidden = (key: string, what: string) => new Error(`Codex config key ${key} of claudinho-footer ${what}, so the Codex status line picker cannot list Claudinho while that setting holds. Setup leaves ${key} as you wrote it: change it in Codex, then retry.`);
@@ -128,7 +188,7 @@ function requireToolAllowed(entry: Obj): void {
   if (enabled !== undefined && !enabled.includes(TOOL_NAME)) throw hidden('enabled_tools', `does not list ${TOOL_NAME}`);
 }
 
-/** Only the versioned base-user layer is edited. Never take ownership by name alone. */
+/** Only the versioned base-user layer is edited, and of `claudinho-footer` entries only one setup wrote (`isSetups`), never by its name alone. */
 export function planCodexSetup(reply: unknown, registration: Registration, remove = false): SetupPlan {
   const layers = obj(reply).layers;
   if (!Array.isArray(layers)) throw new Error('Unsupported Codex config response. Update Codex and retry.');
@@ -152,8 +212,8 @@ export function planCodexSetup(reply: unknown, registration: Registration, remov
   }
   const raw = obj(config.mcp_servers)['claudinho-footer'];
   const existing = obj(raw);
-  if (raw !== undefined && !isOurs(raw, registration)) {
-    throw new Error('Codex already has a claudinho-footer with a different command. Inspect its entry, the key claudinho-footer under mcp_servers (setup writes it as a [mcp_servers.claudinho-footer] table), in $CODEX_HOME/config.toml (by default ~/.codex/config.toml); delete it by hand only if you intend to replace it, then retry.');
+  if (raw !== undefined && !isSetups(raw, registration)) {
+    throw new Error('Codex already has a claudinho-footer entry that claudinho init codex did not write, or that was changed to start another way. Inspect its entry, the key claudinho-footer under mcp_servers (setup writes it as a [mcp_servers.claudinho-footer] table), in $CODEX_HOME/config.toml (by default ~/.codex/config.toml); delete it by hand only if you intend to replace it, then retry.');
   }
   const edits: Edit[] = [];
   if (remove) {
@@ -164,7 +224,7 @@ export function planCodexSetup(reply: unknown, registration: Registration, remov
     if (!isDeepStrictEqual(existing, next)) edits.push({ keyPath: PROVIDER_KEY, value: next, mergeStrategy: 'replace' });
     if (obj(config.features).tui_extensions_statusline !== true) edits.push({ keyPath: FEATURE_KEY, value: true, mergeStrategy: 'replace' });
   }
-  return { filePath, expectedVersion: user.version, edits };
+  return { filePath, expectedVersion: user.version, edits, takesOver: raw !== undefined && !isOurs(raw, registration) };
 }
 
 /**
@@ -174,53 +234,24 @@ export function planCodexSetup(reply: unknown, registration: Registration, remov
 export type FooterLook =
   | { readonly kind: 'unreadable' }
   | { readonly kind: 'none'; readonly refused: boolean }
-  /** An entry that does not run a Node on our provider's file, as setup starts it: not one setup wrote. */
-  | { readonly kind: 'foreign'; readonly refused: boolean; readonly file: string }
+  /** An entry setup did not write, or that starts another way (`runsOfOurs`). */
+  | { readonly kind: 'foreign'; readonly refused: boolean; /** The user config that holds it. */ readonly file: string }
   | {
       readonly kind: 'entry';
       readonly refused: boolean;
-      /** The user config that holds it. */
-      readonly file: string;
       /** What it runs: a Node, and the provider's file. */
       readonly command: string;
       readonly script: string;
-      /** It holds more than setup writes: the user's, and lost where it is deleted. */
-      readonly added: boolean;
-      /** It is this installation's, so `init codex` changes it; it refuses any other. */
-      readonly ours: boolean;
       /** A setting (its own tool filters among them), or Codex's version, keeps it from working, or from being completed. */
       readonly blocked: boolean;
-      /** `init codex` would complete one of this installation's (turned off, the feature off, a name it forwards missing). */
+      /** `init codex` would complete it, whichever copy it runs (turned off, the feature off, a name it forwards missing). */
       readonly unfinished: boolean;
     };
 
-/** A name forwarded from this environment; not one from elsewhere, which Codex starts no local footer with, nor a setting for its Node. */
-function isForwarded(entry: unknown): boolean {
-  const { name, source = 'local' } = typeof entry === 'string' ? { name: entry } : obj(entry);
-  return typeof name === 'string' && source === 'local' && !/^NODE_/i.test(name);
-}
-
 /**
- * Whether Codex starts an entry as setup wrote it. The user may set what the footer shows (the names setup forwards)
- * and forward more; a folder of its own, or a variable that decides which program runs or how, makes it another one.
- */
-const startsAsWritten = ({ cwd, env = {}, env_vars: names }: Obj): boolean =>
-  cwd === undefined &&
-  isTable(env) && Object.entries(env).every(([name, value]) => CODEX_ENV.includes(name) && typeof value === 'string') &&
-  (!Array.isArray(names) || names.every(isForwarded));
-
-/** Whether an entry holds a key, a variable or a forwarded name that setup does not write. */
-const holdsMore = ({ command: _command, args: _args, enabled: _enabled, env = {}, env_vars: names = [], ...more }: Obj): boolean =>
-  Object.keys({ ...more, ...obj(env) }).length > 0 || (Array.isArray(names) && names.some((name) => !(CODEX_ENV as readonly unknown[]).includes(name)));
-
-/** The two paths setup writes, each absolute: anything else there is not ours to print. */
-const isNode = (command: string) => isAbsolute(command) && /[\\/]node(js)?[\d.]*(\.exe)?$/i.test(command);
-const isProvider = (script: string) => isAbsolute(script) && /[\\/]codex-footer\.js$/.test(script);
-
-/**
- * Look at the footer the user config registers, whoever's it is: the entry's own command and args stand in for this
- * installation's, so the planner answers for the rest of it (the feature flag, `enabled`, the names, the tool
- * filters, another layer). `info` is the initialize result, for Codex's version; `registration` is this installation's.
+ * Look at the footer the user config registers, whichever copy of Claudinho wrote it: the entry's own command and args
+ * stand in for this installation's, so the planner answers for the rest of it (the feature flag, `enabled`, the names,
+ * the tool filters, another layer). `info` is the initialize result, for Codex's version; `registration` is this installation's.
  */
 export function lookAtFooter(reply: unknown, info: unknown, registration: Registration): FooterLook {
   const layers = obj(reply).layers;
@@ -243,15 +274,13 @@ export function lookAtFooter(reply: unknown, info: unknown, registration: Regist
   const without = isTable(config.mcp_servers) ? { ...config, mcp_servers: others } : config;
   const refused = edits({ layers: layers.map((layer) => (layer === user ? { ...user, config: without } : layer)) }, registration) === undefined;
   if (raw === undefined) return { kind: 'none', refused };
-  const { command, args } = obj(raw);
-  const script = isNames(args) && args.length === 1 ? args[0] : undefined;
-  const ours = isOurs(raw, registration);
-  if (typeof command !== 'string' || script === undefined || !startsAsWritten(obj(raw)) || !(ours || (isNode(command) && isProvider(script)))) return { kind: 'foreign', refused, file };
-  const found = edits(reply, { ...registration, command, args: [script] });
-  return { kind: 'entry', refused, file, command, script, added: holdsMore(obj(raw)), ours, blocked: found === undefined, unfinished: (found ?? 0) > 0 };
+  const runs = runsOfOurs(raw, registration);
+  if (!runs) return { kind: 'foreign', refused, file };
+  const found = edits(reply, { ...registration, command: runs.command, args: [runs.script] });
+  return { kind: 'entry', refused, ...runs, blocked: found === undefined, unfinished: (found ?? 0) > 0 };
 }
 
-/** Whether a removal's read-back shows ours gone (no entry, or one that is not ours). */
+/** Whether a removal's read-back shows ours gone: no entry, or one that setup did not write. */
 function removalShown(reply: unknown, registration: Registration): boolean {
   const layers = obj(reply).layers;
   if (!Array.isArray(layers)) return false;
@@ -260,7 +289,7 @@ function removalShown(reply: unknown, registration: Registration): boolean {
   const servers = user.config.mcp_servers;
   if (servers !== undefined && !isTable(servers)) return false;
   const entry = obj(servers)['claudinho-footer'];
-  return entry === undefined || !isOurs(entry, registration);
+  return entry === undefined || !isSetups(entry, registration);
 }
 
 /** Whether an install's read-back is one the next run would leave as it is: the planner changes and refuses nothing. */
@@ -274,10 +303,13 @@ export async function configureCodex(opts: CodexSetupOptions, registration: Regi
   // The layers Codex applies in this directory (a trusted project's among them).
   const params = { includeLayers: true, cwd: process.cwd() };
   const read = await request('config/read', params);
-  const plan = planCodexSetup(read, registration, remove);
+  const { takesOver, ...plan } = planCodexSetup(read, registration, remove);
   if (plan.edits.length) {
     // An install grows the reply; one planned from a reply without the headroom could not read its own write back.
     if (!remove && replyBytes(read) > REPLY_LIMIT - WRITE_HEADROOM) throw new Error(tooLarge(replyBytes(read)));
+    // Last: what else keeps it from being written is said first. How it was started counts too: pnpm can keep what
+    // `dlx` runs in its store, linked from the temporary folder.
+    if (!remove && takesOver && [registration.args[0], process.argv[1]].some((path) => path !== undefined && isTemporary(path))) throw new Error(TEMPORARY);
     const result = obj(await request('config/batchWrite', { ...plan, reloadUserConfig: false }));
     if (result.status !== 'ok' || result.overriddenMetadata != null) {
       throw new Error('Codex did not confirm an effective config update. Settings may have been saved but overridden; inspect Codex configuration before retrying.');
@@ -290,7 +322,7 @@ export async function configureCodex(opts: CodexSetupOptions, registration: Regi
   return { action: plan.edits.length ? 'written' : 'already', path: plan.filePath,
     message: remove
       ? 'Claudinho footer registration removed (or already absent). Choose Default status line in Codex and restart. The shared custom-statusline feature setting is left as it was.'
-      : `Claudinho footer ${plan.edits.length ? 'configured' : 'already configured'}. ${steps}` };
+      : `Claudinho footer ${plan.edits.length ? 'configured' : 'already configured'}.${takesOver ? ' It ran another copy of Claudinho; it now runs this one.' : ''} ${steps}` };
 }
 
 /**
