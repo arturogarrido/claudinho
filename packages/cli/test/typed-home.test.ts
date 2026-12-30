@@ -145,6 +145,8 @@ describe('a command that repeats what was typed says the home folder as `~`', ()
     process.env.HOME = process.env.USERPROFILE = join(sep, 'h', USER);
     const typed = join(process.env.HOME, 'x');
     const day = new Date(Date.now() + 2 * 86_400_000).toISOString();
+    // The provider files it under its own day, so one month's list holds it, never two.
+    const filed = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(day)).replaceAll('-', '');
     const side = (id: string, abbreviation: string, displayName: string, homeAway?: string) => ({ ...(homeAway ? { homeAway, score: '0' } : {}), team: { id, abbreviation, displayName } });
     const event = { id: '760999', date: day, season: { slug: 'regular-season' }, status: { type: { name: 'STATUS_SCHEDULED', state: 'pre' }, period: 0 }, competitions: [{ competitors: [side('359', 'ARS', 'Arsenal', 'home'), side('363', 'CHE', 'Chelsea', 'away')] }] };
     const refused = { ...event, id: '761000', status: { type: { name: 'STATUS_NEW', state: 'limbo' } } };
@@ -160,7 +162,7 @@ describe('a command that repeats what was typed says the home folder as `~`', ()
           vi.mocked(fetch).mockImplementation(async (input) => {
             const url = String(input);
             const answers = url.includes('/standings') ? status : url.includes('/teams') || events ? 200 : 503;
-            const body = url.includes('/standings') ? table : url.includes('/teams') ? teams(slug) : { leagues: [{ season }], events };
+            const body = url.includes('/standings') ? table : url.includes('/teams') ? teams(slug) : { leagues: [{ season }], events: filed.startsWith(new URL(url).searchParams.get('dates') ?? '') ? events : [] };
             return new Response(JSON.stringify(body), { status: answers, headers: { 'content-type': 'application/json' } });
           });
           for (const words of [['next', typed], ['match', typed], ['follow', alias, '--team', typed], ['markets', 'next', typed], ['markets', typed]]) {
