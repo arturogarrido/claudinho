@@ -46,9 +46,11 @@ function part(token: string): string {
   return token.slice(1, -1).replace(/\\(?:x(.{2})|u(.{4})|U(.{8})|(.))/g, (_all, x?: string, u?: string, long?: string, one?: string) => (one === undefined ? String.fromCodePoint(Number.parseInt(x ?? u ?? long ?? '', 16)) : /["\\]/.test(one) ? one : ' '));
 }
 
-/** The tables written inline right under a comment or an empty line, each by its whole key. */
-export function inlineUnderGap(text: string): string[] {
-  const found: string[] = [];
+/** A table written inline, by its whole key; `gap`: right under a comment or an empty line. */
+export interface InlineTable { readonly key: string; readonly gap: boolean }
+
+export function inlineTables(text: string): InlineTable[] {
+  const found: InlineTable[] = [];
   let table: string[] = [];
   let gap = false;
   /** The key, or the header, of the statement being read, and where in it this is. */
@@ -69,7 +71,7 @@ export function inlineUnderGap(text: string): string[] {
       else if (token === '=') at = 'equals';
       else if (token !== ']' && token !== '.') key.push(part(token));
     } else {
-      if (at === 'equals' && token === '{' && gap) found.push([...table, ...key].join('.'));
+      if (at === 'equals' && token === '{') found.push({ key: [...table, ...key].join('.'), gap });
       at = 'value';
       if (token === '[' || token === '{') depth += 1;
       else if (token === ']' || token === '}') depth -= 1;

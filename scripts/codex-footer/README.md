@@ -30,7 +30,7 @@ Setup enables `features.tui_extensions_statusline` and registers the separate `c
 It uses Codex’s native `config/read` and atomic, version-checked `config/batchWrite` APIs, preserving unrelated
 settings and comments, then reads the config back and calls the result uncertain unless a second setup would find
 nothing to change (a setup that lands after that read is not seen: the footer runs the copy that wrote last). It
-refuses an entry Claudinho did not write, a copy of Claudinho whose own provider is missing or does not start, a `mcp_servers` or `features` key that is not a table, and another
+refuses an entry Claudinho did not write, a copy of Claudinho whose own provider is missing, does not start or is another version's, a `mcp_servers` or `features` key that is not a table, and another
 config layer Codex reads from the directory you run setup in (a trusted project’s `.codex/config.toml`) that defines
 the footer or, for install, turns the custom statusline off. Install also refuses when the footer's own
 `disabled_tools` lists `football_footer` or its `enabled_tools` leaves it out (the picker lists providers from the
@@ -38,7 +38,7 @@ allowed tools), leaving that setting as written. Entries you added to its `env_v
 entry, Codex's editor rewrites it and drops comments inside its lists (`--remove` also drops a comment directly above
 the entry). An inline table with a comment or an empty line above it is one Codex's editor would leave unreadable: the
 footer's entry, or a table in it, is taken out and written again in one edit, and setup refuses when `mcp_servers` or
-`features` itself is written so. When install has to write, it refuses, writing nothing, if the config Codex returns leaves less than
+`features` itself is written so (where you would first delete an entry of your own, when either is inline at all). When install has to write, it refuses, writing nothing, if the config Codex returns leaves less than
 256 KiB under setup's 2 MiB read limit, so that the read-back fits (a config already as setup leaves it needs no write).
 Codex's own edit can still grow a config past it (for example when it rewrites
 stored hook approvals): setup then says the config is too large to read back and names `--print` and

@@ -3,9 +3,9 @@ import { delimiter, dirname, isAbsolute, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import type { InitResult } from '../install';
-import { askFooter, CLI_PACKAGE, installAgain, isTemporary, packageOf } from '../installed';
+import { askFooter, CLI_PACKAGE, installAgain, isTemporary, ownVersion, packageOf } from '../installed';
 import { lookAtSmallFile, usable } from '../paths';
-import { inlineUnderGap } from './form';
+import { inlineTables } from './form';
 import { CodexRejected, openCodexRpc, REPLY_BYTES, REPLY_LIMIT, ReplyTooLarge, type CodexRequest } from './rpc';
 
 export const CODEX_ENV = [
@@ -46,20 +46,22 @@ export const WRITE_HEADROOM = 256 * 1024;
 const tooLarge = (bytes: number): string =>
   `Nothing was changed: the config Codex returned is ${Math.ceil(bytes / 1024)} KiB, and setup keeps ${WRITE_HEADROOM / 1024} KiB free under its ${REPLY_LIMIT / 1024 / 1024} MiB read limit so it can read its own write back. claudinho init codex --print prints the entry to write by hand.`;
 /** The refusal of a copy, or a Node, that is gone, or may be, once npx or the like has run it: the entry it would take over outlives it. */
-const TEMPORARY = `Nothing was changed: the Codex footer is registered to another copy of Claudinho, and this one, or the Node it runs with, is temporary (npx, or the like, runs it once). Install it first, npm i -g ${CLI_PACKAGE}, then run: claudinho init codex`;
+const TEMPORARY = `Nothing was changed: the Codex footer is registered to another copy of Claudinho, and this one is temporary (npx, or the like, runs it once). Install it first, npm i -g ${CLI_PACKAGE}, then run: claudinho init codex`;
+/** The refusal of a Node that is: the copy is installed, and installing it again would change nothing. */
+const TEMPORARY_NODE = 'Nothing was changed: the Codex footer is registered to another copy of Claudinho, or to another Node, and the Node this one runs with is temporary (npx, or the like, runs it once). In a terminal with the Node you have installed, run: claudinho init codex';
 /** The refusal of a copy that has no provider to register: an entry that works would be changed for one that cannot. */
-const notWhole = (script: string): string => {
+const notWhole = (script: string, retry: string): string => {
   // By the folder it is in: the file itself may be a link to another's.
   const again = installAgain(dirname(script));
-  return `Nothing was changed: a file of this copy of Claudinho, the footer's own, is missing, or does not start. Install it again${again ? `, ${again}` : ' with what installed it'}, then run: claudinho init codex`;
+  return `Nothing was changed: a file of this copy of Claudinho, the footer's own, is missing, does not start, or is another version's. Install it again${again ? `, ${again}` : ' with what installed it'}, then run: ${retry}`;
 };
 /** The refusal where they said nothing in the time they have: an entry that works is not changed for one nobody saw start. */
-const UNANSWERED = 'Nothing was changed: the footer of this copy of Claudinho did not answer in time, so setup does not know that it starts. Run it again: claudinho init codex';
+const unanswered = (retry: string): string => `Nothing was changed: the footer of this copy of Claudinho did not answer in time, so setup does not know that it starts. Run it again: ${retry}`;
 /** The refusal of a file that cannot be looked at (`./form`): what Codex's editor would do to it is not known. */
 const UNSEEN = `Nothing was changed: setup could not look at the whole Codex config file (it reads up to ${REPLY_LIMIT / 1024 / 1024} MiB). claudinho init codex --print (or --print --remove) prints the manual steps.`;
 /** The refusal where Codex's editor would leave the file unreadable (`./form`), for a table that holds others beside ours. */
 const inlineTable = (key: string): string =>
-  `Nothing was changed: ${key} in the Codex config is an inline table with a comment or an empty line above it, and Codex's own editor would leave the file unreadable. Write it as a [${key}] table, or take out what is above it, then run it again.`;
+  `Nothing was changed: ${key} in the Codex config is an inline table, and with a comment or an empty line above one Codex's own editor leaves the file unreadable. Write it as a [${key}] table, then run it again.`;
 const UNCERTAIN = 'Codex accepted the change, but the configuration read back does not confirm it: another setup may have run at the same time. Inspect it with codex mcp get claudinho-footer, then rerun the same claudinho init codex command.';
 const READ_BACK_REFUSED = 'Codex accepted the change, but can no longer read its config. Open Codex: it says where the file is wrong. Correct that by hand, then run the same claudinho init codex command again.';
 const READ_BACK_TOO_LARGE = 'Codex accepted the change, but its config is now too large for setup to read back within its limit, so setup cannot confirm it. claudinho init codex --print (or --print --remove) prints the manual steps.';
@@ -213,13 +215,14 @@ function requireToolAllowed(entry: Obj): void {
 /**
  * The edits, as Codex's editor can make them and leave the file readable (`./form`): an entry of ours so
  * written, or a table in it, is taken out and written again in the same edit, which costs the comments in it; a table
- * that holds others is not ours to write again.
+ * that holds others is not ours to write again. `deleted`: the edits are for once the user deleted an entry by hand,
+ * which can leave a comment or an empty line above any of them.
  */
-function safeEdits(edits: Edit[], filePath: string): Edit[] {
+function safeEdits(edits: Edit[], filePath: string, deleted: boolean): Edit[] {
   if (!edits.length) return edits;
   const file = lookAtSmallFile(filePath, REPLY_LIMIT);
   if (file.kind !== 'read' && file.kind !== 'absent') throw new Error(UNSEEN);
-  const inline = inlineUnderGap(file.kind === 'read' ? file.bytes.toString('utf8') : '');
+  const inline = inlineTables(file.kind === 'read' ? file.bytes.toString('utf8') : '').flatMap(({ key, gap }) => (gap || deleted ? [key] : []));
   const shared = inline.find((key) => edits.some(({ keyPath }) => keyPath.startsWith(`${key}.`)));
   if (shared !== undefined) throw new Error(inlineTable(shared));
   const again = inline.some((key) => key === PROVIDER_KEY || key.startsWith(`${PROVIDER_KEY}.`));
@@ -237,7 +240,7 @@ function withoutFooter(reply: unknown): unknown {
 }
 
 /** Only the versioned base-user layer is edited, and of `claudinho-footer` entries only one setup wrote (`isSetups`), never by its name alone. */
-export function planCodexSetup(reply: unknown, registration: Registration, remove = false): SetupPlan {
+export function planCodexSetup(reply: unknown, registration: Registration, remove = false, deleted = false): SetupPlan {
   const layers = obj(reply).layers;
   if (!Array.isArray(layers)) throw new Error('Unsupported Codex config response. Update Codex and retry.');
   const user = userLayer(layers);
@@ -262,8 +265,8 @@ export function planCodexSetup(reply: unknown, registration: Registration, remov
   const existing = obj(raw);
   if (raw !== undefined && !isSetups(raw, registration)) {
     // Where setup would refuse with the entry deleted too, that comes first: nobody deletes what cannot be written again.
-    if (!remove) planCodexSetup(withoutFooter(reply), registration);
-    throw new Error('Codex already has a claudinho-footer entry that claudinho init codex did not write, or that was changed to start another way. Inspect its entry, the key claudinho-footer under mcp_servers (setup writes it as a [mcp_servers.claudinho-footer] table), in $CODEX_HOME/config.toml (by default ~/.codex/config.toml); delete it by hand only if you intend to replace it, then retry.');
+    if (!remove) planCodexSetup(withoutFooter(reply), registration, false, true);
+    throw new Error('Codex already has a claudinho-footer entry that claudinho init codex did not write, or that was changed to start another way. Inspect its entry, the key claudinho-footer under mcp_servers (setup writes it as a [mcp_servers.claudinho-footer] table), in $CODEX_HOME/config.toml (by default ~/.codex/config.toml); delete it by hand only if you intend to replace it (note first what you added to it), then retry.');
   }
   const edits: Edit[] = [];
   if (remove) {
@@ -276,33 +279,24 @@ export function planCodexSetup(reply: unknown, registration: Registration, remov
     // An install grows the reply; one planned from a reply without the headroom could not read its own write back.
     if (edits.length && replyBytes(reply) > REPLY_LIMIT - WRITE_HEADROOM) throw new Error(tooLarge(replyBytes(reply)));
   }
-  return { filePath, expectedVersion: user.version, edits: safeEdits(edits, filePath), takesOver: raw !== undefined && !isOurs(raw, registration) };
+  return { filePath, expectedVersion: user.version, edits: safeEdits(edits, filePath, deleted), takesOver: raw !== undefined && !isOurs(raw, registration) };
 }
 
 /**
  * The footer as `doctor` reads it from a `config/read` reply. No value of an entry leaves here but two paths of ours.
- * `refused`: `init codex` would refuse, with an entry setup did not write once that is deleted too (Codex's version,
- * another layer, no room left, the file's form).
+ * `blocked`: a setting (another layer, the entry's own tool filters), Codex's version, the file's form or its size keeps
+ * the footer from working, or from being set up or completed.
  */
 export type FooterLook =
   | { readonly kind: 'unreadable' }
-  | { readonly kind: 'none'; readonly refused: boolean }
+  | { readonly kind: 'none'; readonly blocked: boolean }
   /** An entry setup did not write, or that starts another way (`runsOfOurs`). */
-  | {
-      readonly kind: 'foreign';
-      readonly refused: boolean;
-      /** The user config that holds it. */
-      readonly file: string;
-      /** It is this installation's own, and another package's provider is in the place of ours. */
-      readonly replaced: boolean;
-    }
+  | { readonly kind: 'foreign' }
   | {
       readonly kind: 'entry';
-      readonly refused: boolean;
       /** What it runs: a Node, and the provider's file. */
       readonly command: string;
       readonly script: string;
-      /** A setting (its own tool filters among them), or Codex's version, keeps it from working, or from being completed. */
       readonly blocked: boolean;
       /** `init codex` would complete it, whichever copy it runs (turned off, the feature off, a name it forwards missing). */
       readonly unfinished: boolean;
@@ -316,24 +310,22 @@ export type FooterLook =
 export function lookAtFooter(reply: unknown, info: unknown, registration: Registration): FooterLook {
   const layers = obj(reply).layers;
   const user = Array.isArray(layers) ? userLayer(layers) : undefined;
-  const file = obj(user?.name).file;
-  if (!Array.isArray(layers) || !user || !isTable(user.config) || typeof file !== 'string') return { kind: 'unreadable' };
+  if (!user || !isTable(user.config) || typeof obj(user.name).file !== 'string') return { kind: 'unreadable' };
   /** The planner's edits for this registration, or undefined where setup would refuse. */
-  const edits = (from: unknown, as: Registration): number | undefined => {
+  const edits = (as: Registration): number | undefined => {
     try {
       requireStatuslineCodex(info);
-      return planCodexSetup(from, as).edits.length;
+      return planCodexSetup(reply, as).edits.length;
     } catch {
       return undefined;
     }
   };
   const raw = obj(user.config.mcp_servers)['claudinho-footer'];
-  const refused = (from: unknown): boolean => edits(from, registration) === undefined;
-  if (raw === undefined) return { kind: 'none', refused: refused(reply) };
+  if (raw === undefined) return { kind: 'none', blocked: edits(registration) === undefined };
   const runs = runsOfOurs(raw, registration);
-  if (!runs) return { kind: 'foreign', refused: refused(withoutFooter(reply)), file, replaced: isOurs(raw, registration) && startsAsWritten(obj(raw)) };
-  const found = edits(reply, { ...registration, command: runs.command, args: [runs.script] });
-  return { kind: 'entry', refused: refused(reply), ...runs, blocked: found === undefined, unfinished: (found ?? 0) > 0 };
+  if (!runs) return { kind: 'foreign' };
+  const found = edits({ ...registration, command: runs.command, args: [runs.script] });
+  return { kind: 'entry', ...runs, blocked: found === undefined, unfinished: (found ?? 0) > 0 };
 }
 
 /** Whether a removal's read-back shows ours gone: no entry, or one that setup did not write. */
@@ -363,7 +355,10 @@ export async function configureCodex(opts: CodexSetupOptions, registration: Regi
   if (plan.edits.length) {
     // Last: what else keeps it from being written is said first. How it was started counts too: pnpm can keep what
     // `dlx` runs in its store, linked from the temporary folder.
-    if (!remove && takesOver && [registration.command, registration.args[0], process.argv[1]].some((path) => path !== undefined && isTemporary(path))) throw new Error(TEMPORARY);
+    if (!remove && takesOver) {
+      if ([registration.args[0], process.argv[1]].some((path) => path !== undefined && isTemporary(path))) throw new Error(TEMPORARY);
+      if (isTemporary(registration.command)) throw new Error(TEMPORARY_NODE);
+    }
     const result = obj(await request('config/batchWrite', { ...plan, reloadUserConfig: false }));
     if (result.status !== 'ok' || result.overriddenMetadata != null) {
       throw new Error('Codex did not confirm an effective config update. Settings may have been saved but overridden; inspect Codex configuration before retrying.');
@@ -405,9 +400,11 @@ export async function initCodex(opts: CodexSetupOptions, registration = codexReg
   if (!opts.remove) {
     // What it is about to register is started once, as Codex will start it.
     const [script = ''] = registration.args;
+    const retry = `claudinho init codex${opts.print ? ' --print' : ''}`;
     const answer = isWhole(registration) ? await askFooter(registration.command, script, (process.env.PATH ?? process.env.Path ?? '').split(delimiter)) : 'failed';
-    if (answer === 'failed') throw new Error(notWhole(script));
-    if (answer === 'unknown') throw new Error(UNANSWERED);
+    if (answer === 'unknown') throw new Error(unanswered(retry));
+    // Another version's in its place is an entry no setup would mend: it would be written as it is.
+    if (answer === 'failed' || answer.version !== ownVersion()) throw new Error(notWhole(script, retry));
   }
   if (opts.print) return configureCodex(opts, registration, async () => { throw new Error('Print mode must not call Codex'); });
   const rpc = await openCodexRpc();

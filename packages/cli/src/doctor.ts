@@ -49,7 +49,7 @@ import { isKnownSource, KNOWN_SOURCES } from './data';
 import type { Painter } from './format';
 import { real, tilde } from './home';
 import type { Translator } from './i18n';
-import { type Answer, askFooter, askSetup, askVersion, CLI_PACKAGE, installAgain, isTemporary } from './installed';
+import { type Answer, askFooter, askVersion, CLI_PACKAGE, installAgain, isTemporary, ownVersion } from './installed';
 import {
   claudeSettingsPath,
   cursorCliConfigPath,
@@ -179,8 +179,6 @@ interface Cli {
   readonly answer: Answer;
 }
 
-/** This doctor's own version. */
-const ownVersion = (): string => process.env.CLAUDINHO_VERSION ?? '0.0.0-dev';
 
 /** Whether a version comes before another, by its three numbers; false for what holds none. */
 function before(one: string, other: string): boolean {
@@ -746,45 +744,30 @@ async function codex({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRo
     return silent;
   }
   if (look.kind === 'unreadable') return silent;
-  // `init codex` refuses before it writes, and says which setting, or that Codex is too old. Where it would refuse with
-  // the entry deleted too, that comes first: nobody deletes what cannot be written again.
-  const why: Fix = { ...type('claudinho init codex', cli, t), note: t('doctor.fix.why') };
-  // An installation whose own footer does not start has none to register, and is installed again first: the one the
-  // terminal runs says so itself, however it was installed.
-  const lacking = async (): Promise<boolean> => cli !== undefined && typable(cli) && (await askSetup(cli.path, pathFolders())) === 'failed';
-  const init = (lacks: boolean, text?: string): Fix => setUp('claudinho init codex', lacks && cli ? { ...cli, answer: 'failed' } : cli, t, text);
-  if (look.kind === 'none') {
-    if (look.refused) return { id, status: 'warn', says: [t('doctor.codex.blocked')], fix: why };
-    return { id, status: 'off', says: [t('doctor.notSetUp')], fix: init(await lacking()) };
-  }
-  if (look.kind === 'foreign') {
-    const row: DoctorRow = { id, status: 'warn', says: [t('doctor.codex.foreign')] };
-    if (look.refused) return { ...row, fix: why };
-    const lacks = await lacking();
-    // Another's file in the place of an installation's own: with that one whole again, the entry is right as it is. Any
-    // other works for its owner, and is theirs to replace.
-    return { ...row, fix: look.replaced && lacks ? init(lacks) : init(lacks, t('doctor.fix.codexReplace', { file: shown(look.file) })) };
-  }
+  // What `init codex` would do is its own to say: the one the terminal runs is another program, with its own paths. It
+  // refuses before it writes, and says what to do. Where that is likely, this says that much, and foretells no more.
+  const init = (stopped = false): Fix => ({ ...setUp('claudinho init codex', cli, t), ...(stopped ? { note: t('doctor.fix.orSays') } : {}) });
+  if (look.kind === 'none') return look.blocked ? { id, status: 'warn', says: [t('doctor.codex.blocked')], fix: init(true) } : { id, status: 'off', says: [t('doctor.notSetUp')], fix: init() };
+  if (look.kind === 'foreign') return { id, status: 'warn', says: [t('doctor.codex.foreign')], fix: init(true) };
   // `init codex` makes the entry of any copy of Claudinho its own, and keeps what the user set in it: whichever copy the
   // terminal runs, that is all there is to type.
   const { command, script, blocked } = look;
-  const update = async (): Promise<Fix> => (look.refused ? why : init(await lacking()));
-  if (!usable(command, constants.X_OK)) return { id, status: 'fail', says: [t('doctor.codex.noNode')], fix: await update() };
-  if (!usable(script, constants.R_OK)) return { id, status: 'fail', says: [t('doctor.codex.noCli')], fix: await update() };
-  if (blocked) return { id, status: 'warn', says: [t('doctor.codex.blocked')], fix: why };
+  if (!usable(command, constants.X_OK)) return { id, status: 'fail', says: [t('doctor.codex.noNode')], fix: init(blocked) };
+  if (!usable(script, constants.R_OK)) return { id, status: 'fail', says: [t('doctor.codex.noCli')], fix: init(blocked) };
+  if (blocked) return { id, status: 'warn', says: [t('doctor.codex.blocked')], fix: init(true) };
   const answer = await askFooter(command, script, pathFolders());
-  if (answer === 'failed') return { id, status: 'fail', says: [t('doctor.codex.noCli')], fix: await update() };
+  if (answer === 'failed') return { id, status: 'fail', says: [t('doctor.codex.noCli')], fix: init() };
   if (answer === 'unknown') return { id, status: 'warn', says: [t('doctor.codex.unanswered')], fix: type('claudinho doctor', cli, t) };
   // Of this doctor's version or the installed one's it is as good as either, wherever it is.
-  if (answer.version !== ownVersion() && !(typeof cli?.answer === 'object' && cli.answer.version === answer.version)) return { id, status: 'warn', says: [t('doctor.codex.other')], fix: await update() };
-  if (look.unfinished) return { id, status: 'warn', says: [t('doctor.codex.incomplete')], fix: await update() };
+  if (answer.version !== ownVersion() && !(typeof cli?.answer === 'object' && cli.answer.version === answer.version)) return { id, status: 'warn', says: [t('doctor.codex.other')], fix: init() };
+  if (look.unfinished) return { id, status: 'warn', says: [t('doctor.codex.incomplete')], fix: init() };
   return { id, status: 'ok', says: [t('doctor.codex.on')] };
 }
 
 /**
  * Every row: the four read here, once the installed Claudinho said its version (five seconds at most, and as long again
  * for a row that runs it another way), and Codex's, which waits for Codex (at most its session's 15 seconds) and then
- * for the footer's own (five at most) and, for a row that says to type `init codex`, the installed one's (ten at most).
+ * for the footer's own (five at most).
  */
 export async function doctorChecks(input: DoctorInput): Promise<{ here: DoctorRow[]; codex: () => Promise<DoctorRow> }> {
   const path = findProgram('claudinho', installFolders());

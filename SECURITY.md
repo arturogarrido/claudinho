@@ -226,9 +226,7 @@ a folder off the `PATH`, the Node its full command names, and Codex's footer: th
 beside its provider, only where the entry starts them as `init codex` writes it and that package is `@claudinho/cli`). The provider itself
 is started beside that program (`askFooter`), there and by `init codex` for its own before it registers it: with that
 Node, no `NODE_*` variable, and one MCP `initialize` on its standard input, which reads no setting and starts no program.
-Before it names `claudinho init codex` as what to type, `doctor` asks the installed one for the entry it would write
-(`claudinho init codex --print`), which touches neither Codex nor its config. Each is stopped after 5 seconds (that last
-one after 10), its output read up to 64 KiB, and only a version, or that it printed an entry, taken from it. On Windows `claudinho` goes through the shell, with that
+Each is stopped after 5 seconds, its output read up to 64 KiB, and only a version taken from it. On Windows `claudinho` goes through the shell, with that
 constant text and never a path.
 
 ### Things genuinely worth reporting

@@ -15,6 +15,8 @@ import { lookAtSmallFile } from './paths';
 
 /** The name of the package this program is. */
 export const CLI_PACKAGE = '@claudinho/cli';
+/** Its version. */
+export const ownVersion = (): string => process.env.CLAUDINHO_VERSION ?? '0.0.0-dev';
 /** A manifest of ours is a few KiB. */
 const MAX_MANIFEST_BYTES = 64 * 1024;
 
@@ -125,26 +127,15 @@ interface How {
  * Its version: the same `claudinho --version` a person types, which reads no setting, asks no one and writes nothing,
  * with these folders as its PATH (its Node is found there).
  */
-export const askVersion = (path: string, folders: readonly string[], how: How = {}): Promise<Answer> => askInstalled(path, ['--version'], versionLine, folders, how);
-
-/**
- * Whether the `claudinho` of the terminal has a footer to register: it is asked for the entry it would write
- * (`claudinho init codex --print`), whatever its installer left on the PATH. It starts its own footer once to answer,
- * and neither Codex nor its config is touched. `failed` where it has none.
- */
-export const askSetup = (path: string, folders: readonly string[]): Promise<Answer> =>
-  askInstalled(path, ['init', 'codex', '--print'], (lines) => (lines.includes('[mcp_servers.claudinho-footer]') ? 'printed' : undefined), folders, { timeout: 2 * TIMEOUT_MS });
-
-/** Ask a program with constant words, and read its answer. */
-function askInstalled(path: string, words: readonly string[], version: Question['version'], folders: readonly string[], { node, env: given = process.env, timeout = TIMEOUT_MS }: How): Promise<Answer> {
+export function askVersion(path: string, folders: readonly string[], { node, env: given = process.env, timeout = TIMEOUT_MS }: How = {}): Promise<Answer> {
   // Windows runs a `.cmd` through its shell alone, where a path would be read again (`%`, `&`): the constant text
-  // `claudinho` and its words enter it, and the program's folder comes first, before the folder this runs in.
+  // `claudinho --version` enters it, and the program's folder comes first, before the folder this runs in.
   const shell = process.platform === 'win32' && node === undefined;
   // Of two spellings of PATH there, Node hands on the first by its letters, which is this one. A shell's coverage
   // folder it hands on to every child, which would write in it, unless it is named here as none.
   const env: NodeJS.ProcessEnv = { ...given, PATH: (shell ? [dirname(path), ...folders] : folders).join(delimiter), NODE_V8_COVERAGE: undefined, ...(shell ? { NoDefaultCurrentDirectoryInExePath: '1' } : {}) };
-  const [command, args] = node === undefined ? [shell ? 'claudinho' : path, words] : [node, [path, ...words]];
-  return ask(command, args, { env, shell, timeout, version });
+  const [command, args] = node === undefined ? [shell ? 'claudinho' : path, ['--version']] : [node, [path, '--version']];
+  return ask(command, args, { env, shell, timeout, version: versionLine });
 }
 
 /**
