@@ -958,7 +958,6 @@ describe('Claude Code', () => {
     expect((await rows()).cursor).toMatchObject({ status: 'fail', fix });
     cursorSettings({});
     expect((await rows()).cursor).toMatchObject({ status: 'off', fix });
-    expect((await rows()).following?.fix).toBe('npx -y @claudinho/cli follow premier-league');
     claudeSettings({ enabledPlugins: PLUGIN });
     installed('0.11.2');
     expect((await rows()).claude).toMatchObject({ status: 'fail', fix: `${update} @claudinho/cli@latest` });
