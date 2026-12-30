@@ -25,12 +25,10 @@ const VERSION_LINE = /^\d{1,6}\.\d{1,6}\.\d{1,6}(?:-[\w.-]{1,32})?$/;
  */
 export function askVersion(path: string, folders: readonly string[], timeout = TIMEOUT_MS): Promise<Answer> {
   const windows = process.platform === 'win32';
-  const env: NodeJS.ProcessEnv = {};
-  for (const [name, value] of Object.entries(process.env)) if (name.toUpperCase() !== 'PATH' || !windows) env[name] = value;
   // Windows runs a `.cmd` through its shell alone, where a path would be read again (`%`, `&`): the constant text
   // `claudinho --version` enters it, and the program's folder comes first, before the folder this runs in.
-  env.PATH = (windows ? [dirname(path), ...folders] : folders).join(delimiter);
-  if (windows) env.NoDefaultCurrentDirectoryInExePath = '1';
+  // Of two spellings of PATH there, Node hands on the first by its letters, which is this one.
+  const env = { ...process.env, PATH: (windows ? [dirname(path), ...folders] : folders).join(delimiter), ...(windows ? { NoDefaultCurrentDirectoryInExePath: '1' } : {}) };
   return new Promise((resolve) => {
     let said = '';
     let settled = false;
@@ -66,7 +64,7 @@ export function askVersion(path: string, folders: readonly string[], timeout = T
       stopProgram(child);
     });
     const judge = (code: number | null): void => {
-      const version = said.split(/\r?\n/).filter((line) => VERSION_LINE.test(line.trim())).at(-1)?.trim();
+      const version = said.split(/\r?\n/).filter((line) => VERSION_LINE.test(line)).at(-1);
       settle(code === 0 && version !== undefined ? { version } : 'failed');
       child.stdout.destroy();
     };

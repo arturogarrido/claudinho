@@ -663,7 +663,7 @@ async function claudeSetUp({ t }: DoctorInput, cli: Cli | undefined): Promise<Do
     }
     return { id, status: 'ok', says: [t('doctor.claude.plugin')] };
   }
-  const init = typed('claudinho init claude', runsHere(cli));
+  const init = 'claudinho init claude';
   // Before a line of the user's own: that one can run another way, the hook cannot.
   if (line.kind === 'ours' || ourHook) {
     const what = runs(line.kind === 'ours' ? DEFAULT_PROMPT_COMMAND : HOOK_COMMAND, t);
@@ -783,10 +783,10 @@ async function codex({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRo
   if (!nodeRuns) return { id, status: 'fail', says: [t('doctor.codex.noNode')], fix: anew };
   if (!usable(script, constants.R_OK)) return { id, status: 'fail', says: [t('doctor.codex.noCli')], fix: anew };
   if (look.blocked) return { id, status: 'warn', says: [t('doctor.codex.blocked')], fix: look.ours ? why : replace };
-  // This one's, or the installed one's: beside its program, beside what npm leaves on Windows, or, for a program that
-  // does not say where its package is, the one of the version it says it is.
+  // This one's, or the installed one's: beside its program, or, for a program that does not say where its package is,
+  // the one of the version it says it is.
   const at = cli && real(cli.path);
-  const mine = [codexRegistration().args[0], ...(at ? [join(dirname(at), 'codex-footer.js'), join(dirname(at), 'node_modules', '@claudinho', 'cli', 'dist', 'codex-footer.js')] : [])];
+  const mine = [codexRegistration().args[0], ...(at ? [join(dirname(at), 'codex-footer.js')] : [])];
   const said = typeof cli?.answer === 'object' ? cli.answer.version : undefined;
   const known = mine.some((path) => path !== undefined && sameFile(path, script)) || (said !== undefined && versionAt(join(dirname(real(script) ?? script), '..')) === said);
   if (!known) return { id, status: 'warn', says: [t('doctor.codex.other')], fix: replace };
