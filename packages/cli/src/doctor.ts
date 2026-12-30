@@ -49,6 +49,7 @@ import { isKnownSource, KNOWN_SOURCES } from './data';
 import type { Painter } from './format';
 import { real, tilde } from './home';
 import type { Translator } from './i18n';
+import type { FooterStart } from './codex/setup';
 import { type Answer, askVersion } from './installed';
 import {
   claudeSettingsPath,
@@ -142,8 +143,10 @@ function findProgram(name: string, folders: readonly string[]): string | undefin
   return undefined;
 }
 
-/** This terminal's PATH, its absolute folders. */
-const pathFolders = (): string[] => (process.env.PATH ?? process.env.Path ?? '').split(delimiter).filter((f) => isAbsolute(f));
+/** A PATH's absolute folders. */
+const foldersOf = (path: string): string[] => path.split(delimiter).filter((f) => isAbsolute(f));
+/** This terminal's. */
+const pathFolders = (): string[] => foldersOf(process.env.PATH ?? process.env.Path ?? '');
 
 /**
  * The folders an INSTALLED program can be in: not a `node_modules/.bin`, which
@@ -203,8 +206,8 @@ function before(one: string, other: string): boolean {
   return at >= 0 && (a?.[at] ?? 0) < (b?.[at] ?? 0);
 }
 
-/** Whether the commands doctor prints can be typed here: not where the installed one does not start, or is older and may not know them. */
-const typable = (cli: Cli | undefined): boolean => cli !== undefined && cli.answer !== 'failed' && !(typeof cli.answer === 'object' && before(cli.answer.version, ownVersion()));
+/** Whether the commands doctor prints can be typed here: only with one that said its version, and is not older, which may not know them. */
+const typable = (cli: Cli | undefined): boolean => typeof cli?.answer === 'object' && !before(cli.answer.version, ownVersion());
 
 /** What an installer names its own folders, below the home folder or anywhere: the one that left a program there. */
 const INSTALLERS: ReadonlyArray<readonly [RegExp, string]> = [
@@ -343,23 +346,25 @@ function mend({ at, why }: Barrier, { variables, file }: typeof CONFIG_BASE, t: 
 }
 
 /**
- * A `claudinho` command as it can be typed on this machine: through npx while no Claudinho is installed. Where the
- * installed one cannot be typed and npm put it there, npx would run that same one, so it is installed again first; one
- * that another installer put there npx never sees.
+ * A `claudinho` command as it can be typed on this machine: with the installed one where it knows it; where it does not
+ * start or is older, once it is installed again; else through npx. That names the latest: by the bare name npx runs
+ * whichever copy it finds first, a project's own or a broken one.
  */
 function type(command: string, cli: Cli | undefined, t: Translator, text?: string): Fix {
   const words = text === undefined ? {} : { text };
   if (typable(cli)) return { ...words, command };
-  const first = cli && reinstall(cli, t).command;
+  const first = cli && cli.answer !== 'unknown' && reinstall(cli, t).command;
   if (first) return { ...words, command: first, after: t('doctor.fix.then', { command }) };
-  return { ...words, command: command.replace(/^claudinho /, 'npx -y @claudinho/cli ') };
+  return { ...words, command: command.replace(/^claudinho /, 'npx -y @claudinho/cli@latest ') };
 }
 
-/** The fix of an editor not set up: its `init`, after the install it needs. */
-function setUp(command: string, cli: Cli | undefined, t: Translator): Fix {
-  if (typable(cli)) return { command };
+/** An editor's `init`: what it sets up runs an installed Claudinho, so that is installed first where none can do it. */
+function setUp(command: string, cli: Cli | undefined, t: Translator, text?: string): Fix {
+  const words = text === undefined ? {} : { text };
+  if (typable(cli)) return { ...words, command };
   const first: Fix = cli ? reinstall(cli, t) : { command: INSTALL };
-  return first.command ? { ...first, after: t('doctor.fix.then', { command }) } : { text: t('doctor.fix.thenRun', { text: first.text ?? '' }), command };
+  if (first.command) return { ...words, command: first.command, after: t('doctor.fix.then', { command }) };
+  return { text: text === undefined ? t('doctor.fix.thenRun', { text: first.text ?? '' }) : `${first.text}; ${text}`, command };
 }
 
 /** Run doctor again, once something was corrected by hand; `flags` as it was asked. */
@@ -722,6 +727,9 @@ function nvmCommand(cli: string): string | undefined {
   return command && /^[\w./~@+ -]+$/.test(command) && command.split(' ').length === 3 ? command : undefined;
 }
 
+/** That command's Claudinho, asked as it runs it: with the Node beside it. */
+const askNvm = (cli: string): Promise<Answer> => askVersion(cli, pathFolders(), { node: findProgram('node', [dirname(cli)]) });
+
 async function cursor({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRow> {
   const id = 'cursor';
   const path = cursorCliConfigPath();
@@ -730,9 +738,9 @@ async function cursor({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorR
   const line = statusLineIn(look.settings);
   // The full command this row gives for nvm, as it gives it now, is not one of the user's own.
   if (line.kind === 'own' && cli !== undefined && line.command === nvmCommand(cli.path)) {
-    // Asked as that command runs it: with the Node beside it.
-    const answer = await askVersion(cli.path, pathFolders(), { node: findProgram('node', [dirname(cli.path)]) });
-    return unsound(id, runs(DEFAULT_PROMPT_COMMAND, t), { path: cli.path, answer }, true, t) ?? { id, status: 'ok', says: [t('doctor.cursor.on')] };
+    const row = unsound(id, runs(DEFAULT_PROMPT_COMMAND, t), { path: cli.path, answer: await askNvm(cli.path) }, true, t);
+    // The short one, set up again: that Node may be what does not start, or no longer the one a new install goes to.
+    return row?.status === 'fail' ? { ...row, fix: setUp('claudinho init cursor', cli, t) } : (row ?? { id, status: 'ok', says: [t('doctor.cursor.on')] });
   }
   if (line.kind === 'own') return ownCommand(id, line.command, 'claudinho init cursor', cli, t);
   if (line.kind === 'ours') {
@@ -740,7 +748,8 @@ async function cursor({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorR
     if (cli === undefined) return noCli(id, what, t);
     const row = unsound(id, what, cli, true, t);
     if (row) return row;
-    const command = nvmCommand(cli.path);
+    const full = nvmCommand(cli.path);
+    const command = full && typeof (await askNvm(cli.path)) === 'object' ? full : undefined;
     return {
       id,
       status: 'ok',
@@ -762,10 +771,16 @@ interface FileId {
   readonly ino: bigint;
 }
 
+/** What Codex gives the footer's Node of this environment, and its own: none of this shell's settings for a Node, unless the entry forwards them. */
+const footerEnv = ({ env, forwards }: FooterStart): NodeJS.ProcessEnv => ({
+  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^NODE_/i.test(name) || forwards.includes(name))),
+  ...env,
+});
+
 async function codex({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRow> {
   const id = 'codex';
   if (findProgram('codex', pathFolders()) === undefined) return { id, status: 'off', says: [t('doctor.notFound')] };
-  const init = (text?: string): Fix => type('claudinho init codex', cli, t, text);
+  const init = (text?: string): Fix => setUp('claudinho init codex', cli, t, text);
   const silent: DoctorRow = { id, status: 'warn', says: [t('doctor.codex.silent')] };
   const { codexRegistration, lookAtFooter } = await import('./codex/setup');
   const { CodexRejected, openCodexRpc } = await import('./codex/rpc');
@@ -787,27 +802,29 @@ async function codex({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRo
   if (look.kind === 'unreadable') return silent;
   // `init codex` refuses before it writes, and says which setting, or that Codex is too old. Where it would refuse with
   // the entry deleted too, that comes first: nobody deletes what cannot be written again.
-  const why: Fix = { ...init(), note: t('doctor.fix.why') };
+  const why: Fix = { ...type('claudinho init codex', cli, t), note: t('doctor.fix.why') };
   if (look.kind === 'none') {
     if (look.refused) return { id, status: 'warn', says: [t('doctor.codex.blocked')], fix: why };
-    return { id, status: 'off', says: [t('doctor.notSetUp')], fix: setUp('claudinho init codex', cli, t) };
+    return { id, status: 'off', says: [t('doctor.notSetUp')], fix: init() };
   }
   const file = shown(look.file);
   // `init codex` refuses an entry that is not its own: one that works for its owner is theirs to replace.
   const replace: Fix = look.refused ? why : init(t('doctor.fix.codexReplace', { file }));
   if (look.kind === 'foreign') return { id, status: 'warn', says: [t('doctor.codex.foreign')], fix: replace };
-  const { command, script } = look;
+  const { command, script, starts } = look;
+  const ownPath = Object.entries(starts.env).find(([name]) => (WINDOWS ? name.toUpperCase() : name) === 'PATH')?.[1];
+  const folders = ownPath === undefined ? pathFolders() : foldersOf(ownPath);
   const anew: Fix = look.refused ? why : init(t('doctor.fix.codexEntry', { file }));
-  const nodeRuns = isAbsolute(command) ? usable(command, constants.X_OK) : findProgram(command, pathFolders()) !== undefined;
+  const nodeRuns = isAbsolute(command) ? usable(command, constants.X_OK) : findProgram(command, folders) !== undefined;
   if (!nodeRuns) return { id, status: 'fail', says: [t('doctor.codex.noNode')], fix: anew };
   if (!usable(script, constants.R_OK)) return { id, status: 'fail', says: [t('doctor.codex.noCli')], fix: anew };
   if (look.blocked) return { id, status: 'warn', says: [t('doctor.codex.blocked')], fix: look.ours ? why : replace };
-  // The provider runs the program beside it, with its own Node and none of this shell's options for one: that one is
-  // asked, and only where the package it is in is ours.
+  // The provider runs the program beside it, with its own Node: that one is asked, with what Codex starts it with, and
+  // only where the package it is in is ours.
   const program = join(dirname(real(script) ?? script), 'index.js');
   const other: DoctorRow = { id, status: 'warn', says: [t('doctor.codex.other')], fix: replace };
   if (!isOurPackage(join(dirname(program), '..'))) return other;
-  const answer = await askVersion(program, pathFolders(), { node: command, nodeOptions: false });
+  const answer = await askVersion(program, folders, { node: command, ...(starts.cwd === undefined ? {} : { cwd: starts.cwd }), env: footerEnv(starts) });
   if (answer === 'failed') return { id, status: 'fail', says: [t('doctor.codex.noCli')], fix: cli?.answer === 'failed' ? reinstall(cli, t) : anew };
   if (answer === 'unknown') return { id, status: 'warn', says: [t('doctor.codex.unanswered')], fix: type('claudinho doctor', cli, t) };
   // Of this doctor's version or the installed one's it is as good as either, wherever it is.

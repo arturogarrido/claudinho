@@ -17,13 +17,18 @@ const TIMEOUT_MS = 5000;
 const MAX_BYTES = 64 * 1024;
 /** After it ended, for what it printed to arrive: something it left running can hold its output open. */
 const LAST_WORDS_MS = 200;
+/** Its file, its Node or the folder it starts in is gone, is none, or may not be used. */
+const CANNOT_START = ['ENOENT', 'EACCES', 'ENOTDIR'];
+/** Any other error is the system's, which would not start it now, or not in this form: it says nothing of the program. */
+const refusal = (error: unknown): Answer => (CANNOT_START.includes(String((error as NodeJS.ErrnoException).code)) ? 'failed' : 'unknown');
 const VERSION_LINE = /^\d{1,6}\.\d{1,6}\.\d{1,6}(?:-[\w.-]{1,32})?$/;
 
 interface How {
   /** The Node to run it with, for a script that is not run by its own first line. */
   readonly node?: string;
-  /** Whether it is run with this environment's `NODE_OPTIONS`; it is, unless told otherwise. */
-  readonly nodeOptions?: boolean;
+  /** The folder it starts in and its variables, where they are not this program's own. */
+  readonly cwd?: string;
+  readonly env?: NodeJS.ProcessEnv;
   readonly timeout?: number;
 }
 
@@ -31,24 +36,22 @@ interface How {
  * Ask the program at this path for its version, with these folders as its PATH (its Node is found there). It is the
  * same `claudinho --version` a person types: it reads no setting, asks no one and writes nothing.
  */
-export function askVersion(path: string, folders: readonly string[], { node, nodeOptions = true, timeout = TIMEOUT_MS }: How = {}): Promise<Answer> {
+export function askVersion(path: string, folders: readonly string[], { node, cwd, env: given = process.env, timeout = TIMEOUT_MS }: How = {}): Promise<Answer> {
   // Windows runs a `.cmd` through its shell alone, where a path would be read again (`%`, `&`): the constant text
   // `claudinho --version` enters it, and the program's folder comes first, before the folder this runs in.
   const shell = process.platform === 'win32' && node === undefined;
   // Of two spellings of PATH there, Node hands on the first by its letters, which is this one.
-  const env: NodeJS.ProcessEnv = { ...process.env, PATH: (shell ? [dirname(path), ...folders] : folders).join(delimiter), ...(shell ? { NoDefaultCurrentDirectoryInExePath: '1' } : {}) };
-  if (!nodeOptions) delete env.NODE_OPTIONS;
+  const env: NodeJS.ProcessEnv = { ...given, PATH: (shell ? [dirname(path), ...folders] : folders).join(delimiter), ...(shell ? { NoDefaultCurrentDirectoryInExePath: '1' } : {}) };
   const [command, args] = node === undefined ? [shell ? 'claudinho' : path, ['--version']] : [node, [path, '--version']];
   return new Promise((resolve) => {
     let child: ChildProcessByStdio<null, Readable, null>;
     try {
-      child = spawn(command, args, { env, shell, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
-    } catch {
-      // The system would not start it now, or not in this form: that says nothing of the program.
-      resolve('unknown');
+      child = spawn(command, args, { cwd, env, shell, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch (error) {
+      resolve(refusal(error));
       return;
     }
-    let said = '';
+    const said: Buffer[] = [];
     let bytes = 0;
     let settled = false;
     let lastWords: ReturnType<typeof setTimeout> | undefined;
@@ -63,20 +66,19 @@ export function askVersion(path: string, folders: readonly string[], { node, nod
       stopProgram(child);
     };
     const limit = setTimeout(() => stop('unknown'), timeout);
-    child.on('error', ({ code }: NodeJS.ErrnoException) => settle(code === 'ENOENT' || code === 'EACCES' ? 'failed' : 'unknown'));
+    child.on('error', (error) => settle(refusal(error)));
     // Node gives a child without pipes where the system had no file left to open.
     if (!child.stdout) {
       settle('unknown');
       return;
     }
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (chunk: string) => {
-      said += chunk;
-      bytes += Buffer.byteLength(chunk);
+    child.stdout.on('data', (chunk: Buffer) => {
+      said.push(chunk);
+      bytes += chunk.length;
       if (bytes > MAX_BYTES) stop('failed');
     });
     const judge = (code: number | null): void => {
-      const version = said.split(/\r?\n/).filter((line) => VERSION_LINE.test(line)).at(-1);
+      const version = Buffer.concat(said).toString('utf8').split(/\r?\n/).filter((line) => VERSION_LINE.test(line)).at(-1);
       settle(code === 0 && version !== undefined ? { version } : 'failed');
       child.stdout.destroy();
     };
