@@ -1078,7 +1078,7 @@ describe('Claude Code', () => {
     // One started in another way (its folder, its PATH, a setting for its Node, a name from elsewhere) is not run, nor judged.
     installed.ask.mockClear();
     const remote = { name: 'CLAUDINHO_TEAM', source: 'remote' };
-    for (const own of [{ cwd: root }, { cwd: 'here' }, { env: { PATH: bin } }, { env: { NODE_OPTIONS: '--cpu-prof' } }, { env: { TZ: 1 } }, { env: ['TZ'] }, { env_vars: ['NODE_OPTIONS'] }, { env_vars: [{ name: 'node_path' }] }, { env_vars: [remote] }]) {
+    for (const own of [{ cwd: root }, { cwd: 'here' }, { env: { PATH: bin } }, { env: { NODE_OPTIONS: '--cpu-prof' } }, { env: { TZ: 1 } }, { env: ['TZ'] }, { env: [] }, { env_vars: ['NODE_OPTIONS'] }, { env_vars: [{ name: 'node_path' }] }, { env_vars: [remote] }]) {
       codex({ ...entry, ...own });
       expect((await rows()).codex, JSON.stringify(own)).toMatchObject({ status: 'warn', message: 'the footer is registered in a form Claudinho did not write, so it was not checked' });
     }
@@ -1442,21 +1442,20 @@ describe('Codex CLI', () => {
     codex({ ...registered(), args: [join(home, 'gone', 'codex-footer.js')] });
     expect((await rows()).codex?.message).toBe('the footer runs a Claudinho that is gone or does not start');
   });
-  it('so is a Node that is a folder, one no PATH has, and one that may not be run', async () => {
+  it('so is a Node that is a folder, and one that may not be run; one by its bare name is for the PATH Codex has: not checked', async () => {
     const folder = join(home, 'versions', 'node');
     mkdirSync(folder, { recursive: true });
     const plain = put(join(home, 'plain', 'node'), '');
     chmodSync(plain, 0o644);
-    for (const command of [folder, 'node18', ...(WIN ? [] : [plain, 'node18.exe'])]) {
+    for (const command of [folder, ...(WIN ? [] : [plain])]) {
       codex({ ...registered(), command });
       expect((await rows()).codex?.status, command).toBe('fail');
     }
     program('node18');
-    codex({ ...registered(), command: 'node18' });
-    expect((await rows()).codex?.status).toBe('ok');
-    // Another file's name, on Windows too: `node18.cmd` is there.
-    codex({ ...registered(), command: 'node18.exe' });
-    expect((await rows()).codex?.status).toBe('fail');
+    for (const command of ['node18', 'node18.exe', 'node']) {
+      codex({ ...registered(), command });
+      expect((await rows()).codex?.status, command).toBe('warn');
+    }
     if (!WIN && process.getuid?.() !== 0) {
       const unread = put(join(home, 'unread', 'codex-footer.js'), '');
       chmodSync(unread, 0o000);
@@ -1534,6 +1533,17 @@ describe('Codex CLI', () => {
     expect(await off()).toEqual(Array(3).fill(`${goes}npm i -g @claudinho/cli (then: claudinho init codex)`));
     installedHere();
     expect(await off()).toEqual(Array(3).fill('claudinho init codex'));
+    if (WIN) return;
+    // A script beside its package, as npm leaves it on Windows, in a folder the PATH names by a link.
+    rmSync(join(bin, 'claudinho'));
+    program('claudinho');
+    const folder = join(bin, 'node_modules', '@claudinho', 'cli');
+    ours(folder);
+    put(join(folder, 'dist', 'index.js'), '');
+    setup.registration.mockImplementation(() => ({ ...registered(), args: [once(join(folder, 'dist', 'codex-footer.js'))] }));
+    symlinkSync(bin, join(root, 'linked'));
+    process.env.PATH = join(root, 'linked');
+    expect(await off()).toEqual(Array(3).fill('claudinho init codex'));
   });
   it('one a Codex setting, another layer or an old Codex keeps from working is `!`; `init codex` says which, and nothing of the settings is printed; so where nothing is registered yet', async () => {
     const blocked = { id: 'codex', status: 'warn', message: "one of Codex's settings, or its version, keeps the footer from working", fix: 'claudinho init codex', note: 'it changes nothing, and says what stops it' };
@@ -1573,9 +1583,13 @@ describe('Codex CLI', () => {
     codex({ ...registered(), command: runnable(put(join(home, 'other', 'node'), '')), enabled: false });
     const { codex: row } = await rows();
     expect(row?.status).toBe('warn');
-    expect(row?.fix).toContain('delete the claudinho-footer entry');
+    expect(row?.fix).toMatch(/^if it is not yours to keep, delete the claudinho-footer entry/);
     codex({ ...registered(), command: runnable(put(join(home, 'other', 'node'), '')), disabled_tools: ['football_footer'] });
-    expect((await rows()).codex?.fix).toContain('delete the claudinho-footer entry');
+    expect((await rows()).codex?.fix).toMatch(/^if it is not yours to keep, delete the claudinho-footer entry/);
+    // The installed one's provider too: it would write its own Node.
+    installedHere();
+    codex({ ...setup.registration(), command: runnable(put(join(home, 'other', 'node'), '')), enabled: false });
+    expect((await rows()).codex?.fix).toMatch(/^if it is not yours to keep, delete the claudinho-footer entry/);
     codex({ ...registered(), command: runnable(put(join(home, 'other', 'node'), '')) });
     expect((await rows()).codex?.status).toBe('ok');
   });
