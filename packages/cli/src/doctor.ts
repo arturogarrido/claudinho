@@ -22,10 +22,12 @@
  */
 import { accessSync, constants, existsSync, lstatSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, delimiter, dirname, isAbsolute, join, normalize, resolve, sep } from 'node:path';
+import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import {
   BUNDLE_COMPETITION,
+  cacheDirFor,
   competitionLabel,
+  configPath,
   displayWidth,
   entryOf,
   type FollowedTeam,
@@ -172,38 +174,60 @@ function pluginFolders(): string[] {
   return [...nvmFolders(), ...own, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'];
 }
 
-/** Where the shim of npm (on Windows) or of pnpm says our package is: beside itself, as `%~dp0`, `%dp0%` or a `$basedir`. */
-const SHIM = /"(?:%~dp0|%dp0%|\$basedir(?:_abs|_win)?)[\\/]+([^"%$]*[\\/]@claudinho[\\/]cli)[\\/]/;
+/**
+ * What a shim runs: our package's program, or (yarn's, on Windows) the shim of that program beside the package. It is
+ * named from the shim's own folder (`%~dp0`, `%dp0%` or a `$basedir`), or whole where it is on another drive.
+ */
+const SHIM = /"(?:(?:%~dp0|%dp0%|\$basedir(?:_abs)?)[\\/]+|(?=[A-Za-z]:[\\/]))([^"%$]*[\\/](?:@claudinho[\\/]cli[\\/]dist[\\/]index\.js|\.bin[\\/]claudinho(?:\.cmd)?))"/;
 
 /** What updates a global package, by the folder it is in: each installer has its own, and npm's copy would leave the others' first on the PATH. */
 const UPDATES: ReadonlyArray<readonly [RegExp, string]> = [
   [/[\\/]\.bun[\\/]install[\\/]global[\\/]/, 'bun add -g'],
-  [/[\\/]yarn[\\/]global[\\/]/, 'yarn global add'],
+  [/[\\/]yarn[\\/](?:data[\\/])?global[\\/]/i, 'yarn global add'],
+  [/[\\/]pnpm[\\/]global[\\/]/, 'pnpm add -g'],
 ];
+
+/** The program a shim runs, and whether it is in a `node_modules` beside the shim, as npm's is and no pnpm's. */
+function shimmed(program: string, linked: string): { runs: string; beside: boolean } | undefined {
+  const text = readSmallFile(program, MAX_MANIFEST_BYTES)?.toString('utf8') ?? '';
+  const named = SHIM.exec(text)?.[1]?.replaceAll('\\', '/');
+  if (named === undefined) return undefined;
+  if (/^[A-Za-z]:/.test(named)) return { runs: named, beside: false };
+  // Run through a link, one that reads links looks beside itself; any other, beside the link.
+  return { runs: join(dirname(text.includes('readlink') ? linked : program), named), beside: named.startsWith('node_modules/@') };
+}
+
+interface OwnPackage {
+  readonly folder: string;
+  readonly version: string;
+  readonly update: string;
+}
 
 /**
  * The `@claudinho/cli` package a program runs, by its manifest, and what updates it: the folder the program is linked
  * into, or the one its shim names. Undefined for a program that tells neither (Volta's, which is one program for every package).
  */
-function packageOf(program: string): { folder: string; version: string; update: string } | undefined {
+function packageOf(program: string, shims = 2): OwnPackage | undefined {
   const linked = real(program);
-  const [, shimmed] = SHIM.exec(readSmallFile(program, MAX_MANIFEST_BYTES)?.toString('utf8') ?? '') ?? [];
-  // A shim of npm's names the folder beside it; any other is pnpm's.
-  const shims = shimmed === undefined || /^node_modules[\\/]@/.test(shimmed) ? 'npm i -g' : 'pnpm add -g';
-  const linkedFolder = linked && join(dirname(linked), '..');
-  for (const [folder, by] of [
-    [linkedFolder, UPDATES.find(([where]) => where.test(linkedFolder ?? ''))?.[1] ?? 'npm i -g'],
-    [shimmed && join(dirname(linked ?? program), shimmed.replaceAll('\\', '/')), shims],
-  ] as const) {
-    try {
-      const bytes = folder ? readSmallFile(join(folder, 'package.json'), MAX_MANIFEST_BYTES) : undefined;
-      const manifest = bytes ? (JSON.parse(bytes.toString('utf8')) as { name?: unknown; version?: unknown } | null) : null;
-      if (folder && manifest?.name === '@claudinho/cli' && typeof manifest.version === 'string') return { folder, version: humanLabel(manifest.version, 20), update: `${by} @claudinho/cli@latest` };
-    } catch {
-      // No manifest of ours: the next one.
-    }
+  if (linked === undefined) return undefined;
+  const own = packageAt(join(dirname(linked), '..'), 'npm i -g');
+  const shim = own || shims === 0 ? undefined : shimmed(program, linked);
+  if (!shim) return own;
+  if (!shim.runs.endsWith('.js')) return packageOf(shim.runs, shims - 1);
+  return packageAt(join(dirname(shim.runs), '..'), shim.beside ? 'npm i -g' : 'pnpm add -g');
+}
+
+/** Our package in this folder, updated by the installer the folder is of, else by this one. */
+function packageAt(folder: string, otherwise: string): OwnPackage | undefined {
+  try {
+    const bytes = readSmallFile(join(folder, 'package.json'), MAX_MANIFEST_BYTES);
+    const manifest = bytes ? (JSON.parse(bytes.toString('utf8')) as { name?: unknown; version?: unknown } | null) : null;
+    if (manifest?.name !== '@claudinho/cli' || typeof manifest.version !== 'string') return undefined;
+    const by = UPDATES.find(([where]) => where.test(folder))?.[1] ?? otherwise;
+    return { folder, version: humanLabel(manifest.version, 20), update: `${by} @claudinho/cli@latest` };
+  } catch {
+    return undefined;
   }
-  return undefined;
 }
 
 function tooOldForPlugin(version: string): boolean {
@@ -239,7 +263,7 @@ function barrierTo(file: string): Barrier | undefined {
   const temp = tempOf(file);
   const long: Barrier = { at: folder, why: 'long' };
   if (tooLong(temp)) return long;
-  const toMake = [basename(temp)];
+  const toMake: string[] = [];
   for (let at = folder; ; at = dirname(at)) {
     let there = dirname(at) === at;
     try {
@@ -274,19 +298,27 @@ function isFolder(path: string): boolean {
   }
 }
 
-/** Where the config file and the saved scores are: the variables that say it, the one that wins first, else a folder of the home folder (`configPath`, `cacheDirFor`). */
-const CONFIG_BASE = { variables: ['XDG_CONFIG_HOME', ...(WINDOWS ? ['APPDATA'] : [])], usual: '.config' };
-const CACHE_BASE = { variables: ['XDG_CACHE_HOME', ...(WINDOWS ? ['LOCALAPPDATA'] : [])], usual: '.cache' };
+/** Where the config file and the saved scores are: the variables that say it, the one that wins first, and the place with an environment of those. */
+const CONFIG_BASE = {
+  variables: ['XDG_CONFIG_HOME', ...(WINDOWS ? ['APPDATA'] : [])],
+  file: (env: NodeJS.ProcessEnv): string => configPath(env, process.platform, homedir()),
+};
+const CACHE_BASE = {
+  variables: ['XDG_CACHE_HOME', ...(WINDOWS ? ['LOCALAPPDATA'] : [])],
+  file: (env: NodeJS.ProcessEnv): string => join(cacheDirFor(env, process.platform, homedir()), 'state.json'),
+};
 
 /**
  * How to mend a barrier that is no permission. Where a variable names that place, or one below it, the variable is what
- * to correct, never the file; but not where the usual place is there too, and nothing changes without the variable.
+ * to correct, never the file; but not where the same thing is in the way of the place used without the variable.
  */
-function mend({ at, why }: Barrier, { variables, usual }: typeof CONFIG_BASE, t: Translator): Fix {
+function mend({ at, why }: Barrier, { variables, file }: typeof CONFIG_BASE, t: Translator): Fix {
   const variable = variables.find((name) => isAbsolute(process.env[name] ?? ''));
   if (why === 'long') return { text: t('doctor.fix.tooLong', { variable: variable ?? (WINDOWS ? 'USERPROFILE' : 'HOME') }) };
-  const holds = (path: string): boolean => `${resolve(path)}${sep}`.startsWith(`${at}${sep}`);
-  const named = variable !== undefined && holds(process.env[variable] ?? '') && !holds(join(homedir(), usual));
+  const named =
+    variable !== undefined &&
+    `${resolve(process.env[variable] ?? '')}${sep}`.startsWith(`${at}${sep}`) &&
+    barrierTo(file({ ...process.env, [variable]: undefined }))?.at !== at;
   return { text: named ? t('doctor.fix.variable', { variable }) : t('doctor.fix.notFolder') };
 }
 
@@ -533,7 +565,7 @@ function placesOf(word: string, windows: boolean): string[] {
  */
 export function plainlyGone(first: string, second: string, windows = WINDOWS): boolean {
   const gone = (word: string, mode: number, endings: readonly string[], node = false): boolean => {
-    const places = placesOf(word, windows).map((place) => (node ? normalize(place) : place));
+    const places = placesOf(word, windows).map((place) => (node ? resolve(place) : place));
     return places.length > 0 && !places.some((place) => (node && isFolder(real(place) ?? place)) || endings.some((ending) => usable(`${place}${ending}`, windows ? constants.F_OK : mode)));
   };
   if (gone(first, constants.X_OK, windows ? ['', '.exe', '.cmd', '.bat', '.com', '.ps1'] : [''])) return true;
@@ -663,7 +695,7 @@ function cursor({ t }: DoctorInput, cli: string | undefined): DoctorRow {
 
 /** Whether two entries are one file, by its disk and its number there; undefined where the file system numbers none (it says 0). */
 export function oneFile(one: FileId, other: FileId): boolean | undefined {
-  return one.ino === 0n ? undefined : one.dev === other.dev && one.ino === other.ino;
+  return one.ino === 0n || other.ino === 0n ? undefined : one.dev === other.dev && one.ino === other.ino;
 }
 interface FileId {
   readonly dev: bigint;
