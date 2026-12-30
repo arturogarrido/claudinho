@@ -147,7 +147,7 @@ contents anywhere.
 machine and asks it to add one entry, `mcp_servers.claudinho-footer`, to Codex's user config and
 to turn on Codex's custom-statusline setting. Codex writes the file and keeps no Claudinho backup.
 Setup reads Codex's configuration on your machine to plan that edit (the config layers for the
-directory you run it in, its own entry and the custom-statusline setting) and reads it again to
+directory you run it in, the entry Claudinho wrote, this copy or another, and the custom-statusline setting) and reads it again to
 confirm the edit; `--remove` removes the entry. No model is called, and Claudinho sends nothing about you anywhere;
 `codex app-server` is Codex's own program, and may write in its own folder and contact its own servers when it starts.
 Once you select the footer in Codex, it
