@@ -96,7 +96,7 @@ describe('the transport bounds, each with its own answer', () => {
   it('names the manual steps when a reply is over the limit (a config too large to read is still removable by hand)', async () => {
     const child = processDouble(); launch.mockReturnValue(child);
     const opened = openCodexRpc();
-    const rejected = expect(opened).rejects.toThrow(/claudinho init codex --print/);
+    const rejected = expect(opened).rejects.toThrow(/with --print added, prints/);
     child.stdout.write('x'.repeat(2 * 1024 * 1024 + 1));
     await vi.advanceTimersByTimeAsync(10);
     await rejected;

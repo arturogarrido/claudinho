@@ -367,41 +367,44 @@ describe("an entry another copy of Claudinho wrote (an update that moved it, ano
     const NPX = passing[0] as string;
     const said = (request: Parameters<typeof configureCodex>[2], as: Partial<typeof registration> = {}) => configureCodex({}, { ...registration, ...as }, request).then(() => 'no refusal', (e: Error) => e.message);
     const large = () => Object.defineProperty(holds(old), REPLY_BYTES, { value: REPLY_LIMIT - WRITE_HEADROOM + 1 });
-    /** Every message that names one, by what it names. */
-    const PRINTS: [string, () => Promise<string>][] = [
-      ['init codex --print', () => said(vi.fn().mockResolvedValueOnce(large()))],
-      ['init codex --print (or --print --remove', async () => new ReplyTooLarge().message],
-      ['init codex --print (or --print --remove', () => said(vi.fn().mockResolvedValueOnce(read()).mockResolvedValueOnce(ok).mockRejectedValueOnce(new ReplyTooLarge()))],
-      ['init codex --print (or --print --remove', () => { vi.mocked(lookAtSmallFile).mockReturnValueOnce({ kind: 'grown', mtimeMs: 0 }); return said(vi.fn().mockResolvedValueOnce(read())); }],
-      ['init codex --remove', async () => (await configureCodex({ print: true, remove: true }, registration, vi.fn())).message.split('\n')[0] as string],
+    const PRINT = 'The same command, as you ran it, with --print added, prints ';
+    const THEIRS: [string, () => Promise<string>][] = [
+      [PRINT, () => said(vi.fn().mockResolvedValueOnce(large()))],
+      [PRINT, async () => new ReplyTooLarge().message],
+      [PRINT, () => said(vi.fn().mockResolvedValueOnce(read()).mockResolvedValueOnce(ok).mockRejectedValueOnce(new ReplyTooLarge()))],
+      [PRINT, () => { vi.mocked(lookAtSmallFile).mockReturnValueOnce({ kind: 'grown', mtimeMs: 0 }); return said(vi.fn().mockResolvedValueOnce(read())); }],
+      ['run the same command, as you ran it, without --print.', async () => (await configureCodex({ print: true, remove: true }, registration, vi.fn())).message.split('\n')[0] as string],
+      ['run the same command again, as you ran it.', () => said(vi.fn().mockResolvedValueOnce(read()).mockResolvedValueOnce(ok).mockRejectedValueOnce(new CodexRejected('config/read')))],
+      ['run the same command again, as you ran it.', () => said(vi.fn().mockResolvedValueOnce(read()).mockResolvedValueOnce(ok).mockResolvedValueOnce(read()))],
     ];
-    /** These name the installed one, or Codex's own, whoever runs this. */
+    /** These name another than theirs: the installed one, or Codex's own. */
     const OTHERS: [string, () => Promise<string>][] = [
       ['run: claudinho init codex', () => said(vi.fn().mockResolvedValueOnce(holds(old)), { args: [NPX] })],
       ['run: claudinho init codex', () => said(vi.fn().mockResolvedValueOnce(holds(old)), { command: '/home/a/.npm/_npx/0f2ab1/node_modules/node/bin/node' })],
-      ['codex mcp get claudinho-footer', () => said(vi.fn().mockResolvedValueOnce(holds(old)).mockResolvedValueOnce(ok).mockResolvedValueOnce(holds(old)))],
+      ['codex mcp get claudinho-footer', () => said(vi.fn().mockResolvedValueOnce(read()).mockResolvedValueOnce(ok).mockResolvedValueOnce(read()))],
     ];
-    it('a CODEX_HOME, which may be of this one command alone: without it the next looks at another config', async () => {
-      for (const [names, message] of [...PRINTS, ...OTHERS]) {
-        vi.stubEnv('CODEX_HOME', '/s3cret/profile');
+    it('theirs is never spelled: npx, a project\u2019s copy or a CODEX_HOME of that one command would be lost', async () => {
+      for (const [names, message] of THEIRS) {
         const text = await message();
         expect(text).toContain(names);
-        expect(text, names).toMatch(/[(;] ?with the same CODEX_HOME\)/);
+        expect(text).not.toMatch(/claudinho init|npx/);
+      }
+    });
+    it('another says to give it the CODEX_HOME this one had', async () => {
+      for (const [names, message] of OTHERS) {
+        vi.stubEnv('CODEX_HOME', '/s3cret/profile');
+        const text = await message();
+        expect(text).toContain(`${names} (with the same CODEX_HOME)`);
         expect(text).not.toContain('s3cret');
         vi.stubEnv('CODEX_HOME', '');
         expect(await message(), names).not.toContain('CODEX_HOME)');
       }
     });
-    it('npx: its claudinho is on the PATH of that one command', async () => {
-      for (const [names, message] of PRINTS) expect(await message()).toContain(`claudinho ${names}`);
-      const [node = '', , ...rest] = process.argv;
-      vi.spyOn(process, 'argv', 'get').mockReturnValue([node, '/home/a/.npm/_npx/0f2ab1/node_modules/.bin/claudinho', ...rest]);
-      for (const [names, message] of PRINTS) expect(await message()).toContain(`npx -y @claudinho/cli@latest ${names}`);
-    });
     it('no other message spells one', () => {
       for (const name of ['setup', 'rpc']) {
         const code = readFileSync(new URL(`../src/codex/${name}.ts`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, '');
-        expect(code, name).not.toMatch(/init codex --|codex mcp get/);
+        expect(code, name).not.toMatch(/init codex --|codex mcp get|npx -y/);
+        expect(code, name).not.toMatch(/run: claudinho init codex(?!\$\{sameHome\(\)\})/);
       }
     });
   });
@@ -658,7 +661,7 @@ describe('what setup asks Codex, and what it checks after writing', () => {
     const spaced = { ...registration, args: ['/opt/My Tools/codex-footer.js'] };
     const result = await configureCodex({ print: true, remove: true }, spaced, vi.fn());
     expect(result.message).toContain(JSON.stringify(spaced.args));
-    const checked = result.message.indexOf('claudinho init codex --remove');
+    const checked = result.message.indexOf('without --print');
     expect(checked).toBeGreaterThanOrEqual(0);
     expect(checked).toBeLessThan(result.message.indexOf(`command = ${JSON.stringify(spaced.command)}`));
     expect(result.message.indexOf(`args = ${JSON.stringify(spaced.args)}`)).toBeLessThan(result.message.indexOf('delete that entry'));
@@ -739,7 +742,7 @@ const statesTheRule = (error: unknown, bytes: number) => {
   expect(message).toMatch(/^Nothing was changed: /);
   expect(message).toContain(`the config Codex returned is ${Math.ceil(bytes / 1024)} KiB`);
   expect(message).toContain(`setup keeps ${WRITE_HEADROOM / 1024} KiB free under its ${REPLY_LIMIT / 1024 / 1024} MiB read limit`);
-  expect(message).toContain('claudinho init codex --print prints the entry to write by hand');
+  expect(message).toContain('with --print added, prints the entry to write by hand');
   expect(message).not.toMatch(/too large/);
 };
 
@@ -772,7 +775,7 @@ describe('the reply bound holds after a write: install writes only with headroom
     const reply = sized(threshold() + step, unit);
     expect(JSON.stringify(reply).length).toBeLessThan(unit === 'x' ? Infinity : threshold());
     const request = vi.fn().mockResolvedValueOnce(reply);
-    await expect(configureCodex({}, registration, request)).rejects.toThrow(/claudinho init codex --print/);
+    await expect(configureCodex({}, registration, request)).rejects.toThrow(/with --print added, prints/);
     expect(request).toHaveBeenCalledTimes(1);
   });
   it('refuses with its own message: nothing was changed, never the uncertain or the transport error', async () => {
@@ -815,7 +818,7 @@ describe('the reply bound, measured as Codex sent it, and what a write that cros
   const wire = <T extends object>(result: T, bytes: number): T => Object.defineProperty(result, REPLY_BYTES, { value: bytes, enumerable: false });
   it('refuses before writing when the line Codex sent is over the threshold, however small its re-encoding (0.0 becomes 0)', async () => {
     const request = vi.fn().mockResolvedValueOnce(wire(read(), threshold() + 1));
-    await expect(configureCodex({}, registration, request)).rejects.toThrow(/claudinho init codex --print/);
+    await expect(configureCodex({}, registration, request)).rejects.toThrow(/with --print added, prints/);
     expect(request).toHaveBeenCalledTimes(1);
   });
   it('states the size of the line Codex sent, as the transport counted it, never a re-encoding of the result', async () => {
@@ -841,8 +844,7 @@ describe('the reply bound, measured as Codex sent it, and what a write that cros
     const request = vi.fn().mockResolvedValueOnce(first()).mockResolvedValueOnce(ok).mockRejectedValueOnce(new ReplyTooLarge());
     const error = await configureCodex(opts, registration, request).catch((e: Error) => e);
     expect(String(error)).toMatch(/too large/);
-    expect(String(error)).toMatch(/claudinho init codex --print\b/);
-    expect(String(error)).toMatch(/--print --remove/);
+    expect(String(error)).toMatch(/with --print added, prints the manual steps/);
     expect(String(error)).not.toMatch(/another setup may have run/);
   });
 });
@@ -922,7 +924,7 @@ describe('initCodex: the Codex it talks to, and when it talks to none', () => {
       const answer = initCodex(opts, here).catch((e: Error) => e.message);
       await vi.advanceTimersByTimeAsync(20_000);
       expect(await answer).toMatch(/^Nothing was changed: .*did not answer in time/);
-      expect(String(await answer).endsWith('Run the same command again, as you ran it.')).toBe(true);
+      expect(String(await answer).endsWith('run the same command again, as you ran it.')).toBe(true);
     } finally { vi.useRealTimers(); }
     expect(rpc.open).not.toHaveBeenCalled();
   }, SLOW);
