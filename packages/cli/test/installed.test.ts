@@ -2,7 +2,7 @@
  * An installed Claudinho: the question `claudinho doctor` asks it, its version, and the name its package has. A real program is started each time,
  * as each installer leaves one, in folders of any name: what it says decides, and nothing it does keeps doctor waiting.
  */
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -13,7 +13,7 @@ vi.mock('node:child_process', async (original) => {
 });
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { askFooter, askVersion, CLI_PACKAGE, packageName } from '../src/installed';
+import { askFooter, askSetup, askVersion, CLI_PACKAGE, installAgain, packageName } from '../src/installed';
 
 const WIN = process.platform === 'win32';
 const PATHS = [...(process.env.PATH ?? '').split(delimiter), dirname(process.execPath)];
@@ -36,23 +36,84 @@ function installed(script: string, folder = 'bin'): string {
 const ask = (path: string, timeout?: number) => askVersion(path, [dirname(path), ...PATHS], { timeout });
 
 describe('askFooter', () => {
-  const footer = (script: string): string => { const path = join(root, 'codex-footer.cjs'); writeFileSync(path, script); return path; };
+  /** A footer's server, and the program beside it. */
+  const footer = (script: string, program = "console.log('0.18.0')"): string => {
+    const path = join(root, 'codex-footer.js');
+    writeFileSync(join(root, 'package.json'), '{"name":"@claudinho/cli"}');
+    writeFileSync(path, script);
+    writeFileSync(join(root, 'index.js'), program);
+    return path;
+  };
   const says = (server: unknown) => `console.log(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { serverInfo: ${JSON.stringify(server)} } }));`;
-  it("asks the footer's own server for its name and version, as Codex starts it, and no more", async () => {
+  const GOOD = says({ name: 'claudinho-footer', version: '0.17.0' });
+  const ALONE = "process.argv.length === 2 && !process.env.NODE_OPTIONS && process.env.PATH === '/only'";
+  it('asks its server for its name, and the program beside it for its version, each as Codex starts it, and no more', async () => {
     vi.stubEnv('NODE_OPTIONS', '--no-warnings');
     const script = footer(`let said = ''; process.stdin.on('data', (d) => { said += d; }).on('end', () => {
       const { method, id, params } = JSON.parse(said);
-      if (method === 'initialize' && id === 1 && typeof params.protocolVersion === 'string' && said.split('\\n').length === 2 && process.argv.length === 2 && !process.env.NODE_OPTIONS && process.env.PATH === '/only') ${says({ name: 'claudinho-footer', version: '0.18.0' })}
-    });`);
+      if (method === 'initialize' && id === 1 && typeof params.protocolVersion === 'string' && said.split('\\n').length === 2 && ${ALONE}) ${GOOD}
+    });`, `if (process.argv.splice(2).join() === '--version' && ${ALONE}) console.log('0.18.0')`);
     expect(await askFooter(process.execPath, script, ['/only'])).toEqual({ version: '0.18.0' });
     vi.unstubAllEnvs();
   });
-  it('what is empty, is another server, fails, or cannot be run has failed; one that says nothing in time is unknown', async () => {
-    for (const script of ['', says({ name: 'other', version: '0.18.0' }), says({ name: 'claudinho-footer', version: 'x y' }), says(null), "console.log('0.18.0')", `${says({ name: 'claudinho-footer', version: '0.18.0' })} process.exit(1)`]) {
-      expect(await askFooter(process.execPath, footer(script), PATHS), script).toBe('failed');
-    }
-    expect(await askFooter(join(root, 'gone'), footer(''), PATHS)).toBe('failed');
-    expect(await askFooter(process.execPath, footer('setInterval(() => {}, 1000)'), PATHS, 300)).toBe('unknown');
+  it.each([
+    ['an empty server', ''],
+    ["another's", says({ name: 'other', version: '0.18.0' })],
+    ['no version', says({ name: 'claudinho-footer', version: 'x y' })],
+    ['no name', says(null)],
+    ['no answer of a server', "console.log('0.18.0')"],
+    ['one that fails after it', `${GOOD} process.exit(1)`],
+    ['an empty program', GOOD, ''],
+    ['a program that fails', GOOD, 'process.exit(1)'],
+    ['a program without a part', GOOD, "require('./gone.js')"],
+  ])('has failed: %s', async (_what, server, program?: string) => {
+    expect(await askFooter(process.execPath, footer(server, program), PATHS)).toBe('failed');
+  });
+  it('has failed with no program beside its server, or no Node', async () => {
+    const script = footer(GOOD);
+    expect(await askFooter(join(root, 'gone'), script, PATHS)).toBe('failed');
+    rmSync(join(root, 'index.js'));
+    expect(await askFooter(process.execPath, script, PATHS)).toBe('failed');
+  });
+  it.runIf(!WIN)('the program is the one beside the file a link leads to, as Node finds it', async () => {
+    const link = join(root, 'bin', 'dist', 'codex-footer.js');
+    mkdirSync(dirname(link), { recursive: true });
+    symlinkSync(footer(GOOD), link);
+    expect(await askFooter(process.execPath, link, PATHS)).toEqual({ version: '0.18.0' });
+  });
+  it('one that ended before it read what it was told ends nothing else', async () => {
+    const [server, program] = [0, 1].map(() => Object.assign(new EventEmitter(), { kill: vi.fn(), stdin: new PassThrough(), stdout: new PassThrough() }));
+    vi.mocked(spawn).mockReturnValueOnce(server as never).mockReturnValueOnce(program as never);
+    const answer = askFooter('/node', '/x/dist/codex-footer.js', []);
+    server?.stdin.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));
+    for (const child of [server, program]) child?.emit('close', 1);
+    expect(await answer).toBe('failed');
+  });
+  it('is unknown where one of the two says nothing in time, unless the other failed', async () => {
+    const SILENT = 'setInterval(() => {}, 1000)';
+    expect(await askFooter(process.execPath, footer(SILENT), PATHS, 1000)).toBe('unknown');
+    expect(await askFooter(process.execPath, footer(GOOD, SILENT), PATHS, 1000)).toBe('unknown');
+    expect(await askFooter(process.execPath, footer(SILENT, ''), PATHS, 4000)).toBe('failed');
+  }, 20_000);
+});
+
+describe('installAgain', () => {
+  it.each([
+    ['.volta/tools/image/packages/@claudinho/cli/lib/node_modules/@claudinho/cli/dist', 'volta install @claudinho/cli@latest'],
+    ['.volta/tools/image/node/24.1.0/lib/node_modules/@claudinho/cli/dist', 'npm i -g @claudinho/cli@latest'],
+    ['.nvm/versions/node/v24/lib/node_modules/@claudinho/cli/dist', 'npm i -g @claudinho/cli@latest'],
+    ['code/claudinho/packages/cli/dist', undefined],
+  ])('%s', (folder, command) => {
+    expect(installAgain(join(root, folder))).toBe(command);
+  });
+});
+
+describe('askSetup', () => {
+  it('asks the installed one for the entry it would write, however it was installed; one that refuses has none', async () => {
+    const setup = (script: string) => askSetup(installed(script), PATHS);
+    const PRINTS = "console.log('[features]\\ntui_extensions_statusline = true\\n\\n[mcp_servers.claudinho-footer]\\ncommand = 1')";
+    expect(await setup(`if (process.argv.slice(2).join(' ') === 'init codex --print') ${PRINTS}`)).toEqual({ version: 'printed' });
+    for (const script of ['process.exit(1)', `${PRINTS}; process.exitCode = 1`, "console.log('no')", '']) expect(await setup(script), script).toBe('failed');
   });
 });
 
@@ -190,9 +251,12 @@ describe('where a package is', () => {
     };
     expect(name(`{"name":"${CLI_PACKAGE}"}`)).toBe(CLI_PACKAGE);
     expect(name('{"name":"another"}')).toBe('another');
-    for (const manifest of [undefined, '', '{', 'null', '[]', '{}', '{"name":7}', `{"name":"x","more":"${'x'.repeat(70_000)}"}`]) expect(name(manifest), manifest?.slice(0, 20)).toBeUndefined();
+    expect(name(`\uFEFF{"name":"another"}`)).toBe('another');
+    for (const manifest of [undefined, 'null', '[]', '{}', '{"name":7}']) expect(name(manifest), manifest).toBeUndefined();
+    // One that is there and cannot be read is nobody's, which is not the same: the folder above does not speak for it.
+    for (const manifest of ['', '{', `{"name":"x","more":"${'x'.repeat(70_000)}"}`]) expect(name(manifest), manifest.slice(0, 20)).toBe('');
     mkdirSync(join(root, 'folder', 'package.json'), { recursive: true });
-    expect(packageName(join(root, 'folder'))).toBeUndefined();
+    expect(packageName(join(root, 'folder'))).toBe('');
     expect(CLI_PACKAGE).toBe((JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { name: string }).name);
   });
 });

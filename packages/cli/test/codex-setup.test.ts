@@ -8,6 +8,7 @@ vi.mock('../src/codex/rpc', async (original) => ({ ...(await original<typeof imp
 import { CODEX_ENV, planCodexSetup, configureCodex, codexSnippet, initCodex, lookAtFooter, WRITE_HEADROOM } from '../src/codex/setup';
 import { CodexRejected, REPLY_BYTES, REPLY_LIMIT, ReplyTooLarge } from '../src/codex/rpc';
 import { createFooterRpc } from '../src/codex/server';
+import { inlineUnderGap } from '../src/codex/form';
 
 const registration = { command: '/node', args: ['/installed/cli/dist/codex-footer.js'], env_vars: CODEX_ENV, enabled: true };
 /** What setup says of an entry it does not touch. */
@@ -246,6 +247,15 @@ describe("an entry another copy of Claudinho wrote (an update that moved it, ano
     // A folder by that name is one Node starts, from the file its manifest names.
     const folder = provider('folder', undefined, false);
     mkdirSync(folder);
+    // A manifest nobody can read whole is not passed over for the one above it.
+    const unread = join(root, 'tools', 'addon');
+    mkdirSync(join(unread, 'src', 'dist'), { recursive: true });
+    writeFileSync(join(unread, 'src', 'dist', 'codex-footer.js'), '');
+    writeFileSync(join(root, 'package.json'), CLAUDINHO);
+    for (const manifest of [`{"name":"custom","more":"${'x'.repeat(70_000)}"}`, '\uFEFF{"name":"custom"}', '{"name":"custom",}']) {
+      writeFileSync(join(unread, 'package.json'), manifest);
+      expect(() => planCodexSetup(holds({ ...old, args: [join(unread, 'src', 'dist', 'codex-footer.js')] }), registration), manifest.slice(0, 20)).toThrow(/did not write/);
+    }
     // However deep it is in it, up to the folder of packages it is installed in.
     writeFileSync(join(root, 'package.json'), '{"name":"somebody-elses"}');
     const deep = join(root, 'src', 'data', 'dist', 'codex-footer.js');
@@ -465,6 +475,31 @@ describe("a file Codex's own editor would leave unreadable: a table written inli
     chmodSync(file, 0o000);
     expect(await sent(undefined, held)).toMatch(refusal);
   });
+  it('it comes before the one that says to delete an entry: nobody deletes what cannot be written again', async () => {
+    const theirs = { ...on, mcp_servers: { 'claudinho-footer': { command: 'wrapper' }, other: { command: 'x' } } };
+    const servers = '# mine\nmcp_servers = { claudinho-footer = { command = "wrapper" }, other = { command = "x" } }\n';
+    expect(await sent(servers, theirs)).toMatch(/Nothing was changed: mcp_servers .*inline/);
+    expect(await sent('[mcp_servers.claudinho-footer]\ncommand = "wrapper"\n', theirs)).toMatch(/delete it by hand/);
+    // With no room to write it again, too. A removal writes nothing again.
+    writeFileSync(file, '');
+    const layers = [{ name: { type: 'user', file, profile: null }, version: 'v', config: theirs }];
+    expect(() => planCodexSetup({ layers, [REPLY_BYTES]: REPLY_LIMIT }, registration)).toThrow(/setup keeps 256 KiB free/);
+    expect(await sent(servers, theirs, { remove: true })).toMatch(/delete it by hand/);
+  });
+  it('a text nobody closed, however long, is read once', () => {
+    const before = '# mine\nfeatures = { x = 1 }\n';
+    for (const open of ['"""', "'''", '"', "'"]) expect(inlineUnderGap(`${before}notes = ${open}${'Keep the release notes up to date. '.repeat(50_000)}`), open).toEqual(['features']);
+    expect(inlineUnderGap(`${'"'.repeat(3 * 100_001)}\n${before}`).length).toBeLessThan(2);
+  });
+  it('a text of many lines may end in quotes of its own', () => {
+    for (const own of ['', '"', '""']) expect(inlineUnderGap(`notes = [QQQa${own}QQQ, 1]\n# mine\nfeatures = { x = 1 }\n`.replaceAll('QQQ', '"'.repeat(3))), own).toEqual(['features']);
+  });
+  it('a key with an escape is what TOML reads it as', () => {
+    const keys = (written: string) => inlineUnderGap(`# mine\n${written} = { x = 1 }\n`);
+    for (const written of ['"fe\\u0061tures"', '"fe\\x61tures"', '"fe\\U00000061tures"', "'features'"]) expect(keys(written), written).toEqual(['features']);
+    expect(keys('"a\\"b\\\\"')).toEqual(['a"b\\']);
+    expect(keys('"fea\\tures"'), 'a tab, never the letter').toEqual(['fea ures']);
+  });
   it('doctor sees that refusal before anybody types the command', () => {
     const look = (text: string, config: Record<string, unknown>) => {
       writeFileSync(file, text);
@@ -475,6 +510,11 @@ describe("a file Codex's own editor would leave unreadable: a table written inli
     expect(look(features, { features: { other: true }, mcp_servers: { 'claudinho-footer': { command: 'wrapper' } } })).toMatchObject({ kind: 'foreign', refused: true });
     expect(look(features, { features: { other: true }, mcp_servers: { 'claudinho-footer': entry } })).toMatchObject({ kind: 'entry', refused: true, blocked: true });
     expect(look('[features]\nother = true\n', { features: { other: true } })).toEqual({ kind: 'none', refused: false });
+    // An entry that is whole needs the other table alone: `init codex` writes that, whatever its own would need deleted.
+    const servers = '# mine\nmcp_servers = { claudinho-footer = { command = "x" } }\n[features]\ntui_extensions_statusline = false\n';
+    expect(look(servers, { features: { tui_extensions_statusline: false }, mcp_servers: { 'claudinho-footer': registration } })).toMatchObject({ kind: 'entry', refused: false, blocked: false, unfinished: true });
+    // Another copy's, whole too, is not: this one would write over it.
+    expect(look(servers, { ...on, mcp_servers: { 'claudinho-footer': { ...registration, args: ['/old/cli/dist/codex-footer.js'] } } })).toMatchObject({ kind: 'entry', refused: true, blocked: false });
   });
 });
 
@@ -755,6 +795,7 @@ describe('initCodex: the Codex it talks to, and when it talks to none', () => {
     mkdirSync(join(folder, 'dist'), { recursive: true });
     writeFileSync(join(folder, 'package.json'), '{"name":"@claudinho/cli"}');
     writeFileSync(join(folder, 'dist', 'codex-footer.js'), ANSWER);
+    writeFileSync(join(folder, 'dist', 'index.js'), "console.log('1.2.3')");
     return { ...registration, command: process.execPath, args: [join(folder, 'dist', 'codex-footer.js')] };
   };
 
@@ -765,12 +806,20 @@ describe('initCodex: the Codex it talks to, and when it talks to none', () => {
     await refused();
     // One that is there and does not answer as the footer: an install that was stopped can leave it empty, or without a part.
     for (const text of ['', 'process.exit(1)', 'require("./gone.js")', 'console.log("{}")', 'console.log("null")', 'console.log("1.2.3")', ANSWER.replace('claudinho-footer', 'another'), ANSWER.replace('1.2.3', 'x')]) { writeFileSync(script, text); await refused(); }
-    // Another package's in its place.
+    // The program it runs has to start too.
+    writeFileSync(script, ANSWER);
+    rmSync(join(dirname(script), 'index.js'));
+    await refused();
+    // Another package's in its place, whoever installed that.
     if (process.platform !== 'win32') {
       const theirs = install(join(home, 'theirs')).args[0] as string;
       writeFileSync(join(home, 'theirs', 'package.json'), '{"name":"another"}');
       rmSync(script);
       symlinkSync(theirs, script);
+      await refused();
+      rmSync(script);
+      symlinkSync(install(join(home, 'pnpm', 'theirs')).args[0] as string, script);
+      writeFileSync(join(home, 'pnpm', 'theirs', 'package.json'), '{"name":"another"}');
       await refused();
     }
     expect(rpc.open).not.toHaveBeenCalled();
@@ -783,6 +832,15 @@ describe('initCodex: the Codex it talks to, and when it talks to none', () => {
     await expect(initCodex({}, checkout)).rejects.toThrow(/Install it again with what installed it, then/);
     const s = session('codex_cli_rs/0.174.0'); s.request.mockResolvedValue(read()); rpc.open.mockResolvedValue(s);
     expect(await initCodex({ remove: true }, here)).toMatchObject({ action: 'already' });
+  });
+  it('one that does not answer in time is not registered either: nobody saw it start', async () => {
+    writeFileSync(here.args[0] as string, 'setInterval(() => {}, 1000);');
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    const refused = expect(initCodex({}, here)).rejects.toThrow(/^Nothing was changed: .*did not answer in time.*claudinho init codex$/);
+    await vi.advanceTimersByTimeAsync(20_000);
+    await refused;
+    vi.useRealTimers();
+    expect(rpc.open).not.toHaveBeenCalled();
   });
   it('print never opens Codex', async () => {
     rpc.open.mockImplementation(async () => { throw new Error('no codex on PATH'); });

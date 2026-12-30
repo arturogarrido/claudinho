@@ -18,8 +18,8 @@ const rpc = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock('../src/codex/rpc', async (original) => ({ ...(await original<typeof import('../src/codex/rpc')>()), openCodexRpc: rpc.open }));
 const setup = vi.hoisted(() => ({ registration: vi.fn() }));
 vi.mock('../src/codex/setup', async (original) => ({ ...(await original<typeof import('../src/codex/setup')>()), codexRegistration: setup.registration }));
-const installed = vi.hoisted(() => ({ ask: vi.fn(), footer: vi.fn() }));
-vi.mock('../src/installed', async (original) => ({ ...(await original<typeof import('../src/installed')>()), askVersion: installed.ask, askFooter: installed.footer }));
+const installed = vi.hoisted(() => ({ ask: vi.fn(), footer: vi.fn(), setup: vi.fn() }));
+vi.mock('../src/installed', async (original) => ({ ...(await original<typeof import('../src/installed')>()), askVersion: installed.ask, askFooter: installed.footer, askSetup: installed.setup }));
 vi.mock('node:child_process', async (original) => {
   const real = await original<typeof import('node:child_process')>();
   return { ...real, spawn: vi.fn(() => ({ unref: vi.fn(), on: vi.fn() })) };
@@ -153,7 +153,10 @@ beforeEach(() => {
   installed.ask.mockReset();
   installed.ask.mockResolvedValue({ version: '0.19.0' });
   installed.footer.mockReset();
-  installed.footer.mockResolvedValue({ version: '0.19.0' });
+  // A footer answers as the program beside it does, unless a case says other.
+  installed.footer.mockImplementation((node: string, script: string, folders: string[]) => installed.ask(join(dirname(existsSync(script) ? realpathSync(script) : script), 'index.js'), folders, { node }));
+  installed.setup.mockReset();
+  installed.setup.mockResolvedValue({ version: 'printed' });
   rpc.open.mockReset();
   rpc.open.mockRejectedValue(new Error('Could not start Codex.'));
   setup.registration.mockImplementation(registered);
@@ -1068,15 +1071,7 @@ describe('Claude Code', () => {
     expect((await rows()).codex).toMatchObject({ message: 'the footer runs a Claudinho that is gone or does not start', fix: 'claudinho init codex' });
     answers('unknown');
     expect((await rows()).codex).toMatchObject({ message: 'the Claudinho the footer runs did not say its version, so it was not checked', fix: 'claudinho doctor' });
-    // Codex hands it none of this shell's settings for a Node.
-    vi.stubEnv('NODE_OPTIONS', '--no-warnings');
-    vi.stubEnv('NODE_PATH', '/x');
-    await rows();
-    const [path, folders, how] = installed.ask.mock.lastCall as unknown as [string, string[], { node: string; env: Record<string, string> }];
-    expect([path, folders, how.node]).toEqual([beside, [bin], entry.command]);
-    expect(how.env).toMatchObject({ HOME: home, XDG_CACHE_HOME: join(home, '.cache') });
-    for (const name of ['NODE_OPTIONS', 'NODE_PATH']) expect(how.env).not.toHaveProperty(name);
-    vi.unstubAllEnvs();
+    expect(installed.ask.mock.lastCall).toEqual([beside, [bin], { node: entry.command }]);
     // What it shows may be set there, and more forwarded: it starts as before.
     answers({ version: '0.19.0' });
     codex({ ...entry, env: { CLAUDINHO_TEAM: 's3cret' }, env_vars: [...entry.env_vars.filter((name) => name !== 'LANG'), 'HTTPS_PROXY', { name: 'HOME' }, { name: 'LANG', source: 'local' }] });
@@ -1461,6 +1456,7 @@ describe('Codex CLI', () => {
     setup.registration.mockReturnValue(entry);
     program('claudinho', join(root, 'lib', 'node_modules', '@claudinho', 'cli'));
     process.env.PATH = [join(root, 'lib', 'node_modules', '@claudinho', 'cli'), bin].join(delimiter);
+    installed.setup.mockResolvedValue('failed');
     rmSync(provider);
     const again = 'npm i -g @claudinho/cli@latest (then: claudinho init codex)';
     for (const more of [{}, { command: join(root, 'gone', 'node') }]) {
@@ -1477,47 +1473,54 @@ describe('Codex CLI', () => {
     installed.ask.mockClear();
     const { codex: row } = await rows();
     expect(row).toMatchObject({ status: 'warn', message: 'the footer is registered in a form Claudinho did not write, so it was not checked', fix: again });
-    expect(installed.ask, 'the program beside theirs is not run').toHaveBeenCalledTimes(1);
+    // Where the terminal's is another copy, which has its own, that one refuses the entry too.
+    installed.setup.mockResolvedValueOnce({ version: 'printed' });
+    expect((await rows()).codex?.fix).toMatch(/^if it is not yours to keep, delete .*claudinho init codex$/);
+    expect(installed.ask.mock.calls.filter(([at]) => String(at).endsWith('index.js')), 'the program beside theirs is not run').toEqual([]);
     codex(entry, { userAgent: 'codex/0.170.0 (x)' });
     expect((await rows()).codex, 'where setup would refuse, that comes first').toMatchObject({ fix: 'claudinho init codex', note: expect.stringContaining('it changes noth') });
   });
-  it("the footer's own file is asked too, as Codex starts it: one that does not answer is `✗`, whatever the program beside it says", async () => {
+  it("the footer's own file is asked, as Codex starts it: one that does not answer is `✗`; one that answers is asked once, and nothing else is", async () => {
     const entry = registered();
     codex(entry);
+    expect((await rows()).codex?.status).toBe('ok');
+    expect(installed.footer.mock.calls).toEqual([[entry.command, entry.args[0], [bin]]]);
+    expect(installed.setup).not.toHaveBeenCalled();
     installed.footer.mockResolvedValue('failed');
-    expect((await rows()).codex).toMatchObject({ status: 'fail', message: 'the footer runs a Claudinho that is gone or does not start' });
-    expect(installed.footer).toHaveBeenCalledWith(entry.command, entry.args[0], expect.anything());
+    expect((await rows()).codex).toMatchObject({ status: 'fail', message: 'the footer runs a Claudinho that is gone or does not start', fix: 'claudinho init codex' });
     installed.footer.mockResolvedValue('unknown');
     expect((await rows()).codex).toMatchObject({ status: 'warn', message: 'the Claudinho the footer runs did not say its version, so it was not checked' });
-    // This one's own: `init codex` would refuse it, so it is installed again first. Another copy's is left for this one.
-    const broken = (...paths: unknown[]) => installed.footer.mockImplementation(async (_node: string, at: string) => (paths.includes(at) ? 'failed' : { version: '0.19.0' }));
-    broken(entry.args[0]);
-    program('claudinho', join(root, 'lib', 'node_modules', '@claudinho', 'cli'));
-    process.env.PATH = [join(root, 'lib', 'node_modules', '@claudinho', 'cli'), bin].join(delimiter);
-    expect((await rows()).codex?.fix).toBe('npm i -g @claudinho/cli@latest (then: claudinho init codex)');
-    ours(join(root, 'global'));
-    const other = once(join(root, 'global', 'dist', 'codex-footer.js'));
-    codex({ ...entry, args: [other] });
-    broken(other);
-    expect((await rows()).codex?.fix).toBe('claudinho init codex');
-    broken(other, entry.args[0]);
-    expect((await rows()).codex?.fix).toBe('npm i -g @claudinho/cli@latest (then: claudinho init codex)');
-    // Nor is a first setup sent to a command that would refuse.
-    broken(entry.args[0]);
-    codex();
-    expect((await rows()).codex).toMatchObject({ status: 'off', fix: 'npm i -g @claudinho/cli@latest (then: claudinho init codex)' });
   });
-  it.runIf(!WIN)('what is typed runs the copy the terminal has: its own footer file decides, not the one of the copy that runs doctor', async () => {
+  it('an installed one with no footer of its own to register is installed again first, wherever `init codex` would be typed', async () => {
     const entry = registered();
-    const at = join(root, 'npm', 'lib', 'node_modules', '@claudinho', 'cli');
-    ours(at);
-    symlinkSync(runnable(once(join(at, 'dist', 'index.js'))), join(root, 'npm', 'claudinho'));
-    process.env.PATH = [join(root, 'npm'), bin].join(delimiter);
-    codex({ ...entry, enabled: false });
-    expect((await rows()).codex?.fix).toBe('npm i -g @claudinho/cli@latest (then: claudinho init codex)');
-    once(join(at, 'dist', 'codex-footer.js'));
-    installed.footer.mockImplementation(async (_node: string, path: string) => (path === entry.args[0] ? 'failed' : { version: '0.19.0' }));
-    expect((await rows()).codex?.fix).toBe('claudinho init codex');
+    const folder = join(root, 'lib', 'node_modules', '@claudinho', 'cli');
+    const path = program('claudinho', folder);
+    process.env.PATH = [folder, bin].join(delimiter);
+    const again = 'npm i -g @claudinho/cli@latest (then: claudinho init codex)';
+    const states = { none: undefined, off: { ...entry, enabled: false }, gone: { ...entry, args: [join(root, 'gone', 'node_modules', '@claudinho', 'cli', 'dist', 'codex-footer.js')] } };
+    for (const answer of ['failed', 'unknown', { version: 'printed' }]) {
+      installed.setup.mockResolvedValue(answer);
+      for (const [state, own] of Object.entries(states)) {
+        codex(own);
+        expect((await rows()).codex?.fix, `${state} ${JSON.stringify(answer)}`).toBe(answer === 'failed' ? again : 'claudinho init codex');
+      }
+    }
+    expect(installed.setup).toHaveBeenLastCalledWith(path, [folder, bin]);
+    // An entry of the user's own is still theirs to look at before it goes.
+    codex({ command: 'wrapper' });
+    for (const [answer, last] of [['failed', again], [{ version: 'printed' }, 'claudinho init codex']] as const) {
+      installed.setup.mockResolvedValue(answer);
+      expect((await rows()).codex?.fix).toMatch(/^if it is not yours to keep, delete the claudinho-footer entry in /);
+      expect((await rows()).codex?.fix?.endsWith(`: ${last}`), String((await rows()).codex?.fix)).toBe(true);
+    }
+    // One that is installed again anyway is not asked, nor is one where there is none.
+    installed.setup.mockClear();
+    codex();
+    installed.ask.mockResolvedValue({ version: '0.18.0' });
+    expect((await rows()).codex?.fix).toBe(again);
+    for (const one of [path, join(bin, WIN ? 'claudinho.cmd' : 'claudinho')]) rmSync(one);
+    expect((await rows()).codex?.fix).toBe('npm i -g @claudinho/cli (then: claudinho init codex)');
+    expect(installed.setup).not.toHaveBeenCalled();
   });
   it('a config whose form would have `init codex` refuse is said before anybody types it', async () => {
     put(join(home, '.codex', 'config.toml'), '# mine\nfeatures = { other = true }\n');
