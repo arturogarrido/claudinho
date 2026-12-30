@@ -1684,6 +1684,20 @@ describe('Codex CLI', () => {
     codex({ ...registered(), command: join(root, 'gone', 'node') }, large);
     expect((await rows()).codex).toMatchObject({ status: 'fail', fix: 'claudinho init codex' });
   });
+  it('with a CODEX_HOME, which may be of this one command, every command of the Codex row says to give it again, and never prints it', async () => {
+    process.env.CODEX_HOME = join(root, 's3cret');
+    const SAME = 'with the same CODEX_HOME';
+    codex(undefined);
+    expect((await rows()).codex).toMatchObject({ status: 'off', fix: 'claudinho init codex', note: SAME });
+    codex({ command: 'wrapper', args: [] });
+    expect((await rows()).codex).toMatchObject({ status: 'warn', fix: 'claudinho init codex', note: `${SAYS}; ${SAME}` });
+    codex(registered());
+    installed.footer.mockResolvedValue('unknown');
+    expect((await rows()).codex).toMatchObject({ status: 'warn', fix: 'claudinho doctor', note: SAME });
+    expect((await run()).text).not.toContain('s3cret');
+    installed.footer.mockResolvedValue({ version: '0.19.0' });
+    expect((await rows()).codex).toEqual({ id: 'codex', status: 'ok', message: 'the footer is set up' });
+  });
   it('a Codex that refuses its own settings is not one that did not answer', async () => {
     program('codex');
     const close = vi.fn(async () => {});

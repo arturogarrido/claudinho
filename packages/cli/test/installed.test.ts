@@ -45,7 +45,7 @@ describe('askFooter', () => {
     return path;
   };
   const says = (server: unknown) => `console.log(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { serverInfo: ${JSON.stringify(server)} } }));`;
-  const GOOD = says({ name: 'claudinho-footer', version: '0.17.0' });
+  const GOOD = says({ name: 'claudinho-footer', version: '0.18.0' });
   const ALONE = "process.argv.length === 2 && !process.env.NODE_OPTIONS && process.env.PATH === '/only'";
   it('asks its server for its name, and the program beside it for its version, each as Codex starts it, and no more', async () => {
     vi.stubEnv('NODE_OPTIONS', '--no-warnings');
@@ -68,6 +68,10 @@ describe('askFooter', () => {
     ['a program without a part', GOOD, "require('./gone.js')"],
   ])('has failed: %s', async (_what, server, program?: string) => {
     expect(await askFooter(process.execPath, footer(server, program), PATHS)).toBe('failed');
+  });
+  it.each([['0.17.0', '0.18.0'], ['0.18.0', '0.17.0']])('a server of %s beside a program of %s is of neither version', async (server, program) => {
+    const answer = await askFooter(process.execPath, footer(says({ name: 'claudinho-footer', version: server }), `console.log('${program}')`), PATHS);
+    expect(answer).toEqual({ version: `${server} with ${program}` });
   });
   it('has failed with no program beside its server, or no Node', async () => {
     const script = footer(GOOD);

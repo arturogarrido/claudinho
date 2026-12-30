@@ -59,6 +59,19 @@ describe('Codex setup ownership and atomic edit plan', () => {
       expect(() => planCodexSetup(read(config), registration, remove)).toThrow(/^Nothing was changed: setup could not look at the whole Codex config file/);
     }
   });
+  it.each([
+    ['a cwd', { cwd: '/gone' }],
+    ['a name in env', { env: { PATH: '/x' } }],
+    ['a name in env_vars', { env_vars: [...CODEX_ENV, 'NODE_OPTIONS'] }],
+  ])('this copy\u2019s entry the user made start another way (%s) is kept, and setup says it did not check it', async (_what, own) => {
+    const config = (on: boolean, entry = { ...registration, ...own }) => read({ mcp_servers: { 'claudinho-footer': entry }, features: { tui_extensions_statusline: on } });
+    const already = await configureCodex({}, registration, vi.fn().mockResolvedValue(config(true)));
+    expect(already.message).toMatch(/^Claudinho footer already configured\. What you set in its entry makes it start another way .*did not check/);
+    const request = vi.fn().mockResolvedValueOnce(config(false)).mockResolvedValueOnce({ status: 'ok' }).mockResolvedValueOnce(config(true));
+    expect((await configureCodex({}, registration, request)).message).toMatch(/^Claudinho footer configured\. What you set in its entry/);
+    expect(Object.keys(request.mock.calls[1]?.[1] as object).sort()).toEqual(['edits', 'expectedVersion', 'filePath', 'reloadUserConfig']);
+    expect((await configureCodex({}, registration, vi.fn().mockResolvedValue(config(true, registration)))).message).not.toContain('What you set');
+  });
   it('forwards ambient settings by name, never snapshots their values or secrets', () => {
     for (const key of ['XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'APPDATA', 'LOCALAPPDATA', 'CLAUDINHO_COMPETITION', 'CLAUDINHO_TEAM', 'CLAUDINHO_LANG', 'CLAUDINHO_TZ', 'CLAUDINHO_FLAGS', 'CLAUDINHO_COMPACT', 'CLAUDINHO_MAX', 'TERM_PROGRAM', 'LANG', 'TZ']) expect(CODEX_ENV).toContain(key);
     expect(CODEX_ENV).not.toContain('OPENAI_API_KEY');
@@ -337,6 +350,16 @@ describe("an entry another copy of Claudinho wrote (an update that moved it, ano
     // One of its own that is only completed ran no other.
     const mine = vi.fn().mockResolvedValueOnce(holds({ ...registration, enabled: false })).mockResolvedValueOnce(ok).mockResolvedValueOnce(installed);
     expect((await configureCodex({}, registration, mine)).message).not.toMatch(/another copy/);
+  });
+  it('a command to type says to give it the CODEX_HOME this one had: without it, the next edits another config', async () => {
+    const taken = (command: string, script: string) => configureCodex({}, { ...registration, command, args: [script] }, vi.fn().mockResolvedValueOnce(holds(old))).catch((e: Error) => e.message);
+    const all = async () => [await taken('/node', passing[0] as string), await taken('/home/a/.npm/_npx/0f2ab1/node_modules/node/bin/node', '/installed/cli/dist/codex-footer.js'), (await configureCodex({ print: true, remove: true }, registration, vi.fn())).message];
+    try {
+      vi.stubEnv('CODEX_HOME', '/s3cret/profile');
+      for (const said of await all()) { expect(said).toMatch(/run: claudinho init codex( --remove)? \(with the same CODEX_HOME\)/); expect(said).not.toContain('s3cret'); }
+      vi.stubEnv('CODEX_HOME', '');
+      for (const said of await all()) { expect(said).toMatch(/run: claudinho init codex/); expect(said).not.toContain('same CODEX_HOME'); }
+    } finally { vi.unstubAllEnvs(); }
   });
   it('a file Codex cannot read after its own edit is said as that, not as another setup', async () => {
     const request = vi.fn().mockResolvedValueOnce(holds(old)).mockResolvedValueOnce(ok).mockRejectedValueOnce(new CodexRejected('config/read'));
@@ -817,13 +840,13 @@ describe('initCodex: the Codex it talks to, and when it talks to none', () => {
   /** Each case starts what it asks, two programs a time. */
   const SLOW = 30_000;
   const refused = async (registered = here, by = 'npm i -g @claudinho/cli@latest') => {
-    await expect(initCodex({}, registered)).rejects.toThrow(`Nothing was changed: a file of this copy of Claudinho, the footer's own, is missing, does not start, or is another version's. Install it again, ${by}, then run: claudinho init codex`);
+    await expect(initCodex({}, registered)).rejects.toThrow(`Nothing was changed: a file of this copy of Claudinho, the footer's own, is missing, does not start, or is another version's. Install it again, ${by}, then run the same command again, as you ran it.`);
     expect(rpc.open).not.toHaveBeenCalled();
   };
   it('a copy whose own provider is missing registers nothing, and says to install it again; it still removes', async () => {
     rmSync(here.args[0] as string);
     await refused();
-    await expect(initCodex({ print: true }, here)).rejects.toThrow(/then run: claudinho init codex --print$/);
+    await expect(initCodex({ print: true }, here)).rejects.toThrow(/then run the same command again, as you ran it\.$/);
     // By what installed it: npm's copy would come after it on the PATH.
     const pnpm = install(join(home, 'pnpm', 'global', '5', 'node_modules', '@claudinho', 'cli'));
     rmSync(pnpm.args[0] as string);
@@ -856,14 +879,15 @@ describe('initCodex: the Codex it talks to, and when it talks to none', () => {
     writeFileSync(join(home, 'pnpm', 'theirs', 'package.json'), '{"name":"another"}');
     await refused();
   }, SLOW);
-  it.each([[{}, 'claudinho init codex'], [{ print: true }, 'claudinho init codex --print']])('one that does not answer in time is not registered either: nobody saw it start (%j)', async (opts, retry) => {
+  // Never a command to copy: `--print`, npx or a CODEX_HOME of that one command would be lost.
+  it.each([[{}], [{ print: true }]])('one that does not answer in time is not registered either: nobody saw it start (%j)', async (opts) => {
     writeFileSync(here.args[0] as string, 'setInterval(() => {}, 1000);');
     vi.useFakeTimers({ toFake: ['setTimeout'] });
     try {
       const answer = initCodex(opts, here).catch((e: Error) => e.message);
       await vi.advanceTimersByTimeAsync(20_000);
       expect(await answer).toMatch(/^Nothing was changed: .*did not answer in time/);
-      expect(String(await answer).endsWith(`Run it again: ${retry}`)).toBe(true);
+      expect(String(await answer).endsWith('Run the same command again, as you ran it.')).toBe(true);
     } finally { vi.useRealTimers(); }
     expect(rpc.open).not.toHaveBeenCalled();
   }, SLOW);
