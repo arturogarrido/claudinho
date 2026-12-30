@@ -347,7 +347,7 @@ describe("an entry another copy of Claudinho wrote (an update that moved it, ano
     const request = vi.fn().mockResolvedValueOnce(holds(old)).mockResolvedValueOnce(ok).mockResolvedValueOnce(installed);
     const result = await configureCodex({}, registration, request);
     expect(result).toMatchObject({ action: 'written' });
-    expect(result.message).toMatch(/ran another copy of Claudinho; it now runs this one/);
+    expect(result.message).toMatch(/ran another copy of Claudinho; the change makes it run this one/);
     expect(request.mock.calls[1]).toEqual(['config/batchWrite', {
       filePath: '/isolated/config.toml', expectedVersion: 'sha256:one', reloadUserConfig: false,
       edits: [{ keyPath: 'mcp_servers.claudinho-footer', value: registration, mergeStrategy: 'replace' }],
@@ -967,6 +967,26 @@ describe('initCodex: the Codex it talks to, and when it talks to none', () => {
       const message = await said({});
       expect(message).toMatch(/^Codex accepted the change, but its config is now too large .* See that the entry is there with codex mcp get claudinho-footer\. Restart Codex, then \/statusline /);
       expect(message).not.toMatch(/by hand|command = |--print|run the same command|\n/);
+    });
+    it.each([
+      ['a customized entry', () => ({ ...here, cwd: '/gone' })],
+      ['a name that starts Node another way', () => ({ ...here, env: { NODE_OPTIONS: '--require /gone.js' } })],
+      ['another copy\u2019s', () => ({ ...here, command: '/old/bin/node', args: ['/old/lib/node_modules/@claudinho/cli/dist/codex-footer.js'] })],
+      ['nothing yet', () => undefined],
+    ])('what an install says after the write is the same, read back or not: %s', async (_label, given) => {
+      const entry = given();
+      const config = () => read({ mcp_servers: entry ? { 'claudinho-footer': entry } : {}, features: { tui_extensions_statusline: false } });
+      const after = read({ mcp_servers: { 'claudinho-footer': { ...entry, ...here } }, features: { tui_extensions_statusline: true } });
+      answering(config(), { status: 'ok' }, after);
+      const written = await initCodex({}, here);
+      expect(written.action).toBe('written');
+      const next = written.message.replace(/^Claudinho footer configured\./, '');
+      expect(next).toMatch(/^ .*Restart Codex/);
+      expect(next.includes('did not check that the footer starts with it')).toBe(_label.startsWith('a '));
+      answering(config(), { status: 'ok' }, new ReplyTooLarge());
+      const message = await said({});
+      expect(message).toMatch(/^Codex accepted the change/);
+      expect(message.endsWith(`codex mcp get claudinho-footer.${next}`)).toBe(true);
     });
     it('any other refusal has no steps', async () => {
       for (const opts of [{}, { remove: true }]) {
