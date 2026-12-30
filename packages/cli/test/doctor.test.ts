@@ -9,7 +9,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, delimiter, dirname, join, sep } from 'node:path';
+import { basename, delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DISCLAIMER, displayWidth } from '@claudinho/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -28,6 +28,7 @@ import { spawn } from 'node:child_process';
 import { CACHE_VERSION, cachePath, claimLock, releaseLock, writeBackoffNote } from '../src/cache';
 import { CodexRejected, REPLY_BYTES, REPLY_LIMIT } from '../src/codex/rpc';
 import { runRefresh } from '../src/refresh';
+import { CODEX_ENV } from '../src/codex/setup';
 import { cmdDoctor, cmdPrompt } from '../src/commands';
 import { resolveConfig, type RawGlobalOpts } from '../src/config';
 import { oneFile, plainlyGone } from '../src/doctor';
@@ -105,7 +106,7 @@ function runnable(path: string): string {
 const ours = (folder: string): string => (existsSync(join(folder, 'package.json')) ? '' : put(join(folder, 'package.json'), JSON.stringify({ name: '@claudinho/cli' })));
 function registered(): Entry {
   ours(root);
-  return { command: runnable(once(join(root, 'cli', 'bin', WIN ? 'node.exe' : 'node'))), args: [once(join(root, 'cli', 'codex-footer.js'))], env_vars: ['HOME', 'PATH'], enabled: true };
+  return { command: runnable(once(join(root, 'cli', 'bin', WIN ? 'node.exe' : 'node'))), args: [once(join(root, 'cli', 'codex-footer.js'))], env_vars: [...CODEX_ENV], enabled: true };
 }
 
 interface Row { id: string; status: string; message: string; fix?: string; note?: string }
@@ -1076,7 +1077,7 @@ describe('Claude Code', () => {
     vi.unstubAllEnvs();
     // What it shows may be set there, and more forwarded: it starts as before.
     answers({ version: '0.19.0' });
-    codex({ ...entry, env: { CLAUDINHO_TEAM: 's3cret' }, env_vars: ['HOME', 'PATH', 'HTTPS_PROXY', { name: 'TZ' }, { name: 'LANG', source: 'local' }] });
+    codex({ ...entry, env: { CLAUDINHO_TEAM: 's3cret' }, env_vars: [...entry.env_vars.filter((name) => name !== 'LANG'), 'HTTPS_PROXY', { name: 'HOME' }, { name: 'LANG', source: 'local' }] });
     expect((await rows()).codex?.status).toBe('ok');
     // One started in another way (its folder, its PATH, a setting for its Node, a name from elsewhere) is not run, nor judged.
     installed.ask.mockClear();
@@ -1515,18 +1516,19 @@ describe('Codex CLI', () => {
     expect(await off()).toEqual(Array(3).fill('claudinho init codex'));
     expect(installed.registration.mock.lastCall).toEqual([join(bin, WIN ? 'claudinho.cmd' : 'claudinho'), [bin]]);
     // The installed `claudinho` would write another entry (doctor run through npx, or with another Node): this one goes first.
-    const goes = 'delete the claudinho-footer entry in ~/.codex/config.toml, then run: '.replaceAll('/', sep);
+    // The filter is the user's own.
+    const goes = ['', '', ' (note first what you added to it)'].map((keep) => `delete the claudinho-footer entry in ${join('~', '.codex', 'config.toml')}${keep}, then run: `);
     const { command, args } = registered();
     for (const its of [{ command: join(root, 'other', 'node'), args }, { command, args: [join(root, 'other', 'codex-footer.js')] }, { command, args: [...args, 'x'] }, undefined]) {
       installed.registration.mockResolvedValue(its);
-      expect(await off(), JSON.stringify(its)).toEqual(Array(3).fill(`${goes}claudinho init codex`));
+      expect(await off(), JSON.stringify(its)).toEqual(goes.map((first) => `${first}claudinho init codex`));
     }
     // One that did not say its version is not asked for more.
     installed.registration.mockClear();
     installed.ask.mockImplementation(async (at: string) => (at.startsWith(bin) ? 'unknown' : { version: '0.19.0' }));
     expect((await off()).every((fix) => fix?.includes('delete the claudinho-footer entry'))).toBe(true);
     rmSync(join(bin, WIN ? 'claudinho.cmd' : 'claudinho'));
-    expect(await off()).toEqual(Array(3).fill(`${goes}npm i -g @claudinho/cli (then: claudinho init codex)`));
+    expect(await off()).toEqual(goes.map((first) => `${first}npm i -g @claudinho/cli (then: claudinho init codex)`));
     expect(installed.registration).not.toHaveBeenCalled();
   });
   it('an entry the installed `claudinho` would complete is not one to delete, whoever asks', async () => {
@@ -1542,7 +1544,7 @@ describe('Codex CLI', () => {
   });
   it('what the user added to an entry is not lost without a word: its names, never its values', async () => {
     installed.registration.mockResolvedValue(undefined);
-    const note = 'delete the claudinho-footer entry in ~/.codex/config.toml (note first what you added to it), then run: '.replaceAll('/', sep);
+    const note = `delete the claudinho-footer entry in ${join('~', '.codex', 'config.toml')} (note first what you added to it), then run: `;
     for (const own of [{ env: { CLAUDINHO_TEAM: 's3cret' } }, { env_vars: [...registered().env_vars, 'HTTPS_PROXY'] }, { env_vars: [{ name: 'TZ', source: 'local' }] }, { startup_timeout_sec: 30 }]) {
       codex({ ...registered(), ...own, enabled: false });
       expect((await rows()).codex?.fix, JSON.stringify(own)).toBe(`${note}claudinho init codex`);

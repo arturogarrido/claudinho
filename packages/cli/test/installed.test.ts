@@ -169,6 +169,7 @@ describe('askRegistration', () => {
 
   it('is the Node and the file `init codex` would write there, as its preview prints them', async () => {
     expect(await askIt(prints(said))).toEqual(its);
+    expect(await askIt(prints(`a wrapper says command = "x"\n${said}`))).toEqual(its);
   });
   it('is not known of one that ends badly, or prints anything else', async () => {
     for (const path of [() => prints(said, 'process.exitCode = 1'), () => prints(''), () => prints(said.replace('args', 'argv')), () => prints(said.replace(/command = .*/, 'command = {')), () => prints(said.replace(/command = .*/, 'command = 7')), () => prints(said.replace(/args = .*/, 'args = "x"')), () => prints(said.replace(/args = .*/, 'args = [7]')), () => join(root, 'gone', 'claudinho')]) {
