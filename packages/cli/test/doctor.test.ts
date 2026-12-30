@@ -1476,6 +1476,8 @@ describe('Codex CLI', () => {
     const { codex: row } = await rows();
     expect(row).toMatchObject({ status: 'warn', message: 'the footer is registered in a form Claudinho did not write, so it was not checked', fix: again });
     expect(installed.ask, 'the program beside theirs is not run').toHaveBeenCalledTimes(1);
+    codex(entry, { userAgent: 'codex/0.170.0 (x)' });
+    expect((await rows()).codex, 'where setup would refuse, that comes first').toMatchObject({ fix: 'claudinho init codex', note: expect.stringContaining('it changes noth') });
   });
   it('nothing of what the settings run is printed: not a command, an address, nor a path', async () => {
     const editors = ['/opt/k=s3cret/claudinho.sh', '//s3cret@example.invalid/claudinho.sh', '/gone/s3cret/claudinho.sh', `${script(join(home, 's3cret', 'claudinho.sh'))} prompt`, 'node /gone/s3cret/claudinho.js'];

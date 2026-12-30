@@ -263,6 +263,11 @@ describe("an entry another copy of Claudinho wrote (an update that moved it, ano
     writeFileSync(join(root, 'links', 'package.json'), CLAUDINHO);
     expect(() => planCodexSetup(holds({ ...old, args: [link] }), registration)).toThrow(NOT_OURS);
   });
+  it("this one's own is an entry whatever its Node is called", () => {
+    const own = { ...registration, command: '/opt/runtime' };
+    expect(lookAtFooter(holds(own), { userAgent: 'codex/0.174.0' }, own)).toMatchObject({ kind: 'entry', blocked: false, unfinished: false });
+    expect(lookAtFooter(holds(own), { userAgent: 'codex/0.174.0' }, registration).kind).toBe('foreign');
+  });
   it("this one's own is judged by its two paths alone: what the user added stays theirs", () => {
     for (const own of [{ cwd: '/x' }, { env: { PATH: '/x' } }]) {
       expect(planCodexSetup(holds({ ...registration, ...own }), registration).edits).toEqual([]);
@@ -393,6 +398,7 @@ describe("a file Codex's own editor would leave unreadable: a table written inli
     ['its variables so, by a dotted key', `[mcp_servers]\nclaudinho-footer.command = "x"\n# my team\nclaudinho-footer.env = { TZ = "UTC" }\n`],
   ])('the entry with %s is taken out and written again, whole, in one edit of the file', async (_label, text) => {
     expect(await sent(text, held)).toEqual([[KEY, null], [KEY, 'value']]);
+    expect(await sent(text, { mcp_servers: held.mcp_servers }), 'the flag is one edit').toEqual([[KEY, null], [KEY, 'value'], ['features.tui_extensions_statusline', 'value']]);
     expect(await sent(text, held, { remove: true }), 'a removal needs no more').toEqual([[KEY, null]]);
   });
   it.each([
