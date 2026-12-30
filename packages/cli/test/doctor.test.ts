@@ -1553,6 +1553,11 @@ describe('Codex CLI', () => {
       codex({ ...registered(), ...own, command: runnable(put(join(home, 'other', 'node'), '')), enabled: false });
       expect((await rows()).codex?.fix).toBe(`if it is not yours to keep, ${note}claudinho init codex`);
     }
+    // So where it is not one to judge: a folder, or a PATH, of the user's.
+    for (const own of [{ cwd: root, env: { CLAUDINHO_TEAM: 's3cret' } }, { env: { PATH: '/x' } }]) {
+      codex({ ...registered(), ...own });
+      expect((await rows()).codex?.fix, JSON.stringify(own)).toBe(`if it is not yours to keep, ${note}claudinho init codex`);
+    }
     for (const own of [{ env: {} }, { env_vars: ['TZ'] }, { env_vars: undefined }]) {
       codex({ ...registered(), ...own, enabled: false });
       expect((await rows()).codex?.fix, JSON.stringify(own)).not.toContain('note first');
