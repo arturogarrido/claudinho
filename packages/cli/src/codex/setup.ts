@@ -7,7 +7,7 @@ import { askFooter, CLI_PACKAGE, installAgain, isTemporary, ownVersion, packageO
 import { lookAtSmallFile, usable } from '../paths';
 import { inlineTables } from './form';
 import { CodexRejected, openCodexRpc, REPLY_BYTES, REPLY_LIMIT, ReplyTooLarge, type CodexRequest } from './rpc';
-import { AGAIN, inspectCommand, sameHome, WITHOUT_PRINT, withPrint } from './typed';
+import { AGAIN, ByHand, inspectCommand, sameHome } from './typed';
 
 export const CODEX_ENV = [
   'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'APPDATA', 'LOCALAPPDATA', 'USERPROFILE',
@@ -47,7 +47,7 @@ const MIN_CODEX: readonly [number, number, number] = [0, 171, 0];
 export const WRITE_HEADROOM = 256 * 1024;
 /** The install refusal: the rule it applied, from the reply's counted bytes (rounded up to KiB) and the two bounds. */
 const tooLarge = (bytes: number): string =>
-  `Nothing was changed: the config Codex returned is ${Math.ceil(bytes / 1024)} KiB, and setup keeps ${WRITE_HEADROOM / 1024} KiB free under its ${REPLY_LIMIT / 1024 / 1024} MiB read limit so it can read its own write back. ${withPrint()}, prints the entry to write by hand.`;
+  `Nothing was changed: the config Codex returned is ${Math.ceil(bytes / 1024)} KiB, and setup keeps ${WRITE_HEADROOM / 1024} KiB free under its ${REPLY_LIMIT / 1024 / 1024} MiB read limit so it can read its own write back.`;
 /** The refusal of a copy, or a Node, that is gone, or may be, once npx or the like has run it: the entry it would take over outlives it. */
 const temporary = (): string => `Nothing was changed: the Codex footer is registered to another copy of Claudinho, and this one is temporary (npx, or the like, runs it once). Install it first, npm i -g ${CLI_PACKAGE}, then run: claudinho init codex${sameHome()}`;
 /** The refusal of a Node that is: the copy is installed, and installing it again would change nothing. */
@@ -61,7 +61,7 @@ const notWhole = (script: string): string => {
 /** The refusal where they said nothing in the time they have: an entry that works is not changed for one nobody saw start. */
 const UNANSWERED = `Nothing was changed: the footer of this copy of Claudinho did not answer in time, so setup does not know that it starts. To try once more, ${AGAIN}.`;
 /** The refusal of a file that cannot be looked at (`./form`): what Codex's editor would do to it is not known. */
-const unseen = (): string => `Nothing was changed: setup could not look at the whole Codex config file (it reads up to ${REPLY_LIMIT / 1024 / 1024} MiB). ${withPrint()}, prints the manual steps.`;
+const UNSEEN = `Nothing was changed: setup could not look at the whole Codex config file (it reads up to ${REPLY_LIMIT / 1024 / 1024} MiB).`;
 /** The refusal where Codex's editor would leave the file unreadable (`./form`), for a table that holds others beside ours. */
 const inlineTable = (key: string): string =>
   `Nothing was changed: ${key} in the Codex config is an inline table, and with a comment or an empty line above one Codex's own editor leaves the file unreadable. Write it as a [${key}] table, then run it again.`;
@@ -69,13 +69,15 @@ const inlineTable = (key: string): string =>
 const CUSTOM = 'What you set in its entry makes it start another way (a cwd, or a name in env or env_vars that setup does not write): setup kept that and did not check that the footer starts with it. If it does not show, take that out.';
 const uncertain = (): string => `Codex accepted the change, but the configuration read back does not confirm it: another setup may have run at the same time. Inspect it with ${inspectCommand()}, then ${AGAIN}.`;
 const READ_BACK_REFUSED = `Codex accepted the change, but can no longer read its config. Open Codex: it says where the file is wrong. Correct that by hand, then ${AGAIN}.`;
-const readBackTooLarge = (): string => `Codex accepted the change, but its config is now too large for setup to read back within its limit, so setup cannot confirm it. ${withPrint()}, prints the manual steps.`;
+const READ_BACK_TOO_LARGE = 'Codex accepted the change, but its config is now too large for setup to read back within its limit, so setup cannot confirm it.';
 
 export function codexRegistration(): Registration {
   // tsup emits the setup code beside both entrypoints, including shared chunks.
   return { command: process.execPath, args: [fileURLToPath(new URL('./codex-footer.js', import.meta.url))], env_vars: [...CODEX_ENV], enabled: true };
 }
 
+/** Above the entry where a refusal gives it to write by hand. */
+const MERGE = '# In $CODEX_HOME/config.toml (by default ~/.codex/config.toml). Where one of these tables is there already, change\n# that one: a file that holds a table twice is one Codex cannot read.';
 /** Printed configuration is for review/manual merging; normal setup uses Codex's TOML editor. */
 export function codexSnippet(registration: Registration): string {
   return ['[features]', 'tui_extensions_statusline = true', '', '[mcp_servers.claudinho-footer]',
@@ -84,15 +86,14 @@ export function codexSnippet(registration: Registration): string {
 }
 
 /**
- * Printed removal: the ownership-checked command first; then, by hand, the registration it owns, the check, the removal.
+ * A removal by hand: the registration this copy owns, the check, the removal. Printed, the ownership-checked command is above it.
  * The removal is a hand edit of the user config, the file the check reads, and runs no Codex command: at rust-v0.171.0
  * to 0.173.0, `codex mcp remove` (and `add`) rewrite every MCP server and omit an empty `enabled_tools`, so another
  * server limited to no tools would get all of them. Nor is `codex mcp get` the check: it shows the merged entry, which
  * a trusted project layer can supply (and its plain display joins args with spaces, so two lists look alike there).
  */
 function codexRemovalSteps(registration: Registration): string {
-  return [`# To remove it with the ownership check, ${WITHOUT_PRINT}.`,
-    '# Or by hand: this installation registers claudinho-footer as:',
+  return ['# By hand: this installation registers claudinho-footer as:',
     `#   command = ${JSON.stringify(registration.command)}`, `#   args = ${JSON.stringify(registration.args)}`,
     '# 1) In $CODEX_HOME/config.toml (by default ~/.codex/config.toml), its entry is the key',
     '#    claudinho-footer under mcp_servers. Setup writes it as a [mcp_servers.claudinho-footer]',
@@ -226,7 +227,7 @@ function requireToolAllowed(entry: Obj): void {
 function safeEdits(edits: Edit[], filePath: string, deleted: boolean): Edit[] {
   if (!edits.length) return edits;
   const file = lookAtSmallFile(filePath, REPLY_LIMIT);
-  if (file.kind !== 'read' && file.kind !== 'absent') throw new Error(unseen());
+  if (file.kind !== 'read' && file.kind !== 'absent') throw new ByHand(UNSEEN);
   const inline = inlineTables(file.kind === 'read' ? file.bytes.toString('utf8') : '').flatMap(({ key, gap }) => (gap || deleted ? [key] : []));
   const shared = inline.find((key) => edits.some(({ keyPath }) => keyPath.startsWith(`${key}.`)));
   if (shared !== undefined) throw new Error(inlineTable(shared));
@@ -282,7 +283,7 @@ export function planCodexSetup(reply: unknown, registration: Registration, remov
     if (!isDeepStrictEqual(existing, next)) edits.push({ keyPath: PROVIDER_KEY, value: next, mergeStrategy: 'replace' });
     if (obj(config.features).tui_extensions_statusline !== true) edits.push({ keyPath: FEATURE_KEY, value: true, mergeStrategy: 'replace' });
     // An install grows the reply; one planned from a reply without the headroom could not read its own write back.
-    if (edits.length && replyBytes(reply) > REPLY_LIMIT - WRITE_HEADROOM) throw new Error(tooLarge(replyBytes(reply)));
+    if (edits.length && replyBytes(reply) > REPLY_LIMIT - WRITE_HEADROOM) throw new ByHand(tooLarge(replyBytes(reply)));
   }
   return { filePath, expectedVersion: user.version, edits: safeEdits(edits, filePath, deleted), takesOver: raw !== undefined && !isOurs(raw, registration), custom: raw !== undefined && !startsAsWritten(existing) };
 }
@@ -351,7 +352,7 @@ function installShown(reply: unknown, registration: Registration): boolean {
 }
 
 export async function configureCodex(opts: CodexSetupOptions, registration: Registration, request: CodexRequest): Promise<InitResult> {
-  if (opts.print) return { action: 'printed', path: '', message: opts.remove ? codexRemovalSteps(registration) : codexSnippet(registration) };
+  if (opts.print) return { action: 'printed', path: '', message: opts.remove ? `# To remove it with the ownership check, run the same command, as you ran it, without --print.\n${codexRemovalSteps(registration)}` : codexSnippet(registration) };
   const remove = opts.remove === true;
   // The layers Codex applies in this directory (a trusted project's among them).
   const params = { includeLayers: true, cwd: process.cwd() };
@@ -371,7 +372,8 @@ export async function configureCodex(opts: CodexSetupOptions, registration: Regi
     let back: unknown;
     // A read-back over the limit, or one Codex refuses, cannot confirm the change; it is no sign of another setup.
     try { back = await request('config/read', params); } catch (error) {
-      throw new Error(error instanceof ReplyTooLarge ? readBackTooLarge() : error instanceof CodexRejected ? READ_BACK_REFUSED : uncertain());
+      if (error instanceof ReplyTooLarge) throw new ByHand(READ_BACK_TOO_LARGE);
+      throw new Error(error instanceof CodexRejected ? READ_BACK_REFUSED : uncertain());
     }
     if (!(remove ? removalShown(back, registration) : installShown(back, registration))) throw new Error(uncertain());
   }
@@ -411,6 +413,15 @@ export async function initCodex(opts: CodexSetupOptions, registration = codexReg
     if (answer === 'failed' || answer.version !== ownVersion()) throw new Error(notWhole(script));
   }
   if (opts.print) return configureCodex(opts, registration, async () => { throw new Error('Print mode must not call Codex'); });
+  try {
+    return await throughCodex(opts, registration);
+  } catch (error) {
+    if (!(error instanceof ByHand)) throw error;
+    throw new Error(`${error.message} The steps by hand:\n\n${opts.remove ? codexRemovalSteps(registration) : `${MERGE}\n${codexSnippet(registration)}`}`);
+  }
+}
+
+async function throughCodex(opts: CodexSetupOptions, registration: Registration): Promise<InitResult> {
   const rpc = await openCodexRpc();
   try {
     // Install needs the statusline provider API; removal works on any Codex.

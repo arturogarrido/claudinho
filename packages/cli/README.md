@@ -131,9 +131,9 @@ comment or an empty line is written again as a table, without the comments in it
 `mcp_servers` or `features` itself is written so (inline at all, where you would first delete an entry of your own): Codex's editor would leave that file unreadable. It refuses a config
 file over 2 MiB too, since it cannot look at the whole of it. When install has to write, it refuses, writing nothing, if the config Codex
 returns leaves less than 256 KiB under setup's 2 MiB read limit, so that its read-back fits (a config already as setup
-leaves it needs no write); `--print` then gives the entry to add by hand.
+leaves it needs no write); it prints the entry to add by hand.
 Codex's own edit can still grow a config past that limit (for example when it rewrites stored hook approvals): setup
-then says the config is too large to read back, and `--print` or `--print --remove` gives the manual steps.
+then says the config is too large to read back, and prints the steps by hand.
 `--print` prints TOML without starting Codex or editing files. `--remove` removes only an entry
 Claudinho wrote, this copy or another, leaving the shared feature setting as it was. First choose **Default status line** in Codex to restore the stock footer.
 Setup respects `CODEX_HOME` for an isolated profile.
