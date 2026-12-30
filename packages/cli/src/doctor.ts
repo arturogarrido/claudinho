@@ -154,8 +154,15 @@ const pathFolders = (): string[] => wholePath().filter((f) => isAbsolute(f));
  */
 const PROJECT_BIN = /[\\/]node_modules[\\/]\.bin[\\/]*$/;
 const installFolders = (): string[] => pathFolders().filter((f) => !PROJECT_BIN.test(f));
-/** The PATH a command typed here is run with once doctor ended: what npx put there is gone, a folder named from here is not. */
-const typedPath = (): string[] => wholePath().filter((f) => !(isAbsolute(f) && PROJECT_BIN.test(f)));
+/**
+ * The PATH a command typed here is run with once doctor ended: this one or, where doctor runs through npx, this one
+ * without what npx put there. Nothing says whose a project's folder is, so both, where they differ.
+ */
+function typedPaths(): string[][] {
+  const whole = wholePath();
+  const without = whole.filter((f) => !(isAbsolute(f) && PROJECT_BIN.test(f)));
+  return without.length < whole.length ? [whole, without] : [whole];
+}
 /** A project's own `node_modules/.bin` on the PATH; not the throwaway one of npx, `dlx` or bunx. */
 const projectFolders = (): string[] => pathFolders().filter((f) => PROJECT_BIN.test(f) && !/[\\/](_npx|bunx-[^\\/]*|[^\\/]*dlx[^\\/]*)[\\/]/.test(f));
 
@@ -818,8 +825,8 @@ async function codex({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRo
   // This doctor can be another copy (npx) or run with another Node. One to be installed first can be elsewhere then
   // (pnpm keeps a folder for each version), so it is not asked.
   const change = async (byInstalled: Fix): Promise<Fix> => {
-    const its = cli && typable(cli) ? await askRegistration(cli.path, typedPath(), nodeless()) : undefined;
-    if (its?.command === command && its.args.length === 1 && its.args[0] === script) return byInstalled;
+    const all = cli && typable(cli) ? await Promise.all(typedPaths().map((path) => askRegistration(cli.path, path, nodeless()))) : [undefined];
+    if (all.every((its) => its?.command === command && its.args.length === 1 && its.args[0] === script)) return byInstalled;
     return look.kind === 'entry' && look.ours ? anew : replace;
   };
   if (look.blocked) return { id, status: 'warn', says: [t('doctor.codex.blocked')], fix: await change(why) };
