@@ -811,9 +811,10 @@ async function codex({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRo
   if (!usable(command, constants.X_OK)) return { id, status: 'fail', says: [t('doctor.codex.noNode')], fix: anew };
   if (!usable(script, constants.R_OK)) return { id, status: 'fail', says: [t('doctor.codex.noCli')], fix: anew };
   // `init codex` changes the entry it would write itself, and refuses any other: the installed one says which that is.
-  // This doctor can be another copy (npx) or run with another Node.
+  // This doctor can be another copy (npx) or run with another Node. One to be installed first can be elsewhere then
+  // (pnpm keeps a folder for each version), so it is not asked.
   const change = async (byInstalled: Fix): Promise<Fix> => {
-    const its = typeof cli?.answer === 'object' ? await askRegistration(cli.path, pathFolders()) : undefined;
+    const its = cli && typable(cli) ? await askRegistration(cli.path, pathFolders()) : undefined;
     if (its?.command === command && its.args.length === 1 && its.args[0] === script) return byInstalled;
     return look.kind === 'entry' && look.ours ? anew : replace;
   };
