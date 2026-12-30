@@ -1068,12 +1068,18 @@ describe('Claude Code', () => {
     const asked = () => [...installed.ask.mock.calls].reverse().find(([at]: unknown[]) => at === beside) as unknown as [string, string[], { node: string; cwd?: string; env: Record<string, string> }];
     await rows();
     expect(asked()).toMatchObject([beside, [bin], { node: entry.command }]);
-    expect(asked()[2].env).toMatchObject({ HOME: home });
+    expect(asked()[2].env).toMatchObject({ HOME: home, XDG_CACHE_HOME: join(home, '.cache') });
     expect(asked()[2].env).not.toHaveProperty('NODE_OPTIONS');
     expect(asked()[2]).not.toHaveProperty('cwd');
     codex({ ...entry, cwd: root, env: { CLAUDINHO_TEAM: 's3cret', PATH: ['/a', bin].join(delimiter) }, env_vars: ['HOME', 'PATH', 'NODE_OPTIONS', { name: 'NODE_PATH' }] });
     expect(JSON.stringify((await rows()).all)).not.toContain('s3cret');
     expect(asked()).toMatchObject([beside, ['/a', bin], { cwd: root, env: { NODE_OPTIONS: '--no-warnings', NODE_PATH: '/x', CLAUDINHO_TEAM: 's3cret' } }]);
+    // A bare Node is one its own PATH has.
+    const its = join(root, 'its');
+    program('node', its);
+    answers({ version: '0.19.0' });
+    codex({ ...entry, command: 'node', env: { PATH: its } });
+    expect((await rows()).codex?.status).toBe('ok');
     codex({ ...entry, env: { NODE_OPTIONS: '--its-own' } });
     await rows();
     expect(asked()[2].env.NODE_OPTIONS).toBe('--its-own');
@@ -1096,6 +1102,10 @@ describe('Claude Code', () => {
       expect((await rows()).codex?.status, answer).toBe('warn');
       expect((await rows()).codex?.fix, answer).toMatch(/^install @claudinho\/cli@latest again with what installed it; if it is not yours to keep, delete .*, then run: claudinho init codex$/);
     }
+    // Installed first by what installs it, where that is known.
+    put(join(bin, 'node_modules', '@claudinho', 'cli', 'package.json'), '{}');
+    expect((await rows()).codex?.fix).toMatch(/^if it is not yours to keep, delete .*, then run: npm i -g @claudinho\/cli@latest \(then: claudinho init codex\)$/);
+    rmSync(join(bin, 'node_modules'), { recursive: true });
     if (WIN) return;
     // Where the installed one does not start either, that one comes first.
     answers('failed', 'failed');
@@ -1506,6 +1516,10 @@ describe('Codex CLI', () => {
   it('one a Codex setting, another layer or an old Codex keeps from working is `!`; `init codex` says which, and nothing of the settings is printed; so where nothing is registered yet', async () => {
     const blocked = { id: 'codex', status: 'warn', message: "one of Codex's settings, or its version, keeps the footer from working", fix: 'claudinho init codex', note: 'it changes nothing, and says what stops it' };
     codex({ ...registered(), disabled_tools: ['football_footer', 's3cret'] });
+    // It sets nothing up, so nothing is installed for it.
+    installed.ask.mockResolvedValue('unknown');
+    expect((await rows()).codex?.fix).toBe('npx -y @claudinho/cli@latest init codex');
+    installed.ask.mockResolvedValue({ version: '0.19.0' });
     expect((await rows()).codex).toEqual(blocked);
     codex(registered(), { userAgent: 'codex/0.170.0' });
     expect((await rows()).codex).toEqual(blocked);
