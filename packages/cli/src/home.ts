@@ -25,8 +25,8 @@ const MAX_COLUMNS = 400;
 const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** On one line, without what a terminal does not show. No column is cut here: a cut can fall inside a name. */
 const printed = (raw: string): string => humanLabel(raw, MAX_UNITS * 2).replace(/\s+/g, ' ');
-/** In one letter case, by way of the other: `ß` is `SS` there. */
-const fold = (raw: string): string => raw.toUpperCase().toLowerCase().normalize('NFC');
+/** In one letter case, whichever it was in: `ß`, `ẞ` and `SS` are `ss`, and a `ς` that ends a word is a `σ`. */
+const fold = (raw: string): string => raw.toLowerCase().toUpperCase().toLowerCase().replaceAll('ς', 'σ').normalize('NFC');
 
 /** A folder as a pattern finds it: in any letter case, with doubled separators or `.` folders, and never as the start of a longer name. */
 const spelled = (folder: string): string =>
@@ -57,7 +57,7 @@ export function tilde(text: string): string {
   if (seen.length === 0) return cut(said);
   // Inside the home folder a folder of that name is no person's (nvm's `node`), unless `..` leads out of it, the whole
   // home folder is written again there, or a mark that can part two paths is, one that cleaning dropped included.
-  const inside = /^~([\\/][\p{L}\p{M}\p{N}_.\\/-]*)?$/u.test(said) && !/[\\/]\.\.([\\/]|$)/.test(said) && printed(written) === written && !seen.some((h) => new RegExp(spelled(h), 'iu').test(said));
+  const inside = /^~([\\/][\p{L}\p{M}\p{N}_.\\/-]*)?$/u.test(said) && !/[\\/]\.\.([\\/]|$)/.test(said) && printed(written) === written && !seen.some((h) => new RegExp(spelled(fold(h)), 'u').test(fold(said)));
   const person = new RegExp(`(?<![\\p{L}\\p{N}])(${seen.map((h) => literal(fold(basename(h)))).join('|')})(?![\\p{L}\\p{N}])`, 'u');
   if (inside || !person.test(fold(said))) return cut(said);
   const last = said.split(/[\\/]+/).at(-1) ?? '';

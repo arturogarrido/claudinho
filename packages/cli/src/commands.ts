@@ -625,8 +625,10 @@ function teamQuery(raw: string, usage: string, t: Translator, competition: strin
 interface NextAnswer {
   /** The invocation's config for the competition the answer is for (its selection, its pin). */
   readonly cfg: CliConfig;
-  /** The team as it was asked: a nation's code on the World Cup; elsewhere the query, or the pin's name. */
+  /** The team as a sentence repeats it: a nation's code on the World Cup; elsewhere the query ({@link askedAs}), or the pin's name. */
   readonly code: string;
+  /** A query as `--json` repeats it, where a sentence repeats it another way: as it was typed. */
+  readonly query?: string;
   readonly next: NextFixtureResult;
 }
 
@@ -669,7 +671,7 @@ async function nextAsked(ctx: Ctx, team: string | undefined, usage: string): Pro
   const adapter = adapterFor(ctx);
   const now = requestClock(adapter, ctx.now);
   const next = await getNextFixtureForTeam(adapter, code, now);
-  return { answer: { cfg, code: bundleApplies(cfg.competition) ? code : askedAs(asked.query), next }, now };
+  return { answer: bundleApplies(cfg.competition) ? { cfg, code, next } : { cfg, code: askedAs(asked.query), query: code, next }, now };
 }
 
 /**
@@ -680,10 +682,12 @@ async function nextAsked(ctx: Ctx, team: string | undefined, usage: string): Pro
  * --team` refuses a team with the same sentence.
  */
 function nextEmptySentence(next: NextFixtureResult, code: string, label: string, cfg: CliConfig, t: Translator): string {
+  // Core's sentences name the query it was given; here each names it as this answer does.
+  const said = next.query === undefined ? next : { ...next, query: code };
   return (
-    verdictNotice(next.query === undefined ? next : { ...next, query: code }, cfg.lang) ??
-    nextHorizonSentence(next, code, cfg.lang) ??
-    nextNoneReadSentence(next, code, cfg.lang) ??
+    verdictNotice(said, cfg.lang) ??
+    nextHorizonSentence(said, code, cfg.lang) ??
+    nextNoneReadSentence(said, code, cfg.lang) ??
     (next.degraded ? t('live.degraded') : t('next.none', { team: label }))
   );
 }
@@ -1016,9 +1020,9 @@ export async function cmdLive(ctx: Ctx): Promise<void> {
 
 /** An answer of `next` as `--json` says it: the same keys, whichever form gives it. */
 function nextData(answer: NextAnswer) {
-  const { cfg, code, next } = answer;
+  const { cfg, code, query, next } = answer;
   return {
-    team: next.team ?? code,
+    team: next.team ?? query ?? code,
     fixture: next.fixture ?? null,
     degraded: next.degraded,
     source: next.source ?? null,

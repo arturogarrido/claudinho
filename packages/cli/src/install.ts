@@ -209,7 +209,7 @@ export function initStatuslineFor(
   const settings = parsed;
 
   const existing = settings.statusLine as StatusLineConfig | undefined;
-  if (isSameCommand(existing?.command, command)) {
+  if (existing?.type === 'command' && isSameCommand(existing.command, command)) {
     const label = target === 'cursor' ? 'Cursor CLI statusline' : 'Statusline';
     return { action: 'already', path, message: `${label} already configured (${path}).` };
   }
@@ -251,11 +251,16 @@ interface ClaudeHookMatcher {
 
 const CLAUDE_HOOK_EVENT = 'UserPromptSubmit';
 
+/** Whether an entry's `command` is a line a shell runs. */
+const runsLine = (hook: Record<string, unknown>): boolean => hook.type === 'command' && hook.args === undefined;
+
+/** The command lines a prompt runs: an entry of another type runs none, and one with `args` runs a file. */
 function claudeHookCommands(settings: Record<string, unknown>): string[] {
   const hooks = settings.hooks as Record<string, ClaudeHookMatcher[]> | undefined;
   const matchers = hooks?.[CLAUDE_HOOK_EVENT] ?? [];
   return matchers.flatMap((m) =>
     (m.hooks ?? [])
+      .filter(runsLine)
       .map((h) => h.command)
       .filter((c): c is string => typeof c === 'string'),
   );
@@ -346,8 +351,8 @@ export function wordsOf(entry: Record<string, unknown>): string[] {
 /** The `statusLine` `init` writes, whatever was added to it: `init plugin` removes it, and `doctor` knows it by the same rule. */
 export const isInitLine = (line: Record<string, unknown>): boolean => line.type === 'command' && line.command === DEFAULT_PROMPT_COMMAND;
 
-/** The hook `init claude` writes, whatever was added to it. With `args`, its command is a file's name and not that line. */
-export const isInitHook = (hook: Record<string, unknown>): boolean => hook.type === 'command' && hook.command === HOOK_COMMAND && hook.args === undefined;
+/** The hook `init claude` writes, whatever was added to it. */
+export const isInitHook = (hook: Record<string, unknown>): boolean => runsLine(hook) && hook.command === HOOK_COMMAND;
 
 /**
  * Remove what `claudinho init claude` wrote to Claude Code's settings, for the
@@ -404,7 +409,8 @@ export function initPlugin(opts: { path?: string } = {}): InitResult {
         continue;
       }
       const kept = commands.filter((h) => !isInitHook(h));
-      for (const said of kept.map((h) => wordsOf(h).join(' '))) if (RUNS_CLAUDINHO.test(said)) left.add(said);
+      // Its `args` are the user's own, a token among them: that they are there is said, and not what they are.
+      for (const h of kept) if (typeof h.command === 'string' && RUNS_CLAUDINHO.test(wordsOf(h).join(' '))) left.add(`${h.command}${h.args === undefined ? '' : ' (with its args)'}`);
       dropped += commands.length - kept.length;
       // A matcher that held only ours goes with it; one that held others keeps them.
       if (kept.length === commands.length) matchers.push(matcher);
