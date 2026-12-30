@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 
 export type CodexRequest = (method: string, params: Record<string, unknown>) => Promise<unknown>;
 /** The bytes of one reply line (its newline excluded): each reply is bounded, never the session. */
@@ -21,6 +21,17 @@ export class ReplyTooLarge extends Error {
   }
 }
 
+/** Stop a program doctor or `init codex` started, on Windows with what its shell started. */
+export function stopProgram(child: ChildProcess): void {
+  if (process.platform === 'win32' && child.pid) {
+    const killer = spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' });
+    killer.on('error', () => { child.kill('SIGKILL'); });
+  } else child.kill('SIGKILL');
+  // An installer's shim runs the real program, which can outlive it and hold our pipes: let go of them.
+  child.stdin?.destroy();
+  child.stdout?.destroy();
+}
+
 /** Bounded local config session. No thread is started and no model is called. */
 export async function openCodexRpc() {
   const windows = process.platform === 'win32';
@@ -32,15 +43,7 @@ export async function openCodexRpc() {
   let stopped = false;
   let writing = false;
   let pending: { id: number; method: string; resolve(value: unknown): void; reject(error: Error): void } | undefined;
-  const kill = () => {
-    if (windows && child.pid) {
-      const killer = spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' });
-      killer.on('error', () => { child.kill('SIGKILL'); });
-    } else child.kill('SIGKILL');
-    // npm's `codex` is a shim over the real program, which can outlive it and hold our pipes: let go of them.
-    child.stdin.destroy();
-    child.stdout.destroy();
-  };
+  const kill = () => stopProgram(child);
   // Once stopped (failed, closed or exited), nothing more is read, rejected or killed: one kill, however many chunks.
   const fail = (reason: string | Error) => {
     if (stopped) return;

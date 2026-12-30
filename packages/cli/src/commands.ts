@@ -3086,8 +3086,9 @@ export async function cmdDoctor({ cfg, t, now }: Ctx): Promise<boolean> {
   const at = now ?? new Date();
   const team = teamEnvOf().kind;
   const line = cfg.selection.kind === 'selected' ? statusLineOf(cfg, readCurrentState(cfg.source, cfg.competition), ambientAlso(cfg), at) : null;
-  const checks = doctorChecks({ cfg, t, now: at, teamEnv: team, also: alsoInEffect(cfg), read: (cfg.userConfig ?? readSavedChoice()) });
+  const asked = () => doctorChecks({ cfg, t, now: at, teamEnv: team, also: alsoInEffect(cfg), read: (cfg.userConfig ?? readSavedChoice()) });
   if (cfg.json) {
+    const checks = await asked();
     const rows = [...checks.here, await checks.codex()];
     const ok = doctorOk(rows);
     emitJson({ ok, ...doctorAbout(), checks: rows.map((row) => doctorJson(row)), line, disclaimer: DISCLAIMER });
@@ -3100,6 +3101,7 @@ export async function cmdDoctor({ cfg, t, now }: Ctx): Promise<boolean> {
   out(`  Claudinho ${version} · Node ${node} · ${platformName(platform)}`);
   out();
   // Codex answers in its own time: what is known is printed before it is asked.
+  const checks = await asked();
   for (const row of checks.here) print(doctorLines(row, t, c, process.stdout.columns));
   const codex = await checks.codex();
   print(doctorLines(codex, t, c, process.stdout.columns));

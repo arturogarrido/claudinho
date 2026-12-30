@@ -6,7 +6,8 @@
  * `readCurrentState` with `scheduleView` and `backoffInEffect`,
  * `lookAtSettings`), so doctor cannot say a file is fine that the product
  * refuses. No refresher is started and no folder is probed by writing in it.
- * Codex, when it is on the PATH, is started and asked for its settings as
+ * The installed Claudinho is run once with `--version`, to know that it starts
+ * and which one it is (`installed.ts`). Codex, when it is on the PATH, is started and asked for its settings as
  * `init codex` asks: what Codex does when it starts (its own files, its own
  * connections) is Codex's.
  *
@@ -48,6 +49,7 @@ import { isKnownSource, KNOWN_SOURCES } from './data';
 import type { Painter } from './format';
 import { real, tilde } from './home';
 import type { Translator } from './i18n';
+import { type Answer, askVersion } from './installed';
 import {
   claudeSettingsPath,
   cursorCliConfigPath,
@@ -100,7 +102,7 @@ const WINDOWS = process.platform === 'win32';
 const PLUGIN_NEEDS = [0, 12] as const;
 /** A live read that failed longer ago than this says nothing of now. */
 const RECENT_MS = 60 * 60_000;
-/** A manifest of ours is a few KiB, and so is a shim. */
+/** A manifest of ours is a few KiB. */
 const MAX_MANIFEST_BYTES = 64 * 1024;
 
 // ---- This machine ----
@@ -176,83 +178,53 @@ function pluginFolders(): string[] {
   return [...nvmFolders(), ...own, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'];
 }
 
-/**
- * What a shim runs: our package's program, or (yarn's, on Windows) the shim of that program beside the package. It is
- * named from the shim's own folder (`%~dp0`, `%dp0%` or a `$basedir`), or whole where it is on another drive.
- */
-const SHIM = /"(?:(?:%~dp0|%dp0%|\$basedir(?:_abs)?)[\\/]+|(?=[A-Za-z]:[\\/]))([^"%$]*[\\/](?:@claudinho[\\/]cli[\\/]dist[\\/]index\.js|\.bin[\\/]claudinho(?:\.cmd)?))"/;
+/** The Claudinho a shell finds first, and what it answers there. */
+interface Cli {
+  readonly path: string;
+  readonly answer: Answer;
+}
 
-/** What updates a global package, by the folder it is in: each installer has its own, and npm's copy would leave the others' first on the PATH. */
-const UPDATES: ReadonlyArray<readonly [RegExp, string]> = [
-  [/[\\/]\.bun[\\/]install[\\/]global[\\/]/, 'bun add -g'],
-  [/[\\/]yarn[\\/](?:data[\\/])?global[\\/]/i, 'yarn global add'],
-  [/[\\/]pnpm[\\/]global[\\/]/, 'pnpm add -g'],
+/** Whether the installed Claudinho can be typed here: one that does not start cannot. */
+const runsHere = (cli: Cli | undefined): boolean => cli !== undefined && cli.answer !== 'failed';
+
+/** What an installer names its own folders, below the home folder or anywhere: the one that left a program there. */
+const INSTALLERS: ReadonlyArray<readonly [RegExp, string]> = [
+  // First: npm's own folder can be in another's (a Node that pnpm or Volta installed).
+  [/[\\/]lib[\\/]node_modules[\\/]@claudinho[\\/]|[\\/]Roaming[\\/]npm[\\/]/i, 'npm i -g'],
+  [/[\\/]\.?volta[\\/]/i, 'volta install'],
+  [/[\\/]\.bun[\\/]/i, 'bun add -g'],
+  [/[\\/]pnpm[\\/]/i, 'pnpm add -g'],
+  [/[\\/]\.?yarn[\\/]/i, 'yarn global add'],
 ];
 
-/** What installs or updates the package in this folder: the installer the folder is of, else this one. */
-const installer = (folder: string, otherwise: string): string => `${UPDATES.find(([where]) => where.test(folder))?.[1] ?? otherwise} @claudinho/cli@latest`;
-
-interface Target {
-  readonly runs: string;
-  /** What installs its package. */
-  readonly install: string;
-}
-
-/** The program of ours a shim runs, through the shims between (two at most), there or gone; undefined for what is no shim of ours. */
-function targetOf(program: string, shims = 2): Target | undefined {
-  const text = readSmallFile(program, MAX_MANIFEST_BYTES)?.toString('utf8') ?? '';
-  const named = SHIM.exec(text)?.[1]?.replaceAll('\\', '/');
-  if (named === undefined) return undefined;
-  // Run through a link, a shim that reads links looks beside itself; any other, beside the link.
-  const from = text.includes('readlink') ? (real(program) ?? program) : program;
-  const runs = /^[A-Za-z]:/.test(named) ? named : join(dirname(from), named);
-  const next = shims > 1 && !runs.endsWith('.js') ? targetOf(runs, shims - 1) : undefined;
-  // npm's names a `node_modules` beside itself, and no pnpm's does.
-  return next ?? { runs, install: installer(runs, named.startsWith('node_modules/@') ? 'npm i -g' : 'pnpm add -g') };
-}
-
-interface OwnPackage {
-  readonly folder: string;
-  readonly version: string;
-  readonly update: string;
-}
-
 /**
- * The `@claudinho/cli` package a program runs, by its manifest, and what updates it: the folder the program is linked
- * into, or the one its shim names. Undefined for a program that tells neither (Volta's, which is one program for every package).
+ * What installs this one again: the installer whose folder it is in, or is linked into, since another's copy would
+ * come after it on the PATH. In words where the folder names none.
  */
-function packageOf(program: string): OwnPackage | undefined {
-  const linked = real(program);
-  const folder = linked && join(dirname(linked), '..');
-  const own = folder && packageAt(folder, installer(folder, 'npm i -g'));
-  if (own) return own;
-  const target = targetOf(program);
-  return target && packageAt(join(dirname(target.runs), '..'), target.install);
+function reinstall({ path }: Cli, t: Translator): Fix {
+  const name = '@claudinho/cli@latest';
+  const home = `${real(homedir()) ?? homedir()}${sep}`;
+  // The person's own name is no installer's.
+  const below = (at: string): string => (at.startsWith(home) ? at.slice(home.length - 1) : at);
+  // npm on Windows leaves the package beside what it leaves on the PATH.
+  const npm = existsSync(join(dirname(path), 'node_modules', '@claudinho', 'cli'));
+  const at = below(real(path) ?? path);
+  const by = npm ? 'npm i -g' : INSTALLERS.find(([where]) => where.test(at))?.[1];
+  return by ? { command: `${by} ${name}` } : { text: t('doctor.fix.reinstall', { package: name }) };
 }
 
-function packageAt(folder: string, update: string): OwnPackage | undefined {
+/** The version of the `@claudinho/cli` package in this folder, by its manifest; undefined for any other. */
+function versionAt(folder: string): string | undefined {
   try {
     const bytes = readSmallFile(join(folder, 'package.json'), MAX_MANIFEST_BYTES);
     const manifest = bytes ? (JSON.parse(bytes.toString('utf8')) as { name?: unknown; version?: unknown } | null) : null;
-    if (manifest?.name !== '@claudinho/cli' || typeof manifest.version !== 'string') return undefined;
-    return { folder, version: humanLabel(manifest.version, 20), update };
+    return manifest?.name === '@claudinho/cli' && typeof manifest.version === 'string' ? manifest.version : undefined;
   } catch {
     return undefined;
   }
 }
 
-/** What installs Claudinho again where the first one found is a shim whose program is gone; undefined where it is not. */
-function lostInstall(folders: readonly string[]): string | undefined {
-  const first = findProgram('claudinho', folders);
-  const target = first === undefined ? undefined : targetOf(first);
-  return target && !usable(target.runs, constants.R_OK) ? target.install : undefined;
-}
-
-/** The installed Claudinho these folders run: the first, and none where that one's program is gone, whatever comes after it. */
-const findCli = (folders: readonly string[]): string | undefined => (lostInstall(folders) === undefined ? findProgram('claudinho', folders) : undefined);
-
-/** What installs Claudinho here: npm, or what left a shim behind, since npm's copy would come after that one. */
-const install = (): string => lostInstall(everyFolder()) ?? 'npm i -g @claudinho/cli';
+const INSTALL = 'npm i -g @claudinho/cli';
 
 function tooOldForPlugin(version: string): boolean {
   const v = /^(\d+)\.(\d+)\./.exec(version);
@@ -349,10 +321,11 @@ function sameEntry(a: string | undefined, b: string): boolean {
 function mend({ at, why }: Barrier, { variables, file }: typeof CONFIG_BASE, t: Translator): Fix {
   const variable = variables.find((name) => isAbsolute(process.env[name] ?? ''));
   if (why === 'long') return { text: t('doctor.fix.tooLong', { variable: variable ?? (WINDOWS ? 'USERPROFILE' : 'HOME') }) };
-  const named =
-    variable !== undefined &&
-    `${resolve(process.env[variable] ?? '')}${sep}`.startsWith(`${at}${sep}`) &&
-    !sameEntry(barrierTo(file({ ...process.env, [variable]: undefined }))?.at, at);
+  // Read one by one: on Windows a variable answers in any letter case, and a copy of them all does not.
+  const without = Object.fromEntries(variables.filter((name) => name !== variable).map((name) => [name, process.env[name]]));
+  // Whole, each: on Windows a path may leave its drive out, and a drive ends with its separator.
+  const whole = (path: string): string => `${resolve(path).replace(/[\\/]+$/, '')}${sep}`;
+  const named = variable !== undefined && whole(process.env[variable] ?? '').startsWith(whole(at)) && !sameEntry(barrierTo(file(without))?.at, at);
   return { text: named ? t('doctor.fix.variable', { variable }) : t('doctor.fix.notFolder') };
 }
 
@@ -360,8 +333,10 @@ function mend({ at, why }: Barrier, { variables, file }: typeof CONFIG_BASE, t: 
 const typed = (command: string, installed: boolean): string => (installed ? command : command.replace(/^claudinho /, 'npx -y @claudinho/cli '));
 
 /** The fix of an editor not set up: its `init`, after the install it needs. */
-function setUp(command: string, installed: boolean, t: Translator): Fix {
-  return installed ? { command } : { command: install(), after: t('doctor.fix.then', { command }) };
+function setUp(command: string, cli: Cli | undefined, t: Translator): Fix {
+  if (runsHere(cli)) return { command };
+  const first: Fix = cli ? reinstall(cli, t) : { command: INSTALL };
+  return first.command ? { ...first, after: t('doctor.fix.then', { command }) } : { text: t('doctor.fix.thenRun', { text: first.text ?? '' }), command };
 }
 
 /** Run doctor again, once something was corrected by hand; `flags` as it was asked. */
@@ -537,17 +512,25 @@ function refusedSettings(id: 'claude' | 'cursor', look: EditorSettings, path: st
  * A `claudinho` an editor is to run, when this terminal's PATH holds none that was installed: one in an installer's
  * folder or in a project's own is to look at (the editor may have another PATH), none at all is broken.
  */
-function noCli(id: 'claude' | 'cursor', what: string, t: Translator): DoctorRow {
-  const elsewhere = findCli(everyFolder());
-  if (elsewhere !== undefined) return { id, status: 'warn', says: [t('doctor.offPath', { what }), shown(dirname(elsewhere))], fix: { text: t('doctor.fix.path') } };
-  return inProject(id, what, t) ?? { id, status: 'fail', says: [t('doctor.notInstalled', { what })], fix: { command: install() } };
+async function noCli(id: 'claude' | 'cursor', what: string, t: Translator): Promise<DoctorRow> {
+  const elsewhere = findProgram('claudinho', everyFolder());
+  // Asked as it would be found once its folder is on the PATH.
+  if (elsewhere !== undefined && (await askVersion(elsewhere, [...pathFolders(), dirname(elsewhere)])) !== 'failed') return { id, status: 'warn', says: [t('doctor.offPath', { what }), shown(dirname(elsewhere))], fix: { text: t('doctor.fix.path') } };
+  return inProject(id, what, t) ?? { id, status: 'fail', says: [t('doctor.notInstalled', { what })], fix: { command: INSTALL } };
+}
+
+/** The one an editor finds, where it does not start (broken) or did not say its version (not checked); undefined for one that did. */
+function unsound(id: 'claude' | 'cursor', what: string, cli: Cli, typable: boolean, t: Translator): DoctorRow | undefined {
+  if (cli.answer === 'failed') return { id, status: 'fail', says: [t('doctor.broken', { what }), shown(cli.path)], fix: reinstall(cli, t) };
+  if (cli.answer === 'unknown') return { id, status: 'warn', says: [t('doctor.unanswered', { what }), shown(cli.path)], fix: { command: typable ? 'claudinho --version' : typed('claudinho doctor', false) } };
+  return undefined;
 }
 
 /** The only one is a project's own: found from this terminal, maybe not by an editor. */
 function inProject(id: 'claude' | 'cursor', what: string, t: Translator): DoctorRow | undefined {
   const local = findProgram('claudinho', projectFolders());
   if (local === undefined) return undefined;
-  return { id, status: 'warn', says: [t('doctor.inProject', { what }), shown(dirname(local))], fix: { command: install() } };
+  return { id, status: 'warn', says: [t('doctor.inProject', { what }), shown(dirname(local))], fix: { command: INSTALL } };
 }
 
 /** What runs it, by name. */
@@ -619,33 +602,38 @@ export function plainlyGone(first: string, second: string, windows = WINDOWS): b
  * word that is neither a path nor a Node's or a shell's bare name says nothing of the next one. The rest is `off`, not
  * checked. Nothing of the command is printed, its file's path included: it can carry anything.
  */
-function ownCommand(id: 'claude' | 'cursor', command: string, init: string, cli: string | undefined, t: Translator): DoctorRow {
+async function ownCommand(id: 'claude' | 'cursor', command: string, init: string, cli: Cli | undefined, t: Translator): Promise<DoctorRow> {
   const words = PLAIN.test(command) ? command.split(/[ \t]+/).filter(Boolean) : [];
   let ownPath = false;
   while (/^[A-Za-z_]\w*=/.test(words[0] ?? '')) ownPath = words.shift()?.startsWith('PATH=') || ownPath;
   const [first = '', second = ''] = words;
-  if (first === 'claudinho' && cli === undefined && !ownPath) return noCli(id, runs(DEFAULT_PROMPT_COMMAND, t), t);
-  if (plainlyGone(first, second)) return { id, status: 'fail', says: [t('doctor.own.gone')], fix: setUp(init, cli !== undefined, t) };
+  if (first === 'claudinho' && !ownPath) {
+    const what = runs(DEFAULT_PROMPT_COMMAND, t);
+    if (cli === undefined) return noCli(id, what, t);
+    const row = unsound(id, what, cli, true, t);
+    if (row?.status === 'fail') return row;
+  }
+  if (plainlyGone(first, second)) return { id, status: 'fail', says: [t('doctor.own.gone')], fix: setUp(init, cli, t) };
   return { id, status: 'off', says: [t('doctor.own.command'), t('doctor.own.notRun')] };
 }
 
 /** Claude Code's row: what is set up there, unless one setting turns all of it off. */
-function claude(input: DoctorInput, cli: string | undefined): DoctorRow {
-  const row = claudeSetUp(input, cli);
+async function claude(input: DoctorInput, cli: Cli | undefined): Promise<DoctorRow> {
+  const row = await claudeSetUp(input, cli);
   const path = claudeSettingsPath();
   const look = lookAtSettings(path);
   if (row.status !== 'ok' || look.kind !== 'read' || look.settings.disableAllHooks !== true) return row;
   return { id: row.id, status: 'warn', says: [input.t('doctor.claude.disabled')], fix: { text: input.t('doctor.fix.disabled', { path: shown(path) }) } };
 }
 
-function claudeSetUp({ t }: DoctorInput, cli: string | undefined): DoctorRow {
+async function claudeSetUp({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRow> {
   const id = 'claude';
   const path = claudeSettingsPath();
   const look = lookAtSettings(path);
-  if (look.kind !== 'read') return refusedSettings(id, look, path, cli !== undefined, t) as DoctorRow;
+  if (look.kind !== 'read') return refusedSettings(id, look, path, runsHere(cli), t) as DoctorRow;
   const { settings, there } = look;
   const hooks = promptHooks(settings);
-  if (hooks === undefined) return { id, status: 'warn', says: [t('doctor.settings.hooks'), shown(path)], fix: again(t('doctor.fix.settings'), cli !== undefined) };
+  if (hooks === undefined) return { id, status: 'warn', says: [t('doctor.settings.hooks'), shown(path)], fix: again(t('doctor.fix.settings'), runsHere(cli)) };
   const line = statusLineIn(settings);
   // Exactly the entry `init claude` writes: any field more can keep it from running (`if`, `args`), or change how it does.
   const isOurs = (h: Record<string, unknown>): boolean => h.type === 'command' && h.command === HOOK_COMMAND && Object.keys(h).length === 2;
@@ -657,13 +645,16 @@ function claudeSetUp({ t }: DoctorInput, cli: string | undefined): DoctorRow {
   const plugin = plugins !== null && typeof plugins === 'object' && Object.entries(plugins).some(([key, on]) => key.startsWith('claudinho@') && on === true);
 
   if (plugin) {
-    const run = findCli(everyFolder());
-    if (run === undefined) return inProject(id, t('doctor.runs.plugin'), t) ?? { id, status: 'fail', says: [t('doctor.claude.pluginNoCli')], fix: { command: install() } };
-    const pkg = packageOf(run);
-    if (pkg && tooOldForPlugin(pkg.version)) {
-      return { id, status: 'fail', says: [t('doctor.claude.pluginOldCli', { version: pkg.version })], fix: { command: pkg.update } };
+    const path = findProgram('claudinho', everyFolder());
+    if (path === undefined) return inProject(id, t('doctor.runs.plugin'), t) ?? { id, status: 'fail', says: [t('doctor.claude.pluginNoCli')], fix: { command: INSTALL } };
+    // The plugin hands it the folders it looks in as well: its Node can be in one of them.
+    const run: Cli = cli && runsHere(cli) ? cli : { path, answer: await askVersion(path, [...pathFolders(), ...pluginFolders()]) };
+    const row = unsound(id, t('doctor.runs.plugin'), run, run === cli, t);
+    if (row) return row;
+    if (typeof run.answer === 'object' && tooOldForPlugin(run.answer.version)) {
+      return { id, status: 'fail', says: [t('doctor.claude.pluginOldCli', { version: run.answer.version })], fix: reinstall(run, t) };
     }
-    const undo: Fix = { command: typed('claudinho init plugin', cli !== undefined) };
+    const undo: Fix = { command: typed('claudinho init plugin', runsHere(cli)) };
     if (line.kind === 'ours') return { id, status: 'warn', says: [t('doctor.claude.twice')], fix: undo };
     // `init plugin` leaves a command it did not write, so it is not the fix of one.
     if (line.kind === 'own') return { id, status: 'warn', says: [t('doctor.claude.twiceOwn')], fix: { text: t('doctor.fix.statusLine', { path: shown(path) }) } };
@@ -672,9 +663,13 @@ function claudeSetUp({ t }: DoctorInput, cli: string | undefined): DoctorRow {
     }
     return { id, status: 'ok', says: [t('doctor.claude.plugin')] };
   }
-  const init = typed('claudinho init claude', cli !== undefined);
+  const init = typed('claudinho init claude', runsHere(cli));
   // Before a line of the user's own: that one can run another way, the hook cannot.
-  if ((line.kind === 'ours' || ourHook) && cli === undefined) return noCli(id, runs(line.kind === 'ours' ? DEFAULT_PROMPT_COMMAND : HOOK_COMMAND, t), t);
+  if (line.kind === 'ours' || ourHook) {
+    const what = runs(line.kind === 'ours' ? DEFAULT_PROMPT_COMMAND : HOOK_COMMAND, t);
+    const row = cli === undefined ? await noCli(id, what, t) : unsound(id, what, cli, true, t);
+    if (row) return row;
+  }
   if (line.kind === 'own') return ownCommand(id, line.command, 'claudinho init claude', cli, t);
   if (line.kind === 'ours') {
     if (ownHook) return { id, status: 'off', says: [t('doctor.cursor.on'), t('doctor.own.hook'), t('doctor.own.notRun')] };
@@ -689,7 +684,7 @@ function claudeSetUp({ t }: DoctorInput, cli: string | undefined): DoctorRow {
   }
   if (line.kind === 'other') return { id, status: 'off', says: [t('doctor.otherLine')] };
   const found = there || existsSync(dirname(path)) || findProgram('claude', pathFolders()) !== undefined;
-  return found ? { id, status: 'off', says: [t('doctor.notSetUp')], fix: setUp('claudinho init claude', cli !== undefined, t) } : { id, status: 'off', says: [t('doctor.notFound')] };
+  return found ? { id, status: 'off', says: [t('doctor.notSetUp')], fix: setUp('claudinho init claude', cli, t) } : { id, status: 'off', says: [t('doctor.notFound')] };
 }
 
 /** The full command for an editor that may not find nvm's Node: nvm's folders are on a terminal's PATH alone. */
@@ -703,18 +698,21 @@ function nvmCommand(cli: string): string | undefined {
   return command && /^[\w./~@+ -]+$/.test(command) && command.split(' ').length === 3 ? command : undefined;
 }
 
-function cursor({ t }: DoctorInput, cli: string | undefined): DoctorRow {
+async function cursor({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRow> {
   const id = 'cursor';
   const path = cursorCliConfigPath();
   const look = lookAtSettings(path);
-  if (look.kind !== 'read') return refusedSettings(id, look, path, cli !== undefined, t) as DoctorRow;
+  if (look.kind !== 'read') return refusedSettings(id, look, path, runsHere(cli), t) as DoctorRow;
   const line = statusLineIn(look.settings);
   // The full command this row gives for nvm, as it gives it now, is not one of the user's own.
-  if (line.kind === 'own' && cli !== undefined && line.command === nvmCommand(cli)) return { id, status: 'ok', says: [t('doctor.cursor.on')] };
+  if (line.kind === 'own' && cli !== undefined && line.command === nvmCommand(cli.path)) return { id, status: 'ok', says: [t('doctor.cursor.on')] };
   if (line.kind === 'own') return ownCommand(id, line.command, 'claudinho init cursor', cli, t);
   if (line.kind === 'ours') {
-    if (cli === undefined) return noCli(id, runs(DEFAULT_PROMPT_COMMAND, t), t);
-    const command = nvmCommand(cli);
+    const what = runs(DEFAULT_PROMPT_COMMAND, t);
+    if (cli === undefined) return noCli(id, what, t);
+    const row = unsound(id, what, cli, true, t);
+    if (row) return row;
+    const command = nvmCommand(cli.path);
     return {
       id,
       status: 'ok',
@@ -724,7 +722,7 @@ function cursor({ t }: DoctorInput, cli: string | undefined): DoctorRow {
   }
   if (line.kind === 'other') return { id, status: 'off', says: [t('doctor.otherLine')] };
   if (!look.there && findProgram('cursor-agent', pathFolders()) === undefined) return { id, status: 'off', says: [t('doctor.notFound')] };
-  return { id, status: 'off', says: [t('doctor.notSetUp')], fix: setUp('claudinho init cursor', cli !== undefined, t) };
+  return { id, status: 'off', says: [t('doctor.notSetUp')], fix: setUp('claudinho init cursor', cli, t) };
 }
 
 /** Whether two entries are one file, by its disk and its number there; undefined where the file system numbers none (it says 0). */
@@ -745,10 +743,10 @@ function sameFile(a: string, b: string): boolean {
   }
 }
 
-async function codex({ t }: DoctorInput, cli: string | undefined): Promise<DoctorRow> {
+async function codex({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRow> {
   const id = 'codex';
   if (findProgram('codex', pathFolders()) === undefined) return { id, status: 'off', says: [t('doctor.notFound')] };
-  const init = typed('claudinho init codex', cli !== undefined);
+  const init = typed('claudinho init codex', runsHere(cli));
   const silent: DoctorRow = { id, status: 'warn', says: [t('doctor.codex.silent')] };
   const { codexRegistration, lookAtFooter } = await import('./codex/setup');
   const { CodexRejected, openCodexRpc } = await import('./codex/rpc');
@@ -773,7 +771,7 @@ async function codex({ t }: DoctorInput, cli: string | undefined): Promise<Docto
   const why: Fix = { command: init, note: t('doctor.fix.why') };
   if (look.kind === 'none') {
     if (look.refused) return { id, status: 'warn', says: [t('doctor.codex.blocked')], fix: why };
-    return { id, status: 'off', says: [t('doctor.notSetUp')], fix: setUp('claudinho init codex', cli !== undefined, t) };
+    return { id, status: 'off', says: [t('doctor.notSetUp')], fix: setUp('claudinho init codex', cli, t) };
   }
   const file = shown(look.file);
   // `init codex` refuses an entry that is not its own: one that works for its owner is theirs to replace.
@@ -785,22 +783,27 @@ async function codex({ t }: DoctorInput, cli: string | undefined): Promise<Docto
   if (!nodeRuns) return { id, status: 'fail', says: [t('doctor.codex.noNode')], fix: anew };
   if (!usable(script, constants.R_OK)) return { id, status: 'fail', says: [t('doctor.codex.noCli')], fix: anew };
   if (look.blocked) return { id, status: 'warn', says: [t('doctor.codex.blocked')], fix: look.ours ? why : replace };
-  const installed = cli && real(cli);
-  const pkg = cli && packageOf(cli)?.folder;
-  const mine = [codexRegistration().args[0], ...(installed ? [join(dirname(installed), 'codex-footer.js')] : []), ...(pkg ? [join(pkg, 'dist', 'codex-footer.js')] : [])];
-  // Judged only against a provider that is there: a program that does not say where its package is leaves none.
-  const known = mine.filter((path): path is string => path !== undefined && existsSync(path));
-  if (known.length > 0 && !known.some((path) => sameFile(path, script))) return { id, status: 'warn', says: [t('doctor.codex.other')], fix: replace };
+  // This one's, or the installed one's: beside its program, beside what npm leaves on Windows, or, for a program that
+  // does not say where its package is, the one of the version it says it is.
+  const at = cli && real(cli.path);
+  const mine = [codexRegistration().args[0], ...(at ? [join(dirname(at), 'codex-footer.js'), join(dirname(at), 'node_modules', '@claudinho', 'cli', 'dist', 'codex-footer.js')] : [])];
+  const said = typeof cli?.answer === 'object' ? cli.answer.version : undefined;
+  const known = mine.some((path) => path !== undefined && sameFile(path, script)) || (said !== undefined && versionAt(join(dirname(real(script) ?? script), '..')) === said);
+  if (!known) return { id, status: 'warn', says: [t('doctor.codex.other')], fix: replace };
   if (look.unfinished) return { id, status: 'warn', says: [t('doctor.codex.incomplete')], fix: look.ours ? { command: init } : replace };
   return { id, status: 'ok', says: [t('doctor.codex.on')] };
 }
 
-/** Every row: the four read here, at once, and Codex's, which waits for Codex (at most its session's 15 seconds). */
-export function doctorChecks(input: DoctorInput): { here: DoctorRow[]; codex: () => Promise<DoctorRow> } {
-  const cli = findCli(installFolders());
-  const installed = cli !== undefined;
+/**
+ * Every row: the four read here, once the installed Claudinho said its version (five seconds at most, twice where the
+ * plugin finds one this terminal cannot run), and Codex's, which waits for Codex (at most its session's 15 seconds).
+ */
+export async function doctorChecks(input: DoctorInput): Promise<{ here: DoctorRow[]; codex: () => Promise<DoctorRow> }> {
+  const path = findProgram('claudinho', installFolders());
+  const cli = path === undefined ? undefined : { path, answer: await askVersion(path, pathFolders()) };
+  const installed = runsHere(cli);
   return {
-    here: [following(input, installed), scores(input, installed), claude(input, cli), cursor(input, cli)],
+    here: [following(input, installed), scores(input, installed), await claude(input, cli), await cursor(input, cli)],
     codex: () => codex(input, cli),
   };
 }
