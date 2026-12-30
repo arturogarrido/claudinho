@@ -326,7 +326,7 @@ function installShown(reply: unknown, registration: Registration): boolean {
  */
 function safeEdits(edits: Edit[], filePath: string): Edit[] {
   const inline = inlineUnderGap(readSmallFile(filePath, REPLY_LIMIT)?.toString('utf8') ?? '');
-  const shared = inline.find((key) => edits.some(({ keyPath }) => keyPath.startsWith(`${key}.`) && key !== PROVIDER_KEY));
+  const shared = inline.find((key) => edits.some(({ keyPath }) => keyPath.startsWith(`${key}.`)));
   if (shared !== undefined) throw new Error(inlineTable(shared));
   const again = inline.some((key) => key === PROVIDER_KEY || key.startsWith(`${PROVIDER_KEY}.`));
   return edits.flatMap((edit) => (again && edit.keyPath === PROVIDER_KEY && edit.value !== null ? [{ ...edit, value: null }, edit] : [edit]));
