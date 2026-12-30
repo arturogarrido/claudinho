@@ -39,7 +39,9 @@ describe('Codex setup ownership and atomic edit plan', () => {
   });
   it('refuses a name collision, including removal', () => {
     for (const remove of [false, true]) {
-      expect(() => planCodexSetup(read({ mcp_servers: { 'claudinho-footer': { command: 'other', args: [] } } }), registration, remove)).toThrow(NOT_OURS);
+      const planned = () => planCodexSetup(read({ mcp_servers: { 'claudinho-footer': { command: 'other', args: [] } } }), registration, remove);
+      expect(planned).toThrow(NOT_OURS);
+      expect(planned).toThrow(/delete it by hand only if you intend to replace it \(note first what you added to it\)/);
     }
   });
   it('removes only its provider, not the shared feature or another selection', () => {
