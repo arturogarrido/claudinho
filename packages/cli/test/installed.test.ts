@@ -13,7 +13,7 @@ vi.mock('node:child_process', async (original) => {
 });
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { askVersion, CLI_PACKAGE, packageName } from '../src/installed';
+import { askFooter, askVersion, CLI_PACKAGE, packageName } from '../src/installed';
 
 const WIN = process.platform === 'win32';
 const PATHS = [...(process.env.PATH ?? '').split(delimiter), dirname(process.execPath)];
@@ -34,6 +34,27 @@ function installed(script: string, folder = 'bin'): string {
   return path;
 }
 const ask = (path: string, timeout?: number) => askVersion(path, [dirname(path), ...PATHS], { timeout });
+
+describe('askFooter', () => {
+  const footer = (script: string): string => { const path = join(root, 'codex-footer.cjs'); writeFileSync(path, script); return path; };
+  const says = (server: unknown) => `console.log(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { serverInfo: ${JSON.stringify(server)} } }));`;
+  it("asks the footer's own server for its name and version, as Codex starts it, and no more", async () => {
+    vi.stubEnv('NODE_OPTIONS', '--no-warnings');
+    const script = footer(`let said = ''; process.stdin.on('data', (d) => { said += d; }).on('end', () => {
+      const { method, id, params } = JSON.parse(said);
+      if (method === 'initialize' && id === 1 && typeof params.protocolVersion === 'string' && said.split('\\n').length === 2 && process.argv.length === 2 && !process.env.NODE_OPTIONS && process.env.PATH === '/only') ${says({ name: 'claudinho-footer', version: '0.18.0' })}
+    });`);
+    expect(await askFooter(process.execPath, script, ['/only'])).toEqual({ version: '0.18.0' });
+    vi.unstubAllEnvs();
+  });
+  it('what is empty, is another server, fails, or cannot be run has failed; one that says nothing in time is unknown', async () => {
+    for (const script of ['', says({ name: 'other', version: '0.18.0' }), says({ name: 'claudinho-footer', version: 'x y' }), says(null), "console.log('0.18.0')", `${says({ name: 'claudinho-footer', version: '0.18.0' })} process.exit(1)`]) {
+      expect(await askFooter(process.execPath, footer(script), PATHS), script).toBe('failed');
+    }
+    expect(await askFooter(join(root, 'gone'), footer(''), PATHS)).toBe('failed');
+    expect(await askFooter(process.execPath, footer('setInterval(() => {}, 1000)'), PATHS, 300)).toBe('unknown');
+  });
+});
 
 describe('askVersion', () => {
   it('asks for the version alone, and reads it', async () => {

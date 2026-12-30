@@ -18,8 +18,8 @@ const rpc = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock('../src/codex/rpc', async (original) => ({ ...(await original<typeof import('../src/codex/rpc')>()), openCodexRpc: rpc.open }));
 const setup = vi.hoisted(() => ({ registration: vi.fn() }));
 vi.mock('../src/codex/setup', async (original) => ({ ...(await original<typeof import('../src/codex/setup')>()), codexRegistration: setup.registration }));
-const installed = vi.hoisted(() => ({ ask: vi.fn() }));
-vi.mock('../src/installed', async (original) => ({ ...(await original<typeof import('../src/installed')>()), askVersion: installed.ask }));
+const installed = vi.hoisted(() => ({ ask: vi.fn(), footer: vi.fn() }));
+vi.mock('../src/installed', async (original) => ({ ...(await original<typeof import('../src/installed')>()), askVersion: installed.ask, askFooter: installed.footer }));
 vi.mock('node:child_process', async (original) => {
   const real = await original<typeof import('node:child_process')>();
   return { ...real, spawn: vi.fn(() => ({ unref: vi.fn(), on: vi.fn() })) };
@@ -152,6 +152,8 @@ beforeEach(() => {
   vi.mocked(spawn).mockClear();
   installed.ask.mockReset();
   installed.ask.mockResolvedValue({ version: '0.19.0' });
+  installed.footer.mockReset();
+  installed.footer.mockResolvedValue({ version: '0.19.0' });
   rpc.open.mockReset();
   rpc.open.mockRejectedValue(new Error('Could not start Codex.'));
   setup.registration.mockImplementation(registered);
@@ -1478,6 +1480,28 @@ describe('Codex CLI', () => {
     expect(installed.ask, 'the program beside theirs is not run').toHaveBeenCalledTimes(1);
     codex(entry, { userAgent: 'codex/0.170.0 (x)' });
     expect((await rows()).codex, 'where setup would refuse, that comes first').toMatchObject({ fix: 'claudinho init codex', note: expect.stringContaining('it changes noth') });
+  });
+  it("the footer's own file is asked too, as Codex starts it: one that does not answer is `✗`, whatever the program beside it says", async () => {
+    const entry = registered();
+    codex(entry);
+    installed.footer.mockResolvedValue('failed');
+    expect((await rows()).codex).toMatchObject({ status: 'fail', message: 'the footer runs a Claudinho that is gone or does not start' });
+    expect(installed.footer).toHaveBeenCalledWith(entry.command, entry.args[0], expect.anything());
+    installed.footer.mockResolvedValue('unknown');
+    expect((await rows()).codex).toMatchObject({ status: 'warn', message: 'the Claudinho the footer runs did not say its version, so it was not checked' });
+    // This one's own: `init codex` would refuse it, so it is installed again first. Another copy's is left for this one.
+    installed.footer.mockResolvedValue('failed');
+    program('claudinho', join(root, 'lib', 'node_modules', '@claudinho', 'cli'));
+    process.env.PATH = [join(root, 'lib', 'node_modules', '@claudinho', 'cli'), bin].join(delimiter);
+    expect((await rows()).codex?.fix).toBe('npm i -g @claudinho/cli@latest (then: claudinho init codex)');
+    ours(join(root, 'global'));
+    codex({ ...entry, args: [once(join(root, 'global', 'dist', 'codex-footer.js'))] });
+    expect((await rows()).codex?.fix).toBe('claudinho init codex');
+  });
+  it('a config whose form would have `init codex` refuse is said before anybody types it', async () => {
+    put(join(home, '.codex', 'config.toml'), '# mine\nfeatures = { other = true }\n');
+    codex(undefined, { feature: false });
+    expect((await rows()).codex).toMatchObject({ status: 'warn', message: "one of Codex's settings, or its version, keeps the footer from working", fix: 'claudinho init codex', note: expect.stringContaining('it changes noth') });
   });
   it('nothing of what the settings run is printed: not a command, an address, nor a path', async () => {
     const editors = ['/opt/k=s3cret/claudinho.sh', '//s3cret@example.invalid/claudinho.sh', '/gone/s3cret/claudinho.sh', `${script(join(home, 's3cret', 'claudinho.sh'))} prompt`, 'node /gone/s3cret/claudinho.js'];
