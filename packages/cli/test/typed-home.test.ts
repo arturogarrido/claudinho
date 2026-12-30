@@ -85,8 +85,8 @@ describe('the option parser says the home folder as `~`, in every command', () =
     expect(await output('today', '--lang')).toBe("error: option '--lang <code>' argument missing\n");
   });
 
-  it('what it repeats cannot move the cursor, or be another line', async () => {
-    expect(await output('today', '--x\u001b[2J\ny')).toBe("error: unknown option '--x[2J y'\n");
+  it('a path it repeats is on one line, whatever is in it', async () => {
+    expect(await output('today', `--x\u001b[2J\ny=${join(home, 'x')}`)).toBe(`error: unknown option '--x[2J y=${X}'\n`);
   });
 });
 
@@ -97,6 +97,7 @@ describe('a command that repeats what was typed says the home folder as `~`', ()
     [['today', 'HOME/x', '-c', 'world-cup'], X],
     [['markets', 'HOME/x', '-c', 'world-cup'], X],
     [['markets', 'next', 'HOME/x', '-c', 'world-cup'], X],
+    [['markets', 'next', 'HOME/x', '-c', 'premier-league']],
     [['match', 'HOME/x', '-c', 'world-cup']],
     [['match', 'HOME/x', '-c', 'premier-league']],
     [['table', 'HOME/x', '-c', 'premier-league'], X],
@@ -113,7 +114,7 @@ describe('a command that repeats what was typed says the home folder as `~`', ()
     [['follow', 'premier-league', '--tz', 'HOME/x'], X],
     [['follow', '--also', 'HOME/x', '--team', 'x'], X],
     [['follow', '--drop', 'HOME/x'], X],
-    [['follow', '--list', '-c', 'HOME/x'], X],
+    [['follow', '--list', '-c', 'HOME/x']],
     [['doctor', '-c', 'HOME/x'], X],
   ])('%j', async (words, expected = '') => {
     const text = await output(...at(words));
@@ -123,14 +124,52 @@ describe('a command that repeats what was typed says the home folder as `~`', ()
   });
 
   it('from the environment too', async () => {
+    /** But where the config file is, which `follow` says so that it can be found. */
+    const printed = async (...words: string[]): Promise<string> => (await output(...words)).replaceAll(join(home, '.config'), '');
     for (const name of ['CLAUDINHO_COMPETITION', 'CLAUDINHO_TEAM', 'CLAUDINHO_TZ', 'CLAUDINHO_SOURCE']) {
       process.env[name] = join(home, 'x');
       for (const words of [['next'], ['live'], ['follow'], ['doctor'], ['markets', 'next'], ['vibe'], ['ambient']]) {
-        expect(await output(...words), `${name} ${words.join(' ')}`).not.toContain(USER);
-        expect(await output(...words, '-c', 'world-cup'), `${name} ${words.join(' ')} -c`).not.toContain(USER);
+        expect(await printed(...words), `${name} ${words.join(' ')}`).not.toContain(USER);
+        expect(await printed(...words, '-c', 'world-cup'), `${name} ${words.join(' ')} -c`).not.toContain(USER);
       }
       delete process.env[name];
     }
+  });
+
+  it('a home folder short enough to be repeated whole, whatever the provider answered', async () => {
+    process.env.HOME = process.env.USERPROFILE = join(sep, 'h', USER);
+    const typed = join(process.env.HOME, 'x');
+    const day = new Date(Date.now() + 2 * 86_400_000).toISOString();
+    const side = (id: string, abbreviation: string, displayName: string, homeAway?: string) => ({ ...(homeAway ? { homeAway, score: '0' } : {}), team: { id, abbreviation, displayName } });
+    const event = { id: '760999', date: day, season: { slug: 'regular-season' }, status: { type: { name: 'STATUS_SCHEDULED', state: 'pre' }, period: 0 }, competitions: [{ competitors: [side('359', 'ARS', 'Arsenal', 'home'), side('363', 'CHE', 'Chelsea', 'away')] }] };
+    const refused = { ...event, id: '761000', status: { type: { name: 'STATUS_NEW', state: 'limbo' } } };
+    const stats = ['rank', 'gamesPlayed', 'wins', 'ties', 'losses', 'pointsFor', 'pointsAgainst', 'pointDifferential', 'points'].map((name) => ({ name, value: name === 'rank' ? 1 : 0 }));
+    const table = { children: [{ name: 'Premier League', standings: { entries: [side('359', 'ARS', 'Arsenal'), side('363', 'CHE', 'Chelsea')].map((entry) => ({ ...entry, stats })) } }] };
+    const season = { year: 2026, displayName: '2026-27 English Premier League', startDate: '2020-08-01T04:00Z', endDate: '2090-06-01T03:59Z' };
+    const teams = { sports: [{ leagues: [{ teams: [side('359', 'ARS', 'Arsenal'), side('363', 'CHE', 'Chelsea')] }] }] };
+    const seen = new Set<string>();
+    for (const events of [[event], [event, refused]]) {
+      for (const status of [200, 503]) {
+        vi.mocked(fetch).mockImplementation(async (input) => {
+          const url = String(input);
+          const table200 = !url.includes('/standings') || status === 200;
+          const body = url.includes('/standings') ? table : url.includes('/teams') ? teams : { leagues: [{ season }], events };
+          return new Response(JSON.stringify(body), { status: table200 ? 200 : status, headers: { 'content-type': 'application/json' } });
+        });
+        for (const words of [['next', typed], ['match', typed], ['follow', 'premier-league', '--team', typed], ['markets', 'next', typed], ['markets', typed]]) {
+          const text = await output(...words, ...(words[0] === 'follow' ? [] : ['-c', 'premier-league']));
+          expect(text, words.join(' ')).not.toContain(USER);
+          for (const line of text.split('\n')) if (line.includes(X)) seen.add(`${words[0]}: ${line.trim()}`);
+        }
+      }
+    }
+    // Each of the sentences that name it was met.
+    for (const sentence of [
+      `next: Next up for ${X}`, `next: The competition's roster could not be read whole, so ${X} could not`, `follow: The competition's roster could not be read whole, so ${X} could not`,
+      `match: No match with id ${X} was read`, 'match: Not found between',
+    ]) expect([...seen].some((line) => line.startsWith(sentence)), sentence).toBe(true);
+    process.env.CLAUDINHO_SOURCE = typed;
+    expect(await output('follow', 'premier-league', '--team', 'x')).toContain(`Unknown data source ${X}.`);
   });
 
   it('a name with a slash in it is a name', async () => {

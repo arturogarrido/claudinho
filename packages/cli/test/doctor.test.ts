@@ -384,6 +384,9 @@ describe('Following', () => {
     expect((await rows()).following?.fix).toBe('XDG_CONFIG_HOME names that place, and it is no folder: correct it or unset it');
     process.env.XDG_CONFIG_HOME = dirname(dir);
     rmSync(dir);
+    symlinkSync(dir, dir);
+    expect((await rows()).following?.fix).toBe('it is not a folder, or it is a link to nothing: delete it or move it away');
+    rmSync(dir);
     expect((await rows()).following).toMatchObject({ status: 'off', message: 'nothing yet' });
     // While the environment chooses, nothing is to be saved.
     symlinkSync(join(root, 'gone'), dir);
@@ -394,7 +397,7 @@ describe('Following', () => {
     if (process.getuid?.() === 0) return;
     chmodSync(dirname(dir), 0o500);
     try {
-      expect((await rows()).following).toEqual({ id: 'following', status: 'warn', message: 'nothing yet, and a choice could not be saved: ~/.config/claudinho', fix: 'give your user permission to write there, then run: claudinho follow premier-league' });
+      expect((await rows()).following).toEqual({ id: 'following', status: 'warn', message: 'nothing yet, and a choice could not be saved: ~/.config', fix: 'give your user permission to write there, then run: claudinho follow premier-league' });
     } finally {
       chmodSync(dirname(dir), 0o700);
     }
@@ -1010,8 +1013,9 @@ describe('Cursor CLI', () => {
   it('a Node finds a file by its name without `.js`, and a folder by what is in it; a shell does not', () => {
     put(join(home, 'line.js'), '');
     mkdirSync(join(home, 'folder'));
+    if (!WIN) symlinkSync(join(home, 'folder'), join(home, 'link'));
     const at = (name: string): string => `~/${name}`;
-    for (const [first, second, gone] of [['node', 'line.js', false], ['node', 'line', false], ['node', 'folder', false], ['node', 'gone', true], ['bash', 'line.js', false], ['bash', 'line', true], ['bash', 'folder', true]] as const) {
+    for (const [first, second, gone] of [['node', 'line.js', false], ['node', 'line', false], ['node', 'folder', false], ...(WIN ? [] : [['node', 'link', false] as const]), ['node', 'gone', true], ['bash', 'line.js', false], ['bash', 'line', true], ['bash', 'folder', true]] as const) {
       expect(plainlyGone(first, at(second)), `${first} ${second}`).toBe(gone);
     }
   });
@@ -1019,13 +1023,21 @@ describe('Cursor CLI', () => {
     /** A folder that is there, as that shell writes it; elsewhere than on Windows, one named `C:` under the current one. */
     let there: string;
     const cwd = process.cwd();
+    const { HOMEDRIVE, HOMEPATH } = process.env;
+    const drive = { ...(HOMEDRIVE ? { HOMEDRIVE } : {}), ...(HOMEPATH ? { HOMEPATH } : {}) };
     beforeEach(() => {
       if (!WIN) process.chdir(root);
       there = WIN ? root.replaceAll('\\', '/') : 'C:/tools';
+      if (!WIN) process.env.HOME = 'C:/home';
       for (const name of ['line.sh', 'claudinho.cmd', 'node.exe', 'x.js']) put(join(there, name), '');
-      put(join(home, 'line.sh'), '');
+      put(join(WIN ? home : 'C:/home', 'line.sh'), '');
+      delete process.env.HOMEDRIVE;
+      delete process.env.HOMEPATH;
     });
-    afterEach(() => process.chdir(cwd));
+    afterEach(() => {
+      process.chdir(cwd);
+      Object.assign(process.env, drive);
+    });
 
     it('a file at `C:/`, at `/c/` or in the home folder is looked for, with what Windows adds to its name', () => {
       const git = `/${there.charAt(0).toLowerCase()}${there.slice(2)}`;
@@ -1043,9 +1055,13 @@ describe('Cursor CLI', () => {
       for (const first of ['/usr/bin/claudinho', '/gone/claudinho', '/mnt/c/gone', '/cc/gone', 'c/gone', 'C:gone']) expect(plainlyGone(first, '', true), first).toBe(false);
       expect(plainlyGone('/usr/bin/node', `${there}/gone.js`, true)).toBe(true);
       expect(plainlyGone('~/moved.sh', '', true)).toBe(true);
-      process.env.HOME = join(root, 'elsewhere');
-      put(join(root, 'elsewhere', 'moved.sh'), '');
+      put(join(there, 'elsewhere', 'moved.sh'), '');
+      Object.assign(process.env, { HOMEDRIVE: there.slice(0, 2), HOMEPATH: `${there.slice(2)}/elsewhere`.replaceAll('/', WIN ? '\\' : '/') });
       expect(plainlyGone('~/moved.sh', '', true)).toBe(false);
+      // One of the shell's own places is not looked in from here.
+      delete process.env.HOMEDRIVE;
+      process.env.HOMEPATH = '/home/ana';
+      expect(plainlyGone('~/gone.sh', '', true)).toBe(false);
     });
     it('a `C:/` is no path anywhere else', () => {
       expect(plainlyGone('C:/gone/claudinho', '', false)).toBe(false);
@@ -1177,7 +1193,7 @@ describe('Codex CLI', () => {
     expect((await rows()).codex).toMatchObject({ status: 'warn', fix: 'claudinho init codex' });
   });
   it('one a Codex setting, another layer or an old Codex keeps from working is `!`; `init codex` says which, and nothing of the settings is printed; so where nothing is registered yet', async () => {
-    const blocked = { id: 'codex', status: 'warn', message: "one of Codex's settings, or its version, keeps the footer from working", fix: 'claudinho init codex' };
+    const blocked = { id: 'codex', status: 'warn', message: "one of Codex's settings, or its version, keeps the footer from working", fix: 'claudinho init codex', note: 'it changes nothing, and says what stops it' };
     codex({ ...registered(), disabled_tools: ['football_footer', 's3cret'] });
     expect((await rows()).codex).toEqual(blocked);
     codex(registered(), { userAgent: 'codex/0.170.0' });
@@ -1346,6 +1362,9 @@ describe('the whole of it', () => {
       ...[' ', ':', ';', ',', '=', '|', '+', '%'].map((mark): [string, string] => [`${home}/bin${mark}/mnt${home}`, '…/x']),
       // Inside the home folder, a folder of that name is nobody's; nor is a longer word that holds it.
       [`~/Code/${user}`, `~/Code/${user}/x`],
+      // Unless it is the home folder written again.
+      [`~/copy${home}`, '…/x'],
+      [`~/copy/${home.toUpperCase()}`, '…/x'],
       [`/mnt/x${user}`, `/mnt/x${user}/x`],
       [`/mnt/${user}x`, `/mnt/${user}x/x`],
     ];
@@ -1389,7 +1408,7 @@ describe('the whole of it', () => {
     expect((await rows()).following?.message).not.toContain(user.slice(0, 5));
   });
   it('a text with no folder in it is no path: the user\u2019s own name there is a word', () => {
-    for (const text of [basename(home), `${basename(home)} FC`]) expect(tilde(text)).toBe(text);
+    for (const text of [basename(home), ` ${basename(home)}  FC`]) expect(tilde(text)).toBe(text);
   });
   it('a home folder whose name nothing is left of, or that ends in a space, is `~` all the same', () => {
     for (const name of WIN ? ['\u{1F600}'] : ['\u{1F600}', 'ana ', ' ana', '\u200B']) {
