@@ -1516,15 +1516,15 @@ describe('Codex CLI', () => {
     expect(await off()).toEqual(Array(3).fill('claudinho init codex'));
     // Asked as the command would run once typed: the terminal's whole PATH, a folder named from here included, but for
     // what npx puts there for itself; and with no setting for a Node, which could have it write a profile.
-    const typed = [join('.', 'tools'), bin, join('.', 'node_modules', '.bin'), ''];
+    const typed = ['./tools', bin, './node_modules/.bin', ''];
     process.env.PATH = [join(root, 'x', 'node_modules', '.bin'), ...typed].join(delimiter);
     vi.stubEnv('NODE_OPTIONS', '--cpu-prof');
     await off();
-    vi.unstubAllEnvs();
     const [path, folders, env] = installed.registration.mock.lastCall as unknown as [string, string[], Record<string, string>];
     expect([path, folders]).toEqual([join(bin, WIN ? 'claudinho.cmd' : 'claudinho'), typed]);
     expect(env).toHaveProperty('HOME');
     expect(env).not.toHaveProperty('NODE_OPTIONS');
+    vi.unstubAllEnvs();
     process.env.PATH = bin;
     // The installed `claudinho` would write another entry (doctor run through npx, or with another Node): this one goes first.
     // The filter is the user's own.
