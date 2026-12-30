@@ -28,7 +28,7 @@ import { CodexRejected, REPLY_BYTES, REPLY_LIMIT } from '../src/codex/rpc';
 import { runRefresh } from '../src/refresh';
 import { cmdDoctor, cmdPrompt } from '../src/commands';
 import { resolveConfig, type RawGlobalOpts } from '../src/config';
-import { plainlyGone } from '../src/doctor';
+import { oneFile, plainlyGone } from '../src/doctor';
 import { tilde } from '../src/home';
 import { makeT } from '../src/i18n';
 import { initPlugin } from '../src/install';
@@ -350,7 +350,7 @@ describe('Following', () => {
     }
     rmSync(dir, { recursive: true });
     put(dir, '');
-    expect((await rows()).following).toMatchObject({ status: 'fail', message: expect.stringMatching(/: ~\/\.config\/claudinho$/), fix: 'it is not a folder, or it is a link to nothing: delete it or move it away' });
+    expect((await rows()).following).toEqual({ id: 'following', status: 'warn', message: 'nothing yet, and a choice could not be saved: ~/.config/claudinho', fix: 'it is not a folder, or it is a link to nothing: delete it or move it away' });
     // The variable is blamed only for a place it names, or one it needs.
     for (const place of [dir, join(dir, 'deeper')]) {
       process.env.XDG_CONFIG_HOME = place;
@@ -364,15 +364,37 @@ describe('Following', () => {
     while (bound - folder.length > 202) folder = join(folder, 'n'.repeat(100));
     process.env.XDG_CONFIG_HOME = join(folder, 'n'.repeat(bound - folder.length - 1));
     const { following, all } = await rows();
-    expect(following).toMatchObject({ status: 'fail', message: expect.stringMatching(/^the config file cannot be read.*: ~\//), fix: 'XDG_CONFIG_HOME names a path that is too long: correct it or unset it' });
+    expect(following).toMatchObject({ status: 'warn', message: expect.stringMatching(/^nothing yet, and a choice could not be saved: ~\//), fix: 'XDG_CONFIG_HOME names a path that is too long: correct it or unset it' });
     expect(all.checks).toHaveLength(5);
     // The file fits there, and the one `follow` writes beside it first does not.
     process.env.XDG_CONFIG_HOME = join(folder, 'n'.repeat(bound - folder.length - 1 - '/config.json'.length));
     expect((await rows()).following).toMatchObject({ status: 'warn', message: expect.stringMatching(/^nothing yet, and a choice could not be saved: ~\//), fix: 'XDG_CONFIG_HOME names a path that is too long: correct it or unset it' });
     process.env.XDG_CACHE_HOME = join(folder, 'n'.repeat(bound - folder.length - 1));
     expect((await rows()).scores).toMatchObject({ status: 'fail', message: expect.stringMatching(/^the folder for the saved scores cannot be written: ~\//), fix: 'XDG_CACHE_HOME names a path that is too long: correct it or unset it' });
-    process.env.XDG_CACHE_HOME = join(home, 'n'.repeat(300));
-    expect((await rows()).scores).toMatchObject({ status: 'fail', fix: 'XDG_CACHE_HOME names a path that is too long: correct it or unset it' });
+    // One name too long, in a folder that is there or in one still to be made.
+    for (const place of [join(home, 'n'.repeat(300)), join(home, 'later', 'n'.repeat(300)), join(home, 'later', 'n'.repeat(300), 'deeper')]) {
+      process.env.XDG_CONFIG_HOME = process.env.XDG_CACHE_HOME = place;
+      const { following: choice, scores } = await rows();
+      expect(choice, place).toMatchObject({ status: 'warn', fix: 'XDG_CONFIG_HOME names a path that is too long: correct it or unset it' });
+      expect(scores, place).toMatchObject({ status: 'fail', fix: 'XDG_CACHE_HOME names a path that is too long: correct it or unset it' });
+    }
+    process.env.XDG_CONFIG_HOME = process.env.XDG_CACHE_HOME = join(home, 'later', 'n'.repeat(200));
+    expect(await rows()).toMatchObject({ following: { status: 'off' }, scores: { status: 'off' } });
+  });
+  it.skipIf(WIN)('a link that goes round is the one named, never a folder below it; and a variable that says the usual place is not to be unset', async () => {
+    const loop = join(home, 'loop');
+    symlinkSync(loop, loop);
+    process.env.XDG_CONFIG_HOME = process.env.XDG_CACHE_HOME = loop;
+    expect(await rows()).toMatchObject({
+      following: { status: 'warn', message: expect.stringMatching(/: ~\/loop$/), fix: 'XDG_CONFIG_HOME names that place, and it is no folder: correct it or unset it' },
+      scores: { status: 'fail', message: expect.stringMatching(/: ~\/loop$/), fix: 'XDG_CACHE_HOME names that place, and it is no folder: correct it or unset it' },
+    });
+    for (const [variable, usual] of [['XDG_CONFIG_HOME', '.config'], ['XDG_CACHE_HOME', '.cache']] as const) {
+      process.env[variable] = join(home, usual);
+      symlinkSync(join(root, 'gone'), join(home, usual));
+    }
+    const fix = 'it is not a folder, or it is a link to nothing: delete it or move it away';
+    expect(await rows()).toMatchObject({ following: { message: expect.stringMatching(/: ~\/\.config$/), fix }, scores: { message: expect.stringMatching(/: ~\/\.cache$/), fix } });
   });
   it.skipIf(WIN)('nothing followed yet, and a place where no choice can be saved: `!`, and that is what to mend first', async () => {
     program('claudinho');
@@ -853,18 +875,33 @@ describe('Claude Code', () => {
       expect((await rows()).claude?.status, version).toBe('ok');
     }
   });
+  it.skipIf(WIN).each([
+    ['.bun/install/global', 'bun add -g @claudinho/cli@latest'],
+    ['.config/yarn/global', 'yarn global add @claudinho/cli@latest'],
+    ['.nvm/versions/node/v22.20.0/lib', 'npm i -g @claudinho/cli@latest'],
+  ])('one too old in %s is updated by what installed it', async (folder, fix) => {
+    const pkg = join(home, folder, 'node_modules', '@claudinho', 'cli');
+    chmodSync(put(join(pkg, 'dist', 'index.js'), ''), 0o755);
+    symlinkSync(join(pkg, 'dist', 'index.js'), join(bin, 'claudinho'));
+    put(join(pkg, 'package.json'), JSON.stringify({ name: '@claudinho/cli', version: '0.11.2' }));
+    claudeSettings({ enabledPlugins: PLUGIN });
+    expect((await rows()).claude).toMatchObject({ status: 'fail', fix });
+  });
   it.each([
     ['npm on Windows', 'node_modules', '@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@claudinho\\cli\\dist\\index.js" %*\r\n'],
     ['pnpm on Windows', 'global/5/node_modules', '@SETLOCAL\r\n@IF EXIST "%~dp0\\node.exe" (\r\n  "%~dp0\\node.exe"  "%~dp0\\global\\5\\node_modules\\@claudinho\\cli\\dist\\index.js" %*\r\n)\r\n'],
     ['pnpm elsewhere', 'global/5/node_modules', '#!/bin/sh\nbasedir=$(dirname "$(echo "$0" | sed -e \'s,\\\\,/,g\')")\nexec node  "$basedir/global/5/node_modules/@claudinho/cli/dist/index.js" "$@"\n'],
-  ])('the Claudinho a shim runs is found in it: %s', async (_name, modules, shim) => {
+    // As the pnpm that installed this checkout writes one.
+    ['this pnpm', '..', readFileSync(fileURLToPath(new URL(`../node_modules/.bin/tsc${WIN ? '.CMD' : ''}`, import.meta.url)), 'utf8').replace(/typescript[\\/]bin[\\/]tsc/g, (path) => path.replace(/.*/, '@claudinho/cli/dist/index.js').replaceAll('/', path.includes('\\') ? '\\' : '/'))],
+  ])('the Claudinho a shim runs is found in it: %s', async (name, modules, shim) => {
     writeFileSync(program('claudinho'), shim);
     const pkg = join(bin, ...modules.split('/'), '@claudinho', 'cli');
     claudeSettings({ enabledPlugins: PLUGIN });
     // Not there: nothing is known of its version.
     expect((await rows()).claude?.status).toBe('ok');
     put(join(pkg, 'package.json'), JSON.stringify({ name: '@claudinho/cli', version: '0.11.2' }));
-    expect((await rows()).claude).toMatchObject({ status: 'fail', fix: 'npm i -g @claudinho/cli@latest' });
+    // What installed it is what updates it.
+    expect((await rows()).claude).toMatchObject({ status: 'fail', fix: `${name.includes('pnpm') ? 'pnpm add' : 'npm i'} -g @claudinho/cli@latest` });
     put(join(pkg, 'package.json'), JSON.stringify({ name: '@claudinho/cli', version: '0.19.0' }));
     expect((await rows()).claude?.status).toBe('ok');
     // The footer of the installed one is this machine's, whichever Claudinho asks.
@@ -1016,6 +1053,10 @@ describe('Cursor CLI', () => {
     if (!WIN) symlinkSync(join(home, 'folder'), join(home, 'link'));
     const at = (name: string): string => `~/${name}`;
     for (const [first, second, gone] of [['node', 'line.js', false], ['node', 'line', false], ['node', 'folder', false], ...(WIN ? [] : [['node', 'link', false] as const]), ['node', 'gone', true], ['bash', 'line.js', false], ['bash', 'line', true], ['bash', 'folder', true]] as const) {
+      expect(plainlyGone(first, at(second)), `${first} ${second}`).toBe(gone);
+    }
+    // A Node puts a path together before it looks; a shell looks in every folder on the way.
+    for (const [first, second, gone] of [['node', 'never/../line', false], ['node', 'never/../line.js', false], ['node', 'never/../gone', true], ['bash', 'never/../line.js', !WIN]] as const) {
       expect(plainlyGone(first, at(second)), `${first} ${second}`).toBe(gone);
     }
   });
@@ -1242,6 +1283,12 @@ describe('Codex CLI', () => {
     put(again, '');
     expect((await rows()).codex).toMatchObject({ status: 'warn', message: 'the footer runs another Claudinho than this one' });
   });
+  it('a file is told by its number on its own disk; one that has none is not told so', () => {
+    expect(oneFile({ dev: 1n, ino: 7n }, { dev: 1n, ino: 7n })).toBe(true);
+    expect(oneFile({ dev: 1n, ino: 7n }, { dev: 2n, ino: 7n })).toBe(false);
+    expect(oneFile({ dev: 1n, ino: 7n }, { dev: 1n, ino: 8n })).toBe(false);
+    expect(oneFile({ dev: 1n, ino: 0n }, { dev: 1n, ino: 0n })).toBeUndefined();
+  });
   it.runIf(process.platform === 'darwin')('nor does the data volume\u2019s own spelling of it make it another one', async () => {
     const [script = ''] = registered().args;
     const other = `/System/Volumes/Data${script}`;
@@ -1294,7 +1341,7 @@ describe('Codex CLI', () => {
     expect((await rows()).codex).toMatchObject({ status: 'warn', message: 'Codex gave no usable answer, so its footer was not checked' });
     const close = vi.fn(async () => {});
     rpc.open.mockResolvedValue({ request: vi.fn(async () => { throw new Error('x'); }), close, info: {} });
-    expect((await rows()).codex?.status).toBe('warn');
+    expect((await rows()).codex).toMatchObject({ status: 'warn', message: 'Codex gave no usable answer, so its footer was not checked' });
     expect(close).toHaveBeenCalledTimes(1);
     rpc.open.mockResolvedValue({ request: vi.fn(async () => ({})), close, info: {} });
     expect((await rows()).codex?.status).toBe('warn');
@@ -1432,10 +1479,13 @@ describe('the whole of it', () => {
       }
     }
     // A letter that is two in the other case.
-    for (const [name, other] of [['Wei\u00DF', 'WEISS'], ['WEISS', 'wei\u00DF'], ['\u0130pek', 'i\u0307pek'], ['\uFB01n', 'FIN']] as const) {
+    for (const [name, other] of [['Wei\u00DF', 'WEISS'], ['WEISS', 'wei\u00DF'], ['\u0130pek', 'i\u0307pek'], ['\uFB01n', 'FIN'], ['Wei\u00DF', 'WEI\u1E9E'], ['WEISS', 'wei\u1E9E'], ['\u03A3\u03AF\u03C3\u03C5\u03C2', '\u03C3\u03AF\u03C3\u03C5\u03C3']] as const) {
       process.env.HOME = process.env.USERPROFILE = join(root, name);
       expect(tilde(join(root, other, 'x')), name).toBe('…/x');
       expect(tilde(join(root, other)), name).toBe('…');
+      expect(tilde(join('/mnt', other, 'x')), name).toBe('…/x');
+      // Written again inside itself, in that case or its own.
+      for (const again of [name, other]) expect(tilde(join(root, name, 'copy', root, again, 'x')), `${name} ${again}`).toBe('…/x');
     }
     // The text is wrapped at any space, and joined again with a plain one.
     process.env.HOME = process.env.USERPROFILE = join(root, 'Jane Doe');

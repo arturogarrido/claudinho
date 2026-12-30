@@ -279,8 +279,26 @@ describe('initPlugin: removes exactly the entries init claude writes, keeps ever
       const res = initPlugin({ path });
       expect(res.action, JSON.stringify(own)).toBe('already');
       expect(readFileSync(path, 'utf8')).toBe(before);
-      expect(res.message).toContain(`\n  ${[own.command, ...('args' in own ? (own.args ?? []) : [])].join(' ')}\n`);
+      // Its `args` are the user's own, and are not said.
+      expect(res.message).toContain(`\n  ${own.command}${'args' in own ? ' (with its args)' : ''}\n`);
+      expect(res.message).not.toContain('/x/claudinho');
       expect(res.message).toContain('\n  claudinho prompt\n');
+    }
+  });
+
+  it('`init claude` after it writes the entries again, beside one that only holds their text', () => {
+    for (const own of [{ type: 'command', command: 'claudinho hook', args: [] }, { type: 'prompt', command: 'claudinho hook' }, { command: 'claudinho hook' }]) {
+      const kept = [{ hooks: [own] }];
+      writeFileSync(path, JSON.stringify({ statusLine: { type: 'prompt', command: 'claudinho prompt' }, hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'claudinho hook' }, own] }] } }));
+      expect(initPlugin({ path }).action).toBe('written');
+      expect(JSON.parse(readFileSync(path, 'utf8')).hooks.UserPromptSubmit).toEqual(kept);
+      expect(initHook({ path }).action, JSON.stringify(own)).toBe('written');
+      expect(initStatusline({ path }).action).toBe('written');
+      expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({
+        statusLine: { type: 'command', command: 'claudinho prompt' },
+        hooks: { UserPromptSubmit: [...kept, { hooks: [{ type: 'command', command: 'claudinho hook' }] }] },
+      });
+      expect([initHook({ path }).action, initStatusline({ path }).action]).toEqual(['already', 'already']);
     }
   });
 

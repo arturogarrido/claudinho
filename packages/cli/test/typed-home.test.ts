@@ -8,11 +8,14 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('node:child_process', async (original) => ({ ...(await original<typeof import('node:child_process')>()), spawn: vi.fn(() => ({ unref: vi.fn(), on: vi.fn() })) }));
+import { spawn } from 'node:child_process';
 import { InputError } from '../src/commands';
 import { typedArgs } from '../src/options';
 import { buildProgram, fail } from '../src/program';
 
-const ENV = ['HOME', 'USERPROFILE', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'CLAUDINHO_COMPETITION', 'CLAUDINHO_TEAM', 'CLAUDINHO_LANG', 'CLAUDINHO_TZ', 'CLAUDINHO_SOURCE', 'CLAUDINHO_FLAVOR'] as const;
+const ENV = ['HOME', 'USERPROFILE', 'PATH', 'CODEX_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'CLAUDINHO_COMPETITION', 'CLAUDINHO_TEAM', 'CLAUDINHO_LANG', 'CLAUDINHO_TZ', 'CLAUDINHO_SOURCE', 'CLAUDINHO_FLAVOR'] as const;
 const before: Record<string, string | undefined> = {};
 const USER = 'arturo-home';
 let root: string;
@@ -27,7 +30,9 @@ beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'claudinho-typed-home-')));
   home = join(root, USER);
   mkdirSync(home);
-  Object.assign(process.env, { HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, '.config'), XDG_CACHE_HOME: join(home, '.cache'), CLAUDINHO_LANG: 'en' });
+  // No program of this machine is found, and none is started.
+  Object.assign(process.env, { PATH: join(root, 'bin'), HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, '.config'), XDG_CACHE_HOME: join(home, '.cache'), CLAUDINHO_LANG: 'en' });
+  vi.mocked(spawn).mockClear();
   said = '';
   const write = (text: unknown): boolean => {
     said += String(text);
@@ -144,7 +149,7 @@ describe('a command that repeats what was typed says the home folder as `~`', ()
     const event = { id: '760999', date: day, season: { slug: 'regular-season' }, status: { type: { name: 'STATUS_SCHEDULED', state: 'pre' }, period: 0 }, competitions: [{ competitors: [side('359', 'ARS', 'Arsenal', 'home'), side('363', 'CHE', 'Chelsea', 'away')] }] };
     const refused = { ...event, id: '761000', status: { type: { name: 'STATUS_NEW', state: 'limbo' } } };
     const stats = ['rank', 'gamesPlayed', 'wins', 'ties', 'losses', 'pointsFor', 'pointsAgainst', 'pointDifferential', 'points'].map((name) => ({ name, value: name === 'rank' ? 1 : 0 }));
-    const table = { children: [{ name: 'Premier League', standings: { entries: [side('359', 'ARS', 'Arsenal'), side('363', 'CHE', 'Chelsea')].map((entry) => ({ ...entry, stats })) } }] };
+    const table = { children: [{ name: '2026-27 English Premier League', standings: { entries: [side('359', 'ARS', 'Arsenal'), side('363', 'CHE', 'Chelsea')].map((entry, i) => ({ ...entry, stats: stats.map((stat) => (stat.name === 'rank' ? { ...stat, value: i + 1 } : stat)) })) } }] };
     const season = { year: 2026, displayName: '2026-27 English Premier League', startDate: '2020-08-01T04:00Z', endDate: '2090-06-01T03:59Z' };
     const teams = (slug: string) => ({ sports: [{ slug: 'soccer', leagues: [{ slug, teams: [side('359', 'ARS', 'Arsenal'), side('363', 'CHE', 'Chelsea')] }] }] });
     const seen = new Set<string>();
