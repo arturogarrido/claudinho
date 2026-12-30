@@ -9,12 +9,15 @@
  *   - a standings document states no slug. Its root `uid` is `s:600~l:<n>`
  *     (soccer, league n), and n is a written fact of the competition
  *     (`LEAGUE_NUMBER`). For a slug with no written number the most that can be
- *     shown is that n is a league's and no written competition's.
+ *     shown is that n is a league's and no written competition's. A name that is
+ *     no slug (`custom`: an adapter told only a base URL that ends in none) has
+ *     no standings of its own.
  *
  * The league an event or a child table repeats in its own `uid` is not read:
  * the answer's is what the request is compared with.
  */
 import { LEAGUE_NUMBER } from '../kinds';
+import { isSlug } from '../supported';
 
 /** The one element of a list that holds exactly one; nothing for any other value. */
 export function onlyOne(list: unknown): Record<string, unknown> | undefined {
@@ -37,6 +40,7 @@ const LEAGUE_UID = /^s:600~l:([1-9][0-9]{0,14})$/;
 export function isStandingsUidOf(uid: unknown, competition: string): boolean {
   if (typeof uid !== 'string') return false;
   if (Object.hasOwn(LEAGUE_NUMBER, competition)) return uid === `s:600~l:${LEAGUE_NUMBER[competition]}`;
+  if (!isSlug(competition)) return false;
   const stated = LEAGUE_UID.exec(uid)?.[1];
   return stated !== undefined && !WRITTEN_NUMBERS.has(Number(stated));
 }

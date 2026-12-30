@@ -224,6 +224,17 @@ describe('the team list question: what `next` and `follow --team` ask after a mi
     }
   });
 
+  it('a list of another competition, or of none it names: the row says what it named', async () => {
+    for (const [slug, said] of [['esp.1', 'naming the league "esp.1", not eng.1'], [undefined, 'naming the league nothing, not eng.1']] as const) {
+      const r = await run(withList(() => json({ sports: [{ slug: 'soccer', leagues: [{ slug, teams: [] }] }] })));
+      expect(row(r)?.verdict).toBe('changed');
+      expect(row(r)?.detail).toContain(said);
+    }
+    // Its own list, refused for another reason, is not said to be another's.
+    const own = await run(withList(() => json({ sports: [{ slug: 'soccer', leagues: [{ slug: 'eng.1', teams: 'nope' }] }] })));
+    expect(row(own)?.detail).not.toContain('naming the league');
+  });
+
   it('a bad list beside one that could not be seen is still red, and the row names the list', async () => {
     const r = await run(withList((url) => (url.includes('season=') ? json({}, 503) : json({ sports: [] }))));
     expect(row(r)?.verdict).toBe('changed');
@@ -968,7 +979,7 @@ describe('found in review: every table shape, every row, every value', () => {
 
   it('a table whose rows are not a list is red, not "no table"', async () => {
     expect((await standingsCase(table({ 0: row() }))).verdict).toBe('changed');
-    expect((await standingsCase({ children: { 0: {} } })).verdict).toBe('changed');
+    expect(await standingsCase({ children: { 0: {} } })).toMatchObject({ verdict: 'changed', detail: '`children` is not a list' });
   });
 
   it('and it is red beside a healthy sibling too: a readable table does not excuse an unreadable one', async () => {
@@ -1601,6 +1612,12 @@ describe('an answer that is another league’s is a finding, and the row says wh
     const r = await run((url) => (isList(url) || url.includes('/standings') ? healthy(url) : board(url, { slug: 'esp.1', uid: 's:600~l:740' })));
     expect(verdicts(r)).toEqual({ live: 'changed', day: 'changed', window: 'changed', discovery: 'changed', standings: 'ok', teams: 'ok' });
     for (const request of ['live', 'day', 'window', 'discovery']) expect(rowOf(r, request)?.detail, request).toContain('names the league "esp.1", not eng.1');
+  });
+
+  it('a league that is null is a finding like any other, and the run goes on', async () => {
+    const r = await run((url) => (isList(url) || url.includes('/standings') ? healthy(url) : json({ ...scoreboard(url), leagues: [null] })));
+    expect(rowOf(r, 'live')).toMatchObject({ verdict: 'changed', detail: expect.stringContaining('names the league nothing, not eng.1') });
+    expect(rowOf(r, 'teams')?.verdict).toBe('ok');
   });
 
   it('a scoreboard that names no league, or several', async () => {

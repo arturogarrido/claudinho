@@ -103,6 +103,16 @@ describe('a scoreboard that is another league’s', () => {
     }
   });
 
+  it('a body that is no object at all is the same refusal, never another error', async () => {
+    for (const body of [null, 7, 'eng.1', []]) {
+      const answer = () =>
+        new EspnAdapter({ competition: 'eng.1', enrichGroups: false, fetchImpl: (async () => new Response(JSON.stringify(body))) as unknown as typeof fetch });
+      await refusal(answer().fetchByDate('2026-12-30'));
+      await refusal(answer().fetchStandings());
+      await refusal(answer().fetchTeams());
+    }
+  });
+
   it('its own is read, for every supported competition, the friendlies and a slug the table does not hold', async () => {
     for (const slug of [...SUPPORTED.map((e) => e.slug), 'fifa.friendly', 'esp.copa_del_rey']) {
       const day = await served(slug, { board: scoreboard(of(slug)), standings: { uid: leagueUid(slug), children: [] } }).fetchByDate('2026-12-30');
@@ -159,10 +169,10 @@ describe('a standings answer that is another league’s', () => {
     expect(await group(leagueUid('eng.1'))).toBeUndefined();
   });
 
-  it('a slug the table does not hold: a league’s uid that is no supported competition’s, the most that can be shown', async () => {
+  it('a slug the table does not hold: a league’s uid that is no written competition’s, the most that can be shown', async () => {
     const { uid: _uid, ...rest } = recorded('fifa.cwc');
     expect((await served('esp.copa_del_rey', { standings: { ...rest, uid: 's:600~l:3951' } }).fetchStandings()).length).toBeGreaterThan(0);
-    for (const bad of [undefined, 's:600~l:740', 's:600~l:3922', 's:600~l:0', 's:600~l:', 's:600~l:3951~g:1', 's:1~l:3951', 's:600~l:3951\n']) {
+    for (const bad of [undefined, 's:600~l:740', 's:600~l:3922', 's:600~l:0', 's:600~l:', 's:600~l:3951~g:1', 's:1~l:3951', 's:600~l:3951\n', 'xs:600~l:3951', `s:600~l:${'9'.repeat(16)}`]) {
       await refusal(served('esp.copa_del_rey', { standings: { ...rest, uid: bad } }).fetchStandings());
     }
   });
@@ -184,6 +194,28 @@ describe('a standings answer that is another league’s', () => {
     const { uid: _uid, ...rest } = recorded('eng.1');
     expect(parseEspnStandings(rest, 'league').items).toHaveLength(1);
     expect(parseEspnStandings(rest, 'league', undefined, 'eng.1')).toMatchObject({ items: [], complete: false, inventory: 'incomplete' });
+  });
+});
+
+describe('an adapter told only a base URL', () => {
+  const on = (base: string) => {
+    const fetchImpl = (async (input: unknown) =>
+      new Response(JSON.stringify(String(input).includes('/standings') ? recorded('fifa.cwc') : scoreboard(of('fifa.cwc'))))) as unknown as typeof fetch;
+    return new EspnAdapter({ baseUrl: base, fetchImpl, now: () => NOW.getTime() });
+  };
+
+  it('reads the answers of the slug the base ends in, and none where it ends in no slug', async () => {
+    expect((await on('https://example.test/soccer/fifa.cwc').fetchStandings()).length).toBeGreaterThan(0);
+    expect(await on('https://example.test/soccer/fifa.cwc').fetchByDate('2026-12-30')).toHaveLength(1);
+    for (const base of ['https://example.test/soccer/fifa.cwc/!', 'https://example.test/soccer/v2']) {
+      await refusal(on(base).fetchStandings());
+      await refusal(on(base).fetchByDate('2026-12-30'));
+    }
+  });
+  it('and a league no row names is not a way in: the base ends in no slug', async () => {
+    const fetchImpl = (async () => new Response(JSON.stringify({ ...recorded('fifa.cwc'), uid: 's:600~l:3951' }))) as unknown as typeof fetch;
+    await refusal(new EspnAdapter({ baseUrl: 'https://example.test/soccer/fifa.cwc/!', fetchImpl }).fetchStandings());
+    expect((await new EspnAdapter({ baseUrl: 'https://example.test/soccer/esp.copa_del_rey', fetchImpl }).fetchStandings()).length).toBeGreaterThan(0);
   });
 });
 

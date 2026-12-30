@@ -163,8 +163,8 @@ a claim we cannot make.
   table. A transport/JSON failure, an unreadable envelope, or a non-empty provider list with no
   usable records still throws and reaches the domain's degraded fallback. An answer that names
   another league than the one asked, or none, is an unreadable envelope: a scoreboard and a team
-  list state the league's slug, a standings document its number (for a slug outside the supported
-  set, only that the number is no supported competition's can be checked); test:
+  list state the league's slug, a standings document its number (for a slug whose number
+  Claudinho has not written down, only that it is no other competition's written number can be checked); test:
   `core/test/other-league.test.ts`. (A team list, asked after
   the table and the fixtures, is the exception: a name that needs the list is then not settled, and the lookup says so.) One stated exception,
   in standings: a payload that holds tables the parser did not inspect (more than 64 children,

@@ -3,10 +3,10 @@
  * answers for, one row each, and every written fact about a competition that
  * the rest of the code reads (the names a person may type for it, its teams'
  * kind, its own kind, a league's season name, its standings shape, what
- * `bracket` and the market sidecar offer, how often it has an edition). Every
- * other table derives from this one
+ * `bracket` and the market sidecar offer, how often it has an edition, its
+ * league number at the provider). Every other table derives from this one
  * ({@link deriveTables}): `TEAM_KIND`, `COMPETITION_KIND`, `SEASON_SLUG`,
- * `STANDINGS_SHAPE` (`kinds.ts`), `NO_BRACKET` (`competition.ts`),
+ * `STANDINGS_SHAPE`, `LEAGUE_NUMBER` (`kinds.ts`), `NO_BRACKET` (`competition.ts`),
  * `MARKET_COMPETITIONS` (`markets/provider.ts`); `bracketCapability`, the
  * canary's competitions and cadences and the README matrix read the rows.
  * Adding a competition is one row here plus its fixtures; nothing else in the
@@ -355,6 +355,8 @@ export function entryOf(
 const RAW_SLUG = /^[a-z0-9_]+(\.[a-z0-9_]+)+$/;
 /** The longest raw slug believed, in UTF-16 units. */
 const MAX_SLUG_UNITS = 64;
+/** Whether a value has a raw slug's form (a row's slug has it too); the length is looked at first. */
+export const isSlug = (value: string): boolean => value.length <= MAX_SLUG_UNITS && RAW_SLUG.test(value);
 
 /**
  * What ONE value names, by the grammar every source of a selection shares
@@ -388,7 +390,7 @@ export function competitionValue(
   const row = table.find((e) => e.alias === value) ?? entryOf(value, table);
   if (row) return { row };
   if (value.includes('.')) {
-    return value.length <= MAX_SLUG_UNITS && RAW_SLUG.test(value) ? { raw: value } : undefined;
+    return isSlug(value) ? { raw: value } : undefined;
   }
   const key = nameKey(value);
   if (key === undefined) return undefined;

@@ -24,9 +24,11 @@
  * not give (which statistic a row lost, which team has no id); the verdict on
  * whether the tables were read is the parser's, for every competition.
  *
- * Every answer must be the competition's own: a scoreboard's one league by its
- * slug and by its `uid`, a standings document by its `uid`, against the row's
- * `leagueNumber`. The product refuses an answer that is not.
+ * Every answer must be the competition's own, by what the product compares and
+ * refuses: the slug of a scoreboard's and of a team list's one league, and the
+ * `uid` of a standings document, against the row's `leagueNumber`. The canary
+ * alone also compares the `uid` of a scoreboard's league with that number: the
+ * product reads a scoreboard whose slug is right whatever number it states.
  *
  * Which competitions: the supported table, core's (`core.SUPPORTED`, the one
  * table every written fact of a competition derives from), every row in its
@@ -501,7 +503,10 @@ async function servedLists(core, competition, served, which) {
       failure = e;
     }
     if (!Array.isArray(teams)) {
-      return { problem: `the adapter refused what was served (${failure?.message ?? 'no reason given'})${which(part)}` };
+      // The adapter refuses another league's list; the row says whose it is.
+      const stated = part.json?.sports?.[0]?.leagues?.[0]?.slug;
+      const named = stated === competition ? '' : `, naming the league ${shown(stated)}, not ${competition}`;
+      return { problem: `the adapter refused what was served (${failure?.message ?? 'no reason given'})${named}${which(part)}` };
     }
     if (core.fetchMeta(teams)?.complete !== true) {
       return { problem: `the adapter could not read every team (${teams.length} read)${which(part)}` };
