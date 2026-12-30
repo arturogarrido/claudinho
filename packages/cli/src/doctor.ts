@@ -18,9 +18,7 @@
  * running editor sees.
  *
  * What it prints is meant to be pasted in an issue: the home folder prints as
- * `~`, and of an editor's settings nothing is printed but where they are and
- * the path of what runs Claudinho (a file whose own path names it, or the Node
- * and the provider's file of a Codex footer in the form setup writes).
+ * `~`, and of an editor's settings nothing is printed but where they are.
  */
 import { accessSync, constants, existsSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -127,13 +125,15 @@ export function tilde(text: string): string {
     const spelled = h.split(/[\\/]+/).filter((part, i) => i === 0 || part).map(literal).join('[\\\\/]+(?:\\.[\\\\/]+)*');
     said = said.replace(new RegExp(`(?<![^\\s"'\`=:,;(])${spelled}(?![\\p{L}\\p{M}\\p{N}_.-])`, 'giu'), '~');
   }
-  // Inside the home folder a folder of that name is no person's (nvm's `node`), unless `..` leads out of it, or more
-  // than the one path is there.
-  if (homes.length === 0 || (/^~([\\/]|$)/.test(said) && !/\s|[\\/]\.\.([\\/]|$)/.test(said))) return said;
-  const person = new RegExp(`(?<![\\p{L}\\p{N}])(${homes.map((h) => literal(basename(h))).join('|')})(?![\\p{L}\\p{N}])`, 'iu');
-  if (!person.test(said)) return said;
+  // Inside the home folder a folder of that name is no person's (nvm's `node`), unless `..` leads out of it, or a mark
+  // that can part two paths is there.
+  if (homes.length === 0 || (/^~([\\/][\p{L}\p{M}\p{N}_.\\/-]*)?$/u.test(said) && !/[\\/]\.\.([\\/]|$)/.test(said))) return said;
+  // In one letter case, by way of the other: `ß` is `SS` there.
+  const fold = (raw: string): string => raw.toUpperCase().toLowerCase().normalize('NFC');
+  const person = new RegExp(`(?<![\\p{L}\\p{N}])(${homes.map((h) => literal(fold(basename(h)))).join('|')})(?![\\p{L}\\p{N}])`, 'u');
+  if (!person.test(fold(said))) return said;
   const last = said.split(/[\\/]+/).at(-1) ?? '';
-  return person.test(last) ? '…' : `…/${last}`;
+  return person.test(fold(last)) ? '…' : `…/${last}`;
 }
 
 /** A path as a person reads it. */
