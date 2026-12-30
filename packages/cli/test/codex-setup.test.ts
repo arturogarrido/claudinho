@@ -415,7 +415,7 @@ describe("a file Codex's own editor would leave unreadable: a table written inli
     ['a comment above it, after a text of many lines that looks like a header', `developer_instructions = """\n[IMPORTANT] be brief\n"""\n# the footer\nmcp_servers.claudinho-footer = ${INLINE}\n`],
     ['a comment above it, after one in single quotes', `notes = '''\n[a]\nit's \\'''\n# the footer\nmcp_servers.claudinho-footer = ${INLINE}\n`],
     ['a comment above it, after a text that ends in a quote and holds escaped ones', `notes = """\\""" [a]\n[b]\n"quoted""""\n# the footer\nmcp_servers.claudinho-footer = ${INLINE}\n`],
-    ['a comment above it, after a text with an escaped quote', `notes = "a \\" [x]"\n# the footer\nmcp_servers.claudinho-footer = ${INLINE}\nlast = "\\""\n`],
+    ['a comment above it, after a text with an escaped quote', `notes = "a \\" [x"\n# the footer\nmcp_servers.claudinho-footer = ${INLINE}\nlast = "\\""\n`],
     ['a comment above it, after a list over many lines', `[mcp_servers]\nother.args = [ # [x]\n  ["]"],\n  ['[']\n]\n# the footer\nclaudinho-footer = ${INLINE}\n`],
     ['a comment above it, and a key with escapes', `# the footer\nmcp_servers."claudinho\\u002dfooter" = ${INLINE}\n`],
     ['a comment above it, itself over many lines', `[mcp_servers]\n# the footer\nclaudinho-footer = {\n  command = "/old/bin/node",\n  args = ["/old/cli/dist/codex-footer.js"],\n}\n`],
