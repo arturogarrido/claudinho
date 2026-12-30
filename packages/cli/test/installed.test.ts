@@ -5,6 +5,7 @@
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('node:child_process', async (original) => {
   const real = await original<typeof import('node:child_process')>();
@@ -39,13 +40,17 @@ describe('askVersion', () => {
     expect(await ask(installed("console.log(process.argv.slice(2).join(' ') === '--version' ? '0.11.2' : '9.9.9')"))).toEqual({ version: '0.11.2' });
     expect(await ask(installed("console.log('0.20.0-rc.1')"))).toEqual({ version: '0.20.0-rc.1' });
     expect(await ask(installed("process.stdout.write('0.19.0')"))).toEqual({ version: '0.19.0' });
+    // Its environment is this one's: Volta finds what it runs by it.
+    vi.stubEnv('VOLTA_HOME', root);
+    expect(await ask(installed("console.log(process.env.VOLTA_HOME ? '0.19.0' : '')"))).toEqual({ version: '0.19.0' });
+    vi.unstubAllEnvs();
     expect(await ask(installed("console.log('a wrapper says hello'); console.log('0.19.0')"))).toEqual({ version: '0.19.0' });
   });
   it.each(['a b', '100%Dev', '%PATH%', 'Apps$', "o'neil", 'a&b', 'a(x)', 'a^b!'])('in a folder named %s', async (folder) => {
     expect(await ask(installed("console.log('0.19.0')", folder))).toEqual({ version: '0.19.0' });
   });
   it('one that ends without a version has failed: its package is gone, or it is another program', async () => {
-    for (const script of ["require('./gone.cjs')", 'process.exit(1)', '', "console.log('hello')", "console.log('version 1')", "console.error('0.19.0')"]) expect(await ask(installed(script)), script).toBe('failed');
+    for (const script of ["require('./gone.cjs')", 'process.exit(1)', '', "console.log('hello')", "console.log('version 1')", "console.log('node 22.1.0')", "console.error('0.19.0')", "console.log('0.19.0'); process.exitCode = 3"]) expect(await ask(installed(script)), script).toBe('failed');
   });
   it.skipIf(WIN)('nor does one whose Node is not found, or that is nothing to run', async () => {
     const path = installed("console.log('0.19.0')");
@@ -53,6 +58,8 @@ describe('askVersion', () => {
     writeFileSync(path, '#!/gone/node\n');
     expect(await ask(path)).toBe('failed');
     expect(await ask(join(root, 'gone'))).toBe('failed');
+    chmodSync(path, 0o644);
+    expect(await ask(path)).toBe('failed');
   });
   it.skipIf(WIN)('a script with no first line is run by a shell alone: it is not judged', async () => {
     const path = installed('');
@@ -66,6 +73,24 @@ describe('askVersion', () => {
     expect(await ask(installed("setInterval(() => process.stdout.write('x'.repeat(65536)), 1)"))).toBe('failed');
     expect(await ask(installed("require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { stdio: 'inherit' }).unref(); console.log('0.19.0')"))).toEqual({ version: '0.19.0' });
   }, 15_000);
+  it('what it printed can arrive after it ended; once its output is closed nothing more is waited for', async () => {
+    vi.useFakeTimers();
+    try {
+      for (const ends of [['exit'], ['exit', 'close']]) {
+        const child = Object.assign(new EventEmitter(), { kill: vi.fn(), stdout: new PassThrough() });
+        vi.mocked(spawn).mockReturnValueOnce(child as never);
+        const answer = askVersion('/x/claudinho', []);
+        child.emit('exit', 0);
+        child.stdout.write('0.19.0\n');
+        await vi.advanceTimersByTimeAsync(0);
+        if (ends.includes('close')) child.emit('close', 0);
+        else await vi.advanceTimersByTimeAsync(1000);
+        expect(await answer).toEqual({ version: '0.19.0' });
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it('a system that starts no program now says nothing of this one', async () => {
     // With no file left to open, Node gives a child with no output at all; another refusal, it throws.
     const child = Object.assign(new EventEmitter(), { kill: vi.fn() });
@@ -73,6 +98,11 @@ describe('askVersion', () => {
     const answer = askVersion('/x/claudinho', []);
     child.emit('error', Object.assign(new Error('x'), { code: 'EMFILE' }));
     expect(await answer).toBe('unknown');
+    const other = Object.assign(new EventEmitter(), { kill: vi.fn(), stdout: new PassThrough() });
+    vi.mocked(spawn).mockReturnValueOnce(other as never);
+    const refused = askVersion('/x/claudinho', []);
+    other.emit('error', Object.assign(new Error('x'), { code: 'EAGAIN' }));
+    expect(await refused).toBe('unknown');
     vi.mocked(spawn).mockImplementationOnce(() => {
       throw new Error('spawn UNKNOWN');
     });

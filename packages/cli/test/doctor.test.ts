@@ -424,6 +424,9 @@ describe('Following', () => {
       process.env.XDG_CONFIG_HOME = at.slice(2);
       expect((await rows()).following?.fix).toBe(unset('XDG_CONFIG_HOME'));
     }
+    // A drive that is not there.
+    process.env.XDG_CONFIG_HOME = `${[...'QRTUVWXYZ'].find((drive) => !existsSync(`${drive}:\\`))}:\\config`;
+    expect((await rows()).following?.fix).toBe(unset('XDG_CONFIG_HOME'));
     delete process.env.XDG_CONFIG_HOME;
     delete process.env.XDG_CACHE_HOME;
     expect(await rows()).toMatchObject({ following: { status: 'off' }, scores: { status: 'off' } });
@@ -949,6 +952,14 @@ describe('Claude Code', () => {
       cursor: { status: 'off', fix: by ? `${by} @claudinho/cli@latest (then: claudinho init cursor)` : `${text}, then run: claudinho init cursor` },
     });
   });
+  it('a home folder named like an installer names none', async () => {
+    home = process.env.HOME = process.env.USERPROFILE = join(root, 'pnpm', 'yarn');
+    program('claudinho', join(home, 'tools'));
+    process.env.PATH = join(home, 'tools');
+    claudeSettings({ enabledPlugins: PLUGIN });
+    installed.ask.mockResolvedValue({ version: '0.11.2' });
+    expect((await rows()).claude?.fix).toBe('install @claudinho/cli@latest again with what installed it');
+  });
   it('npm on Windows leaves its package beside its shim, wherever that is', async () => {
     program('claudinho');
     put(join(bin, 'node_modules', '@claudinho', 'cli', 'package.json'), '{}');
@@ -999,6 +1010,15 @@ describe('Claude Code', () => {
     installed.ask.mockImplementation(async (_path: string, folders: string[]) => (folders.includes(join(home, '.volta', 'bin')) ? { version: '0.19.0' } : 'failed'));
     expect((await rows()).claude?.status).toBe('ok');
     expect(installed.ask.mock.calls.map(([at]) => at)).toEqual([path, path]);
+    // Off this PATH, nothing is typed with it.
+    rmSync(path);
+    program('claudinho', join(home, '.volta', 'bin'));
+    installed.ask.mockResolvedValue('unknown');
+    expect((await rows()).claude).toMatchObject({ status: 'warn', fix: 'npx -y @claudinho/cli doctor' });
+    // The first one found is the one it runs, whatever works after it.
+    program('claudinho');
+    installed.ask.mockImplementation(async (at: string) => (at === path ? 'failed' : { version: '0.19.0' }));
+    expect((await rows()).claude?.status).toBe('fail');
     // An editor's own line has this PATH alone.
     claudeSettings({ statusLine: STATUS, hooks: HOOK });
     expect((await rows()).claude?.status).toBe('fail');
@@ -1023,7 +1043,17 @@ describe('Claude Code', () => {
     for (const answer of ['failed', 'unknown'] as const) {
       installed.ask.mockResolvedValue(answer);
       expect((await rows()).codex?.status, answer).toBe('warn');
+      expect((await rows()).codex?.fix, answer).toContain(answer === 'failed' ? 'npx -y @claudinho/cli init codex' : 'claudinho init codex');
     }
+    rmSync(join(root, 'far', 'cli', 'package.json')); // two versions nobody knows are not one
+    expect((await rows()).codex?.status).toBe('warn');
+    if (WIN) return;
+    installed.ask.mockResolvedValue({ version: '0.19.0' });
+    manifest('@claudinho/cli', '0.19.0');
+    mkdirSync(join(root, 'far', 'links'));
+    symlinkSync(footer, join(root, 'far', 'links', 'codex-footer.js'));
+    codex({ ...registered(), args: [join(root, 'far', 'links', 'codex-footer.js')] });
+    expect((await rows()).codex?.status).toBe('ok');
   });
   it('a plugin turned off is not on, and another program’s status line is not ours', async () => {
     program('claudinho');
