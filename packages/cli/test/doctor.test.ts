@@ -1542,6 +1542,15 @@ describe('Codex CLI', () => {
     expect((await rows()).codex?.status).toBe('ok');
     expect(installed.registration, 'only where something is to be completed').not.toHaveBeenCalled();
   });
+  it('an older installed one is updated first, which can move it (pnpm keeps a folder a version): its entry goes too', async () => {
+    installed.ask.mockResolvedValue({ version: '0.18.0' });
+    put(join(bin, 'node_modules', '@claudinho', 'cli', 'package.json'), '{}');
+    for (const own of [{ enabled: false }, { disabled_tools: ['football_footer'] }]) {
+      codex({ ...registered(), ...own });
+      expect((await rows()).codex?.fix, JSON.stringify(own)).toMatch(/^delete the claudinho-footer entry in .*, then run: npm i -g @claudinho\/cli@latest \(then: claudinho init codex\)$/);
+    }
+    expect(installed.registration).not.toHaveBeenCalled();
+  });
   it('what the user added to an entry is not lost without a word: its names, never its values', async () => {
     installed.registration.mockResolvedValue(undefined);
     const note = `delete the claudinho-footer entry in ${join('~', '.codex', 'config.toml')} (note first what you added to it), then run: `;
