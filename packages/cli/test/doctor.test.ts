@@ -1491,7 +1491,7 @@ describe('the whole of it', () => {
     // A letter that is two in the other case.
     for (const [name, other] of [['Wei\u00DF', 'WEISS'], ['WEISS', 'wei\u00DF'], ['\u0130pek', 'i\u0307pek'], ['\uFB01n', 'FIN'], ['Wei\u00DF', 'WEI\u1E9E'], ['WEISS', 'wei\u1E9E'], ['\u03A3\u03AF\u03C3\u03C5\u03C2', '\u03C3\u03AF\u03C3\u03C5\u03C3']] as const) {
       process.env.HOME = process.env.USERPROFILE = join(root, name);
-      expect(tilde(join(root, other, 'x')), name).toMatch(/^[~…]\/x$/);
+      expect(tilde(join(root, other, 'x')), name).toMatch(/^[~…][\\/]x$/);
       expect(tilde(join(root, other)), name).toMatch(/^[~…]$/);
       expect(tilde(join('/mnt', other, 'x')), name).toBe('…/x');
       expect(tilde(join('/mnt', `${other}.bak`, 'x')), name).toBe('…/x');
