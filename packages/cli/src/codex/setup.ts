@@ -7,7 +7,7 @@ import { askFooter, CLI_PACKAGE, installAgain, isTemporary, ownVersion, packageO
 import { lookAtSmallFile, usable } from '../paths';
 import { inlineTables } from './form';
 import { CodexRejected, openCodexRpc, REPLY_BYTES, REPLY_LIMIT, ReplyTooLarge, type CodexRequest } from './rpc';
-import { AGAIN, inspectCommand, sameHome, WITH_PRINT, WITHOUT_PRINT } from './typed';
+import { AGAIN, inspectCommand, sameHome, WITHOUT_PRINT, withPrint } from './typed';
 
 export const CODEX_ENV = [
   'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'APPDATA', 'LOCALAPPDATA', 'USERPROFILE',
@@ -47,7 +47,7 @@ const MIN_CODEX: readonly [number, number, number] = [0, 171, 0];
 export const WRITE_HEADROOM = 256 * 1024;
 /** The install refusal: the rule it applied, from the reply's counted bytes (rounded up to KiB) and the two bounds. */
 const tooLarge = (bytes: number): string =>
-  `Nothing was changed: the config Codex returned is ${Math.ceil(bytes / 1024)} KiB, and setup keeps ${WRITE_HEADROOM / 1024} KiB free under its ${REPLY_LIMIT / 1024 / 1024} MiB read limit so it can read its own write back. ${WITH_PRINT}, prints the entry to write by hand.`;
+  `Nothing was changed: the config Codex returned is ${Math.ceil(bytes / 1024)} KiB, and setup keeps ${WRITE_HEADROOM / 1024} KiB free under its ${REPLY_LIMIT / 1024 / 1024} MiB read limit so it can read its own write back. ${withPrint()}, prints the entry to write by hand.`;
 /** The refusal of a copy, or a Node, that is gone, or may be, once npx or the like has run it: the entry it would take over outlives it. */
 const temporary = (): string => `Nothing was changed: the Codex footer is registered to another copy of Claudinho, and this one is temporary (npx, or the like, runs it once). Install it first, npm i -g ${CLI_PACKAGE}, then run: claudinho init codex${sameHome()}`;
 /** The refusal of a Node that is: the copy is installed, and installing it again would change nothing. */
@@ -61,7 +61,7 @@ const notWhole = (script: string): string => {
 /** The refusal where they said nothing in the time they have: an entry that works is not changed for one nobody saw start. */
 const UNANSWERED = `Nothing was changed: the footer of this copy of Claudinho did not answer in time, so setup does not know that it starts. To try once more, ${AGAIN}.`;
 /** The refusal of a file that cannot be looked at (`./form`): what Codex's editor would do to it is not known. */
-const UNSEEN = `Nothing was changed: setup could not look at the whole Codex config file (it reads up to ${REPLY_LIMIT / 1024 / 1024} MiB). ${WITH_PRINT}, prints the manual steps.`;
+const unseen = (): string => `Nothing was changed: setup could not look at the whole Codex config file (it reads up to ${REPLY_LIMIT / 1024 / 1024} MiB). ${withPrint()}, prints the manual steps.`;
 /** The refusal where Codex's editor would leave the file unreadable (`./form`), for a table that holds others beside ours. */
 const inlineTable = (key: string): string =>
   `Nothing was changed: ${key} in the Codex config is an inline table, and with a comment or an empty line above one Codex's own editor leaves the file unreadable. Write it as a [${key}] table, then run it again.`;
@@ -69,7 +69,7 @@ const inlineTable = (key: string): string =>
 const CUSTOM = 'What you set in its entry makes it start another way (a cwd, or a name in env or env_vars that setup does not write): setup kept that and did not check that the footer starts with it. If it does not show, take that out.';
 const uncertain = (): string => `Codex accepted the change, but the configuration read back does not confirm it: another setup may have run at the same time. Inspect it with ${inspectCommand()}, then ${AGAIN}.`;
 const READ_BACK_REFUSED = `Codex accepted the change, but can no longer read its config. Open Codex: it says where the file is wrong. Correct that by hand, then ${AGAIN}.`;
-const READ_BACK_TOO_LARGE = `Codex accepted the change, but its config is now too large for setup to read back within its limit, so setup cannot confirm it. ${WITH_PRINT}, prints the manual steps.`;
+const readBackTooLarge = (): string => `Codex accepted the change, but its config is now too large for setup to read back within its limit, so setup cannot confirm it. ${withPrint()}, prints the manual steps.`;
 
 export function codexRegistration(): Registration {
   // tsup emits the setup code beside both entrypoints, including shared chunks.
@@ -226,7 +226,7 @@ function requireToolAllowed(entry: Obj): void {
 function safeEdits(edits: Edit[], filePath: string, deleted: boolean): Edit[] {
   if (!edits.length) return edits;
   const file = lookAtSmallFile(filePath, REPLY_LIMIT);
-  if (file.kind !== 'read' && file.kind !== 'absent') throw new Error(UNSEEN);
+  if (file.kind !== 'read' && file.kind !== 'absent') throw new Error(unseen());
   const inline = inlineTables(file.kind === 'read' ? file.bytes.toString('utf8') : '').flatMap(({ key, gap }) => (gap || deleted ? [key] : []));
   const shared = inline.find((key) => edits.some(({ keyPath }) => keyPath.startsWith(`${key}.`)));
   if (shared !== undefined) throw new Error(inlineTable(shared));
@@ -371,7 +371,7 @@ export async function configureCodex(opts: CodexSetupOptions, registration: Regi
     let back: unknown;
     // A read-back over the limit, or one Codex refuses, cannot confirm the change; it is no sign of another setup.
     try { back = await request('config/read', params); } catch (error) {
-      throw new Error(error instanceof ReplyTooLarge ? READ_BACK_TOO_LARGE : error instanceof CodexRejected ? READ_BACK_REFUSED : uncertain());
+      throw new Error(error instanceof ReplyTooLarge ? readBackTooLarge() : error instanceof CodexRejected ? READ_BACK_REFUSED : uncertain());
     }
     if (!(remove ? removalShown(back, registration) : installShown(back, registration))) throw new Error(uncertain());
   }
