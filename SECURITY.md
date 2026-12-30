@@ -221,9 +221,10 @@ up to 1 MiB, with the environment Codex hands its MCP servers and `CLAUDINHO_AMB
 through the shell, with the constant text `codex app-server` (npm installs Codex as `codex.cmd`). `doctor` starts
 the session and asks `config/read`, never an edit. (5) `claudinho doctor` runs `claudinho --version`, the first `claudinho`
 on the `PATH` or, for the plugin, in the folders of (2), to know that it starts and which one it is
-(`packages/cli/src/installed.ts`): once, and once more where the first does not start or is not on the `PATH`, for at most 5
-seconds, its output read up to 64 KiB and only a version taken from it. On Windows it goes through the shell, with that
-constant text and never a path.
+(`packages/cli/src/installed.ts`): once, and once more for each editor that would run it another way (the plugin's folders,
+a folder off the `PATH`, the Node its full command names, and Codex's footer: the Node it is registered with and the program
+beside its provider, only where that package is `@claudinho/cli`). Each is stopped after 5 seconds, its output read up to
+64 KiB and only a version taken from it. On Windows `claudinho` goes through the shell, with that constant text and never a path.
 
 ### Things genuinely worth reporting
 

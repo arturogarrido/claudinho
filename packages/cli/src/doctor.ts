@@ -98,10 +98,11 @@ export interface DoctorInput {
 }
 
 const WINDOWS = process.platform === 'win32';
-/** The first CLI the plugin can read (its README, "Which CLI it needs"), as major and minor. */
-const PLUGIN_NEEDS = [0, 12] as const;
+/** The first CLI the plugin can read (its README, "Which CLI it needs"). */
+const PLUGIN_NEEDS = '0.12.0';
 /** A live read that failed longer ago than this says nothing of now. */
 const RECENT_MS = 60 * 60_000;
+
 /** A manifest of ours is a few KiB. */
 const MAX_MANIFEST_BYTES = 64 * 1024;
 
@@ -127,11 +128,14 @@ function usable(path: string, mode: number): boolean {
 /** Every folder the plugin runs one from, in its order: this terminal's PATH, then the installers'. */
 const everyFolder = (): string[] => [...installFolders(), ...pluginFolders()];
 
+/** A folder's path without the separators it ends with; off Windows a backslash is a letter of a name. */
+const bare = (folder: string): string => folder.replace(WINDOWS ? /[\\/]+$/ : /\/+$/, '');
+
 /** The first program of that name in these folders, as a shell finds it: `gone/../bin` is not `bin`, which `join` makes of it. */
 function findProgram(name: string, folders: readonly string[]): string | undefined {
   for (const folder of folders) {
     for (const file of fileNames(name)) {
-      const path = `${folder.replace(WINDOWS ? /[\\/]+$/ : /\/+$/, '')}${sep}${file}`;
+      const path = `${bare(folder)}${sep}${file}`;
       if (usable(path, constants.X_OK)) return path;
     }
   }
@@ -151,7 +155,10 @@ const installFolders = (): string[] => pathFolders().filter((f) => !PROJECT_BIN.
 /** A project's own `node_modules/.bin` on the PATH; not the throwaway one of npx, `dlx` or bunx. */
 const projectFolders = (): string[] => pathFolders().filter((f) => PROJECT_BIN.test(f) && !/[\\/](_npx|bunx-[^\\/]*|[^\\/]*dlx[^\\/]*)[\\/]/.test(f));
 
-/** nvm's version folders' `bin`, the newest eight of the first 256 entries, as the plugin looks (`nvmLookup`). */
+/**
+ * nvm's version folders' `bin`, the newest eight of the first 256 entries, those that hold a Claudinho first, as the
+ * plugin looks (`nvmLookup`): the Node beside it is then the one that runs it.
+ */
 function nvmFolders(): string[] {
   const nvm = join(homedir(), '.nvm', 'versions', 'node');
   let names: string[];
@@ -160,7 +167,7 @@ function nvmFolders(): string[] {
   } catch {
     return [];
   }
-  return names
+  const bins = names
     .flatMap((name) => {
       const v = /^v(\d+)\.(\d+)\.(\d+)$/.exec(name);
       return v ? [{ name, parts: v.slice(1).map(Number) as [number, number, number] }] : [];
@@ -168,6 +175,8 @@ function nvmFolders(): string[] {
     .sort(({ parts: a }, { parts: b }) => b[0] - a[0] || b[1] - a[1] || b[2] - a[2])
     .slice(0, 8)
     .map(({ name }) => join(nvm, name, 'bin'));
+  const holds = (bin: string): boolean => existsSync(join(bin, 'claudinho'));
+  return [...bins.filter(holds), ...bins.filter((bin) => !holds(bin))];
 }
 
 /** Where the plugin looks past the PATH (`packages/plugin/README.md`, "Finding the CLI"); on Windows, nowhere. */
@@ -184,8 +193,18 @@ interface Cli {
   readonly answer: Answer;
 }
 
-/** Whether the installed Claudinho can be typed here: one that does not start cannot. */
-const runsHere = (cli: Cli | undefined): boolean => cli !== undefined && cli.answer !== 'failed';
+/** This doctor's own version. */
+const ownVersion = (): string => process.env.CLAUDINHO_VERSION ?? '0.0.0-dev';
+
+/** Whether a version comes before another, by its three numbers; false for what holds none. */
+function before(one: string, other: string): boolean {
+  const [a, b] = [one, other].map((version) => /^(\d+)\.(\d+)\.(\d+)/.exec(version)?.slice(1).map(Number));
+  const at = a && b ? a.findIndex((n, i) => n !== b[i]) : -1;
+  return at >= 0 && (a?.[at] ?? 0) < (b?.[at] ?? 0);
+}
+
+/** Whether the commands doctor prints can be typed here: not where the installed one does not start, or is older and may not know them. */
+const typable = (cli: Cli | undefined): boolean => cli !== undefined && cli.answer !== 'failed' && !(typeof cli.answer === 'object' && before(cli.answer.version, ownVersion()));
 
 /** What an installer names its own folders, below the home folder or anywhere: the one that left a program there. */
 const INSTALLERS: ReadonlyArray<readonly [RegExp, string]> = [
@@ -213,25 +232,19 @@ function reinstall({ path }: Cli, t: Translator): Fix {
   return by ? { command: `${by} ${name}` } : { text: t('doctor.fix.reinstall', { package: name }) };
 }
 
-/** The version of the `@claudinho/cli` package in this folder, by its manifest; undefined for any other. */
-function versionAt(folder: string): string | undefined {
+/** Whether the package in this folder is `@claudinho/cli`, by its manifest. */
+function isOurPackage(folder: string): boolean {
   try {
-    const bytes = readSmallFile(join(folder, 'package.json'), MAX_MANIFEST_BYTES);
-    const manifest = bytes ? (JSON.parse(bytes.toString('utf8')) as { name?: unknown; version?: unknown } | null) : null;
-    return manifest?.name === '@claudinho/cli' && typeof manifest.version === 'string' ? manifest.version : undefined;
+    const manifest = JSON.parse(readSmallFile(join(folder, 'package.json'), MAX_MANIFEST_BYTES)?.toString('utf8') ?? 'null') as { name?: unknown } | null;
+    return manifest?.name === '@claudinho/cli';
   } catch {
-    return undefined;
+    return false;
   }
 }
 
 const INSTALL = 'npm i -g @claudinho/cli';
 
-function tooOldForPlugin(version: string): boolean {
-  const v = /^(\d+)\.(\d+)\./.exec(version);
-  if (!v) return false;
-  const [major, minor] = [Number(v[1]), Number(v[2])];
-  return major < PLUGIN_NEEDS[0] || (major === PLUGIN_NEEDS[0] && minor < PLUGIN_NEEDS[1]);
-}
+const tooOldForPlugin = (version: string): boolean => before(version, PLUGIN_NEEDS);
 
 /** What keeps files from being made in a folder, and where: a permission, something in a folder's place, or a path too long. */
 interface Barrier {
@@ -324,23 +337,33 @@ function mend({ at, why }: Barrier, { variables, file }: typeof CONFIG_BASE, t: 
   // Read one by one: on Windows a variable answers in any letter case, and a copy of them all does not.
   const without = Object.fromEntries(variables.filter((name) => name !== variable).map((name) => [name, process.env[name]]));
   // Whole, each: on Windows a path may leave its drive out, and a drive ends with its separator.
-  const whole = (path: string): string => `${resolve(path).replace(/[\\/]+$/, '')}${sep}`;
+  const whole = (path: string): string => `${bare(resolve(path))}${sep}`;
   const named = variable !== undefined && whole(process.env[variable] ?? '').startsWith(whole(at)) && !sameEntry(barrierTo(file(without))?.at, at);
   return { text: named ? t('doctor.fix.variable', { variable }) : t('doctor.fix.notFolder') };
 }
 
-/** A command that can be typed on this machine: through npx while no Claudinho is installed. */
-const typed = (command: string, installed: boolean): string => (installed ? command : command.replace(/^claudinho /, 'npx -y @claudinho/cli '));
+/**
+ * A `claudinho` command as it can be typed on this machine: through npx while no Claudinho is installed. Where the
+ * installed one cannot be typed and npm put it there, npx would run that same one, so it is installed again first; one
+ * that another installer put there npx never sees.
+ */
+function type(command: string, cli: Cli | undefined, t: Translator, text?: string): Fix {
+  const words = text === undefined ? {} : { text };
+  if (typable(cli)) return { ...words, command };
+  const first = cli && reinstall(cli, t).command;
+  if (first) return { ...words, command: first, after: t('doctor.fix.then', { command }) };
+  return { ...words, command: command.replace(/^claudinho /, 'npx -y @claudinho/cli ') };
+}
 
 /** The fix of an editor not set up: its `init`, after the install it needs. */
 function setUp(command: string, cli: Cli | undefined, t: Translator): Fix {
-  if (runsHere(cli)) return { command };
+  if (typable(cli)) return { command };
   const first: Fix = cli ? reinstall(cli, t) : { command: INSTALL };
   return first.command ? { ...first, after: t('doctor.fix.then', { command }) } : { text: t('doctor.fix.thenRun', { text: first.text ?? '' }), command };
 }
 
 /** Run doctor again, once something was corrected by hand; `flags` as it was asked. */
-const again = (text: string, installed: boolean, flags = ''): Fix => ({ text, command: typed(`claudinho doctor${flags}`, installed) });
+const again = (text: string, cli: Cli | undefined, t: Translator, flags = ''): Fix => type(`claudinho doctor${flags}`, cli, t, text);
 
 /** A value that was refused, as it may be printed. */
 const refused = (value: string): string => humanLabel(tilde(value), 40);
@@ -362,7 +385,7 @@ function named(slug: string, team: Pin | undefined, t: Translator): string {
 }
 
 /** The saved choice that is lost, what it says and what writes it again; undefined while there is none to lose. */
-function lostChoice({ read, t }: DoctorInput, installed: boolean): { says: string[]; fix: Fix } | undefined {
+function lostChoice({ read, t }: DoctorInput, cli: Cli | undefined): { says: string[]; fix: Fix } | undefined {
   if (read.read.kind !== 'none' || read.read.reason === 'absent') return undefined;
   const lost = t(LOST[read.read.reason]);
   const barrier = barrierTo(read.path);
@@ -373,10 +396,10 @@ function lostChoice({ read, t }: DoctorInput, installed: boolean): { says: strin
   }
   const folder = !barrier && isFolder(read.path);
   const first = barrier ? 'doctor.fix.folderFirst' : folder ? 'doctor.fix.delete' : undefined;
-  return { says: [lost, shown(read.path)], fix: { ...(first ? { text: t(first) } : {}), command: typed('claudinho follow premier-league', installed), note: t('doctor.fix.rewrites') } };
+  return { says: [lost, shown(read.path)], fix: { ...type('claudinho follow premier-league', cli, t, first && t(first)), note: t('doctor.fix.rewrites') } };
 }
 
-function following(input: DoctorInput, installed: boolean): DoctorRow {
+function following(input: DoctorInput, cli: Cli | undefined): DoctorRow {
   const { cfg, t, teamEnv, also, read } = input;
   const id = 'following';
   const { selection } = cfg;
@@ -390,20 +413,20 @@ function following(input: DoctorInput, installed: boolean): DoctorRow {
       fix: { text: nearest === undefined ? t('doctor.fix.unset') : t('doctor.fix.unsetOr', { alias: nearest }) },
     };
   }
-  const lost = lostChoice(input, installed);
+  const lost = lostChoice(input, cli);
   if (selection.kind === 'none') {
     if (lost) return { id, status: 'fail', ...lost };
     // Nothing to lose yet, and `follow` could not write it.
     const barrier = barrierTo(read.path);
     if (barrier) {
-      const fix = barrier.why === 'denied' ? { text: t('doctor.fix.thereFirst'), command: typed('claudinho follow premier-league', installed) } : mend(barrier, CONFIG_BASE, t);
+      const fix = barrier.why === 'denied' ? type('claudinho follow premier-league', cli, t, t('doctor.fix.thereFirst')) : mend(barrier, CONFIG_BASE, t);
       return { id, status: 'warn', says: [t('doctor.following.unsavable'), shown(barrier.at)], fix };
     }
     return {
       id,
       status: 'off',
       says: [t('doctor.following.none')],
-      fix: { command: typed('claudinho follow premier-league', installed), note: t('doctor.fix.list', { n: String(SUPPORTED.length) }) },
+      fix: { ...type('claudinho follow premier-league', cli, t), note: t('doctor.fix.list', { n: String(SUPPORTED.length) }) },
     };
   }
   const pin = teamEnv === 'unset' ? cfg.pin : undefined;
@@ -439,7 +462,7 @@ function span(ms: number, t: Translator): string {
   return hours < 48 ? `${hours} h` : t('doctor.days', { n: String(Math.floor(hours / 24)) });
 }
 
-function scores({ cfg, t, now, also }: DoctorInput, installed: boolean): DoctorRow {
+function scores({ cfg, t, now, also }: DoctorInput, cli: Cli | undefined): DoctorRow {
   const id = 'scores';
   if (!isKnownSource(cfg.source)) {
     return { id, status: 'fail', says: [t('err.source', { source: refused(cfg.source), sources: KNOWN_SOURCES.join(', ') })], ...(process.env.CLAUDINHO_SOURCE === cfg.source ? { fix: { text: t('doctor.fix.source') } } : {}) };
@@ -470,13 +493,13 @@ function scores({ cfg, t, now, also }: DoctorInput, installed: boolean): DoctorR
   // What a command answers for by itself is the main choice, unless the flag made it.
   const of = (s: typeof main): string => (s === main && !flagged ? '' : ` --competition ${entryOf(s.slug)?.alias ?? s.slug}`);
   const today = (s: typeof main): Fix => ({
-    command: typed(`claudinho today${of(s)}`, installed),
+    ...type(`claudinho today${of(s)}`, cli, t),
     note: t('doctor.fix.asks', { source }),
   });
   // The refresher counts a try as failed BEFORE it asks, and one lock serves every competition: while it is held, the
   // last one counted may still be in flight. The ones before it did fail: two of those are a failure, lock or no lock.
   const locked = isLockFresh(at);
-  if (locked && failures > 0 && failures < 3) return { id, status: 'warn', says: [t('doctor.scores.reading')], fix: again(t('doctor.fix.minute'), installed, of(main)) };
+  if (locked && failures > 0 && failures < 3) return { id, status: 'warn', says: [t('doctor.scores.reading')], fix: again(t('doctor.fix.minute'), cli, t, of(main)) };
   if (failures > 0) {
     const last = updatedAt ? t('doctor.scores.lastGood', { ago: since(updatedAt) }) : t('doctor.scores.neverGood');
     const said = failures === 1 ? t('doctor.scores.failedOnce') : t('doctor.scores.failed', { n: String(locked ? failures - 1 : failures) });
@@ -494,17 +517,17 @@ function scores({ cfg, t, now, also }: DoctorInput, installed: boolean): DoctorR
 // ---- The editors ----
 
 /** A settings file the product will not touch, as a row; undefined for one it reads. */
-function refusedSettings(id: 'claude' | 'cursor', look: EditorSettings, path: string, installed: boolean, t: Translator): DoctorRow | undefined {
+function refusedSettings(id: 'claude' | 'cursor', look: EditorSettings, path: string, cli: Cli | undefined, t: Translator): DoctorRow | undefined {
   if (look.kind === 'read') return undefined;
   // A permission says nothing of what is set up behind it.
   if (look.kind === 'unread' || look.kind === 'unreached') {
-    return { id, status: 'warn', says: [t('doctor.settings.denied'), shown(path)], fix: again(t('doctor.fix.permission'), installed) };
+    return { id, status: 'warn', says: [t('doctor.settings.denied'), shown(path)], fix: again(t('doctor.fix.permission'), cli, t) };
   }
   return {
     id,
     status: 'fail',
     says: [t(look.kind === 'link' ? 'doctor.settings.link' : 'doctor.settings.unread'), shown(path)],
-    fix: again(t('doctor.fix.settings'), installed),
+    fix: again(t('doctor.fix.settings'), cli, t),
   };
 }
 
@@ -520,9 +543,9 @@ async function noCli(id: 'claude' | 'cursor', what: string, t: Translator): Prom
 }
 
 /** The one an editor finds, where it does not start (broken) or did not say its version (not checked); undefined for one that did. */
-function unsound(id: 'claude' | 'cursor', what: string, cli: Cli, typable: boolean, t: Translator): DoctorRow | undefined {
+function unsound(id: 'claude' | 'cursor', what: string, cli: Cli, onPath: boolean, t: Translator): DoctorRow | undefined {
   if (cli.answer === 'failed') return { id, status: 'fail', says: [t('doctor.broken', { what }), shown(cli.path)], fix: reinstall(cli, t) };
-  if (cli.answer === 'unknown') return { id, status: 'warn', says: [t('doctor.unanswered', { what }), shown(cli.path)], fix: { command: typable ? 'claudinho --version' : typed('claudinho doctor', false) } };
+  if (cli.answer === 'unknown') return { id, status: 'warn', says: [t('doctor.unanswered', { what }), shown(cli.path)], fix: onPath ? { command: 'claudinho --version' } : type('claudinho doctor', undefined, t) };
   return undefined;
 }
 
@@ -604,13 +627,14 @@ export function plainlyGone(first: string, second: string, windows = WINDOWS): b
  */
 async function ownCommand(id: 'claude' | 'cursor', command: string, init: string, cli: Cli | undefined, t: Translator): Promise<DoctorRow> {
   const words = PLAIN.test(command) ? command.split(/[ \t]+/).filter(Boolean) : [];
-  let ownPath = false;
-  while (/^[A-Za-z_]\w*=/.test(words[0] ?? '')) ownPath = words.shift()?.startsWith('PATH=') || ownPath;
+  const own: string[] = [];
+  while (/^[A-Za-z_]\w*=/.test(words[0] ?? '')) own.push(words.shift() as string);
   const [first = '', second = ''] = words;
-  if (first === 'claudinho' && !ownPath) {
+  if (first === 'claudinho' && !own.some((set) => set.startsWith('PATH='))) {
     const what = runs(DEFAULT_PROMPT_COMMAND, t);
     if (cli === undefined) return noCli(id, what, t);
-    const row = unsound(id, what, cli, true, t);
+    // With settings of its own it may start where the bare one does not.
+    const row = own.length === 0 ? unsound(id, what, cli, true, t) : undefined;
     if (row?.status === 'fail') return row;
   }
   if (plainlyGone(first, second)) return { id, status: 'fail', says: [t('doctor.own.gone')], fix: setUp(init, cli, t) };
@@ -630,10 +654,10 @@ async function claudeSetUp({ t }: DoctorInput, cli: Cli | undefined): Promise<Do
   const id = 'claude';
   const path = claudeSettingsPath();
   const look = lookAtSettings(path);
-  if (look.kind !== 'read') return refusedSettings(id, look, path, runsHere(cli), t) as DoctorRow;
+  if (look.kind !== 'read') return refusedSettings(id, look, path, cli, t) as DoctorRow;
   const { settings, there } = look;
   const hooks = promptHooks(settings);
-  if (hooks === undefined) return { id, status: 'warn', says: [t('doctor.settings.hooks'), shown(path)], fix: again(t('doctor.fix.settings'), runsHere(cli)) };
+  if (hooks === undefined) return { id, status: 'warn', says: [t('doctor.settings.hooks'), shown(path)], fix: again(t('doctor.fix.settings'), cli, t) };
   const line = statusLineIn(settings);
   // Exactly the entry `init claude` writes: any field more can keep it from running (`if`, `args`), or change how it does.
   const isOurs = (h: Record<string, unknown>): boolean => h.type === 'command' && h.command === HOOK_COMMAND && Object.keys(h).length === 2;
@@ -645,16 +669,16 @@ async function claudeSetUp({ t }: DoctorInput, cli: Cli | undefined): Promise<Do
   const plugin = plugins !== null && typeof plugins === 'object' && Object.entries(plugins).some(([key, on]) => key.startsWith('claudinho@') && on === true);
 
   if (plugin) {
-    const path = findProgram('claudinho', everyFolder());
-    if (path === undefined) return inProject(id, t('doctor.runs.plugin'), t) ?? { id, status: 'fail', says: [t('doctor.claude.pluginNoCli')], fix: { command: INSTALL } };
+    const program = findProgram('claudinho', everyFolder());
+    if (program === undefined) return inProject(id, t('doctor.runs.plugin'), t) ?? { id, status: 'fail', says: [t('doctor.claude.pluginNoCli')], fix: { command: INSTALL } };
     // The plugin hands it the folders it looks in as well: its Node can be in one of them.
-    const run: Cli = cli && runsHere(cli) ? cli : { path, answer: await askVersion(path, [...pathFolders(), ...pluginFolders()]) };
+    const run: Cli = cli && cli.answer !== 'failed' ? cli : { path: program, answer: await askVersion(program, [...pathFolders(), ...pluginFolders()]) };
     const row = unsound(id, t('doctor.runs.plugin'), run, run === cli, t);
     if (row) return row;
     if (typeof run.answer === 'object' && tooOldForPlugin(run.answer.version)) {
       return { id, status: 'fail', says: [t('doctor.claude.pluginOldCli', { version: run.answer.version })], fix: reinstall(run, t) };
     }
-    const undo: Fix = { command: typed('claudinho init plugin', runsHere(cli)) };
+    const undo = type('claudinho init plugin', cli, t);
     if (line.kind === 'ours') return { id, status: 'warn', says: [t('doctor.claude.twice')], fix: undo };
     // `init plugin` leaves a command it did not write, so it is not the fix of one.
     if (line.kind === 'own') return { id, status: 'warn', says: [t('doctor.claude.twiceOwn')], fix: { text: t('doctor.fix.statusLine', { path: shown(path) }) } };
@@ -663,7 +687,7 @@ async function claudeSetUp({ t }: DoctorInput, cli: Cli | undefined): Promise<Do
     }
     return { id, status: 'ok', says: [t('doctor.claude.plugin')] };
   }
-  const init = 'claudinho init claude';
+  const init = type('claudinho init claude', cli, t);
   // Before a line of the user's own: that one can run another way, the hook cannot.
   if (line.kind === 'ours' || ourHook) {
     const what = runs(line.kind === 'ours' ? DEFAULT_PROMPT_COMMAND : HOOK_COMMAND, t);
@@ -673,13 +697,13 @@ async function claudeSetUp({ t }: DoctorInput, cli: Cli | undefined): Promise<Do
   if (line.kind === 'own') return ownCommand(id, line.command, 'claudinho init claude', cli, t);
   if (line.kind === 'ours') {
     if (ownHook) return { id, status: 'off', says: [t('doctor.cursor.on'), t('doctor.own.hook'), t('doctor.own.notRun')] };
-    return ourHook ? { id, status: 'ok', says: [t('doctor.claude.both')] } : { id, status: 'warn', says: [t('doctor.claude.noHook')], fix: { command: init } };
+    return ourHook ? { id, status: 'ok', says: [t('doctor.claude.both')] } : { id, status: 'warn', says: [t('doctor.claude.noHook')], fix: init };
   }
   if (ownHook) return { id, status: 'off', says: [t('doctor.own.hook'), t('doctor.own.notRun')] };
   if (ourHook) {
     // Beside another program's status line the hook alone is a choice: `init claude` would replace that line.
     return line.kind === 'none'
-      ? { id, status: 'warn', says: [t('doctor.claude.noLine')], fix: { command: init } }
+      ? { id, status: 'warn', says: [t('doctor.claude.noLine')], fix: init }
       : { id, status: 'ok', says: [t('doctor.claude.hook')] };
   }
   if (line.kind === 'other') return { id, status: 'off', says: [t('doctor.otherLine')] };
@@ -702,10 +726,14 @@ async function cursor({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorR
   const id = 'cursor';
   const path = cursorCliConfigPath();
   const look = lookAtSettings(path);
-  if (look.kind !== 'read') return refusedSettings(id, look, path, runsHere(cli), t) as DoctorRow;
+  if (look.kind !== 'read') return refusedSettings(id, look, path, cli, t) as DoctorRow;
   const line = statusLineIn(look.settings);
   // The full command this row gives for nvm, as it gives it now, is not one of the user's own.
-  if (line.kind === 'own' && cli !== undefined && line.command === nvmCommand(cli.path)) return { id, status: 'ok', says: [t('doctor.cursor.on')] };
+  if (line.kind === 'own' && cli !== undefined && line.command === nvmCommand(cli.path)) {
+    // Asked as that command runs it: with the Node beside it.
+    const answer = await askVersion(cli.path, pathFolders(), { node: findProgram('node', [dirname(cli.path)]) });
+    return unsound(id, runs(DEFAULT_PROMPT_COMMAND, t), { path: cli.path, answer }, true, t) ?? { id, status: 'ok', says: [t('doctor.cursor.on')] };
+  }
   if (line.kind === 'own') return ownCommand(id, line.command, 'claudinho init cursor', cli, t);
   if (line.kind === 'ours') {
     const what = runs(DEFAULT_PROMPT_COMMAND, t);
@@ -717,7 +745,7 @@ async function cursor({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorR
       id,
       status: 'ok',
       says: [t('doctor.cursor.on'), ...(command ? [t('doctor.cursor.blank')] : [])],
-      ...(command ? { fix: { command: `claudinho init-cursor-statusline --command "${command}"` } } : {}),
+      ...(command ? { fix: type(`claudinho init-cursor-statusline --command "${command}"`, cli, t) } : {}),
     };
   }
   if (line.kind === 'other') return { id, status: 'off', says: [t('doctor.otherLine')] };
@@ -734,19 +762,10 @@ interface FileId {
   readonly ino: bigint;
 }
 
-/** Whether two paths are one file, however each is written: a disk can be mounted in two places, and a file have two names. */
-function sameFile(a: string, b: string): boolean {
-  try {
-    return oneFile(statSync(a, { bigint: true }), statSync(b, { bigint: true })) ?? real(a) === real(b);
-  } catch {
-    return false;
-  }
-}
-
 async function codex({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRow> {
   const id = 'codex';
   if (findProgram('codex', pathFolders()) === undefined) return { id, status: 'off', says: [t('doctor.notFound')] };
-  const init = typed('claudinho init codex', runsHere(cli));
+  const init = (text?: string): Fix => type('claudinho init codex', cli, t, text);
   const silent: DoctorRow = { id, status: 'warn', says: [t('doctor.codex.silent')] };
   const { codexRegistration, lookAtFooter } = await import('./codex/setup');
   const { CodexRejected, openCodexRpc } = await import('./codex/rpc');
@@ -768,29 +787,32 @@ async function codex({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRo
   if (look.kind === 'unreadable') return silent;
   // `init codex` refuses before it writes, and says which setting, or that Codex is too old. Where it would refuse with
   // the entry deleted too, that comes first: nobody deletes what cannot be written again.
-  const why: Fix = { command: init, note: t('doctor.fix.why') };
+  const why: Fix = { ...init(), note: t('doctor.fix.why') };
   if (look.kind === 'none') {
     if (look.refused) return { id, status: 'warn', says: [t('doctor.codex.blocked')], fix: why };
     return { id, status: 'off', says: [t('doctor.notSetUp')], fix: setUp('claudinho init codex', cli, t) };
   }
   const file = shown(look.file);
   // `init codex` refuses an entry that is not its own: one that works for its owner is theirs to replace.
-  const replace: Fix = look.refused ? why : { text: t('doctor.fix.codexReplace', { file }), command: init };
+  const replace: Fix = look.refused ? why : init(t('doctor.fix.codexReplace', { file }));
   if (look.kind === 'foreign') return { id, status: 'warn', says: [t('doctor.codex.foreign')], fix: replace };
   const { command, script } = look;
-  const anew: Fix = look.refused ? why : { text: t('doctor.fix.codexEntry', { file }), command: init };
+  const anew: Fix = look.refused ? why : init(t('doctor.fix.codexEntry', { file }));
   const nodeRuns = isAbsolute(command) ? usable(command, constants.X_OK) : findProgram(command, pathFolders()) !== undefined;
   if (!nodeRuns) return { id, status: 'fail', says: [t('doctor.codex.noNode')], fix: anew };
   if (!usable(script, constants.R_OK)) return { id, status: 'fail', says: [t('doctor.codex.noCli')], fix: anew };
   if (look.blocked) return { id, status: 'warn', says: [t('doctor.codex.blocked')], fix: look.ours ? why : replace };
-  // This one's, or the installed one's: beside its program, or, for a program that does not say where its package is,
-  // the one of the version it says it is.
-  const at = cli && real(cli.path);
-  const mine = [codexRegistration().args[0], ...(at ? [join(dirname(at), 'codex-footer.js')] : [])];
-  const said = typeof cli?.answer === 'object' ? cli.answer.version : undefined;
-  const known = mine.some((path) => path !== undefined && sameFile(path, script)) || (said !== undefined && versionAt(join(dirname(real(script) ?? script), '..')) === said);
-  if (!known) return { id, status: 'warn', says: [t('doctor.codex.other')], fix: replace };
-  if (look.unfinished) return { id, status: 'warn', says: [t('doctor.codex.incomplete')], fix: look.ours ? { command: init } : replace };
+  // The provider runs the program beside it, with its own Node and none of this shell's options for one: that one is
+  // asked, and only where the package it is in is ours.
+  const program = join(dirname(real(script) ?? script), 'index.js');
+  const other: DoctorRow = { id, status: 'warn', says: [t('doctor.codex.other')], fix: replace };
+  if (!isOurPackage(join(dirname(program), '..'))) return other;
+  const answer = await askVersion(program, pathFolders(), { node: command, nodeOptions: false });
+  if (answer === 'failed') return { id, status: 'fail', says: [t('doctor.codex.noCli')], fix: cli?.answer === 'failed' ? reinstall(cli, t) : anew };
+  if (answer === 'unknown') return { id, status: 'warn', says: [t('doctor.codex.unanswered')], fix: type('claudinho doctor', cli, t) };
+  // Of this doctor's version or the installed one's it is as good as either, wherever it is.
+  if (answer.version !== ownVersion() && !(typeof cli?.answer === 'object' && cli.answer.version === answer.version)) return other;
+  if (look.unfinished) return { id, status: 'warn', says: [t('doctor.codex.incomplete')], fix: look.ours ? init() : replace };
   return { id, status: 'ok', says: [t('doctor.codex.on')] };
 }
 
@@ -801,9 +823,8 @@ async function codex({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRo
 export async function doctorChecks(input: DoctorInput): Promise<{ here: DoctorRow[]; codex: () => Promise<DoctorRow> }> {
   const path = findProgram('claudinho', installFolders());
   const cli = path === undefined ? undefined : { path, answer: await askVersion(path, pathFolders()) };
-  const installed = runsHere(cli);
   return {
-    here: [following(input, installed), scores(input, installed), await claude(input, cli), await cursor(input, cli)],
+    here: [following(input, cli), scores(input, cli), await claude(input, cli), await cursor(input, cli)],
     codex: () => codex(input, cli),
   };
 }
@@ -814,7 +835,7 @@ export async function doctorChecks(input: DoctorInput): Promise<{ here: DoctorRo
 export const doctorOk = (rows: readonly DoctorRow[]): boolean => rows.every((r) => r.status !== 'fail');
 
 export function doctorAbout(): { version: string; node: string; platform: string } {
-  return { version: process.env.CLAUDINHO_VERSION ?? '0.0.0-dev', node: process.versions.node, platform: process.platform };
+  return { version: ownVersion(), node: process.versions.node, platform: process.platform };
 }
 
 export function platformName(platform: string): string {

@@ -19,37 +19,50 @@ const MAX_BYTES = 64 * 1024;
 const LAST_WORDS_MS = 200;
 const VERSION_LINE = /^\d{1,6}\.\d{1,6}\.\d{1,6}(?:-[\w.-]{1,32})?$/;
 
+interface How {
+  /** The Node to run it with, for a script that is not run by its own first line. */
+  readonly node?: string;
+  /** Whether it is run with this environment's `NODE_OPTIONS`; it is, unless told otherwise. */
+  readonly nodeOptions?: boolean;
+  readonly timeout?: number;
+}
+
 /**
  * Ask the program at this path for its version, with these folders as its PATH (its Node is found there). It is the
  * same `claudinho --version` a person types: it reads no setting, asks no one and writes nothing.
  */
-export function askVersion(path: string, folders: readonly string[], timeout = TIMEOUT_MS): Promise<Answer> {
-  const windows = process.platform === 'win32';
+export function askVersion(path: string, folders: readonly string[], { node, nodeOptions = true, timeout = TIMEOUT_MS }: How = {}): Promise<Answer> {
   // Windows runs a `.cmd` through its shell alone, where a path would be read again (`%`, `&`): the constant text
   // `claudinho --version` enters it, and the program's folder comes first, before the folder this runs in.
+  const shell = process.platform === 'win32' && node === undefined;
   // Of two spellings of PATH there, Node hands on the first by its letters, which is this one.
-  const env = { ...process.env, PATH: (windows ? [dirname(path), ...folders] : folders).join(delimiter), ...(windows ? { NoDefaultCurrentDirectoryInExePath: '1' } : {}) };
+  const env: NodeJS.ProcessEnv = { ...process.env, PATH: (shell ? [dirname(path), ...folders] : folders).join(delimiter), ...(shell ? { NoDefaultCurrentDirectoryInExePath: '1' } : {}) };
+  if (!nodeOptions) delete env.NODE_OPTIONS;
+  const [command, args] = node === undefined ? [shell ? 'claudinho' : path, ['--version']] : [node, [path, '--version']];
   return new Promise((resolve) => {
-    let said = '';
-    let settled = false;
-    const settle = (answer: Answer): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve(answer);
-    };
     let child: ChildProcessByStdio<null, Readable, null>;
     try {
-      child = spawn(windows ? 'claudinho' : path, ['--version'], { env, shell: windows, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+      child = spawn(command, args, { env, shell, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
     } catch {
       // The system would not start it now, or not in this form: that says nothing of the program.
       resolve('unknown');
       return;
     }
-    const timer = setTimeout(() => {
-      settle('unknown');
+    let said = '';
+    let bytes = 0;
+    let settled = false;
+    let lastWords: ReturnType<typeof setTimeout> | undefined;
+    const settle = (answer: Answer): void => {
+      settled = true;
+      clearTimeout(limit);
+      clearTimeout(lastWords);
+      resolve(answer);
+    };
+    const stop = (answer: Answer): void => {
+      settle(answer);
       stopProgram(child);
-    }, timeout);
+    };
+    const limit = setTimeout(() => stop('unknown'), timeout);
     child.on('error', ({ code }: NodeJS.ErrnoException) => settle(code === 'ENOENT' || code === 'EACCES' ? 'failed' : 'unknown'));
     // Node gives a child without pipes where the system had no file left to open.
     if (!child.stdout) {
@@ -59,16 +72,18 @@ export function askVersion(path: string, folders: readonly string[], timeout = T
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
       said += chunk;
-      if (said.length <= MAX_BYTES || settled) return;
-      settle('failed');
-      stopProgram(child);
+      bytes += Buffer.byteLength(chunk);
+      if (bytes > MAX_BYTES && !settled) stop('failed');
     });
     const judge = (code: number | null): void => {
+      if (settled) return;
       const version = said.split(/\r?\n/).filter((line) => VERSION_LINE.test(line)).at(-1);
       settle(code === 0 && version !== undefined ? { version } : 'failed');
       child.stdout.destroy();
     };
     child.on('close', judge);
-    child.on('exit', (code) => { setTimeout(() => judge(code), LAST_WORDS_MS); });
+    child.on('exit', (code) => {
+      if (!settled) lastWords = setTimeout(() => judge(code), LAST_WORDS_MS);
+    });
   });
 }
