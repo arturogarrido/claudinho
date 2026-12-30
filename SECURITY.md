@@ -197,8 +197,8 @@ Each property names the negative control that should make it fail. A property te
 been made to fail is pinning nothing, so every one of them was verified to go red with its rule
 reverted.
 
-**Subprocesses.** Four kinds, each started from an argument array; Claudinho writes no shell
-command line but the one in (4). (1) The statusline spawns a detached background refresher via
+**Subprocesses.** Five kinds, each started from an argument array; Claudinho writes no shell
+command line but the constant ones in (4) and (5), on Windows. (1) The statusline spawns a detached background refresher via
 `spawn(process.execPath, [entry, '_refresh', '--source', source])` (`packages/cli/src/refresh.ts`),
 never with `shell: true`; with extra teams followed, `--beside` and the other followed competitions'
 slugs come after it. (2) The Claude Code plugin (`packages/plugin/hooks/register.tsx`) runs the installed
@@ -219,7 +219,11 @@ and the CLI's own entry file (`packages/cli/src/codex/footer.ts`): one at a time
 up to 1 MiB, with the environment Codex hands its MCP servers and `CLAUDINHO_AMBIENT_ALSO=1`. (4) `claudinho init codex` and `claudinho doctor` run `codex app-server`
 (`packages/cli/src/codex/rpc.ts`) for at most 15 seconds, its replies read up to 2 MiB; on Windows they start it
 through the shell, with the constant text `codex app-server` (npm installs Codex as `codex.cmd`). `doctor` starts
-the session and asks `config/read`, never an edit.
+the session and asks `config/read`, never an edit. (5) `claudinho doctor` runs `claudinho --version`, the first `claudinho`
+on the `PATH` or, for the plugin, in the folders of (2), to know that it starts and which one it is
+(`packages/cli/src/installed.ts`): once, and once more where the first does not start or is not on the `PATH`, for at most 5
+seconds, its output read up to 64 KiB and only a version taken from it. On Windows it goes through the shell, with that
+constant text and never a path.
 
 ### Things genuinely worth reporting
 

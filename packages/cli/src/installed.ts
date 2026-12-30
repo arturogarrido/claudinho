@@ -3,8 +3,9 @@
  * installer leaves on the PATH (a link, a script that runs the program, Volta's one program for every package) is its
  * own to write and to change, so no text of it is read: the program answers for all of them.
  */
-import { spawn } from 'node:child_process';
+import { type ChildProcessByStdio, spawn } from 'node:child_process';
 import { delimiter, dirname } from 'node:path';
+import type { Readable } from 'node:stream';
 import { stopProgram } from './codex/rpc';
 
 /** The version it printed; `failed`: it does not start, or ends without one; `unknown`: nobody can tell (no answer in time). */
@@ -39,21 +40,24 @@ export function askVersion(path: string, folders: readonly string[], timeout = T
       clearTimeout(timer);
       resolve(answer);
     };
-    let child: ReturnType<typeof start>;
-    const start = () => spawn(windows ? 'claudinho' : path, ['--version'], { env, shell: windows, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    let child: ChildProcessByStdio<null, Readable, null>;
+    try {
+      child = spawn(windows ? 'claudinho' : path, ['--version'], { env, shell: windows, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch {
+      // The system would not start it now, or not in this form: that says nothing of the program.
+      resolve('unknown');
+      return;
+    }
     const timer = setTimeout(() => {
-      if (settled) return;
       settle('unknown');
       stopProgram(child);
     }, timeout);
-    try {
-      child = start();
-    } catch {
-      // Not for want of the program: the system would not start one now, or not in this form.
+    child.on('error', ({ code }: NodeJS.ErrnoException) => settle(code === 'ENOENT' || code === 'EACCES' ? 'failed' : 'unknown'));
+    // Node gives a child without pipes where the system had no file left to open.
+    if (!child.stdout) {
       settle('unknown');
       return;
     }
-    child.on('error', ({ code }: NodeJS.ErrnoException) => settle(code === 'ENOENT' || code === 'EACCES' ? 'failed' : 'unknown'));
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
       said += chunk;

@@ -9,6 +9,7 @@ export const REPLY_LIMIT = 2 * 1024 * 1024;
  */
 export const REPLY_BYTES = Symbol('claudinho.codex.replyBytes');
 const TIMEOUT = 15_000;
+const NOT_STARTED = 'Could not start Codex. Install/update Codex CLI and ensure codex is on PATH, then retry.';
 
 /** Codex answered a request with an error: its configuration cannot be read, usually. */
 export class CodexRejected extends Error {}
@@ -55,7 +56,9 @@ export async function openCodexRpc() {
   const timer = setTimeout(() => fail(writing
     ? 'Codex setup timed out during a config write; it may have completed. Inspect codex mcp get claudinho-footer and rerun setup to confirm.'
     : 'Codex setup timed out. Check that codex app-server starts normally, then retry.'), TIMEOUT);
-  child.on('error', () => fail('Could not start Codex. Install/update Codex CLI and ensure codex is on PATH, then retry.'));
+  child.on('error', () => fail(NOT_STARTED));
+  // Node gives a child without pipes where the system had no file left to open.
+  if (!child.stdin || !child.stdout) { stopped = true; clearTimeout(timer); throw new Error(NOT_STARTED); }
   child.stdin.on('error', () => fail('Codex closed the setup connection. Update Codex and retry; inspect its config if a write was in progress.'));
   child.on('close', () => { clearTimeout(timer); stopped = true; pending?.reject(new Error('Codex exited before confirming setup. Check Codex configuration and retry.')); pending = undefined; });
   child.stdout.setEncoding('utf8');
