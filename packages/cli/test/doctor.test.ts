@@ -1087,7 +1087,7 @@ describe('Claude Code', () => {
     expect(installed.ask.mock.lastCall?.[0]).toBe(beside);
   });
   it('one older than this doctor may not know the command: it is updated first', async () => {
-    vi.stubEnv('CLAUDINHO_VERSION', '0.20.0');
+    vi.stubEnv('CLAUDINHO_VERSION', '0.20.1');
     try {
       program('claudinho');
       put(join(bin, 'node_modules', '@claudinho', 'cli', 'package.json'), '{}');
@@ -1096,7 +1096,7 @@ describe('Claude Code', () => {
       claudeSettings('{');
       cursorSettings({});
       codex();
-      for (const [answer, first] of [[{ version: '0.11.2' }, true], [{ version: '0.19.9' }, true], ['failed', true], [{ version: '0.20.0' }, false], [{ version: '0.21.0-rc.1' }, false], [{ version: '1.0.0' }, false], ['unknown', false]] as const) {
+      for (const [answer, first] of [[{ version: '0.11.2' }, true], [{ version: '0.19.9' }, true], [{ version: '0.20.0' }, true], ['failed', true], [{ version: '0.20.1' }, false], [{ version: '0.21.0-rc.1' }, false], [{ version: '1.0.0' }, false], ['unknown', false]] as const) {
         installed.ask.mockResolvedValue(answer);
         const { following, claude, cursor, codex: footer } = await rows();
         const typed = (command: string) => (first ? `${npm} (then: ${command})` : command);
@@ -1189,13 +1189,18 @@ describe('Cursor CLI', () => {
   });
   it.skipIf(WIN)('a Claudinho under nvm works here and may be blank there: `✓`, with the full command to paste, which the next run accepts', async () => {
     const nvm = join(home, '.nvm', 'versions', 'node', 'v22.1.0', 'bin');
-    program('claudinho', nvm);
     program('node', nvm);
+    // As npm leaves it: a link to its package.
+    symlinkSync(runnable(put(join(dirname(nvm), 'lib', 'node_modules', '@claudinho', 'cli', 'dist', 'index.js'), '')), join(nvm, 'claudinho'));
     process.env.PATH = nvm;
     cursorSettings({ statusLine: STATUS });
     const { cursor } = await rows();
     const command = '~/.nvm/versions/node/v22.1.0/bin/node ~/.nvm/versions/node/v22.1.0/bin/claudinho prompt';
     expect(cursor).toMatchObject({ status: 'ok', fix: `claudinho init-cursor-statusline --command "${command}"` });
+    // An older one is updated first, as before every command.
+    installed.ask.mockResolvedValue({ version: '0.18.0' });
+    expect((await rows()).cursor?.fix).toBe(`npm i -g @claudinho/cli@latest (then: claudinho init-cursor-statusline --command "${command}")`);
+    installed.ask.mockResolvedValue({ version: '0.19.0' });
     // Never broken across lines: it is a line to paste.
     expect((await run()).text).toContain(`→ claudinho init-cursor-statusline --command "${command}"\n`);
     cursorSettings({ statusLine: { type: 'command', command } });
