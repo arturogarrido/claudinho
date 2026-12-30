@@ -746,7 +746,12 @@ async function codex({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRo
   if (look.kind === 'unreadable') return silent;
   // What `init codex` would do is its own to say: the one the terminal runs is another program, with its own paths. It
   // refuses before it writes, and says what to do. Where that is likely, this says that much, and foretells no more.
-  const init = (stopped = false): Fix => ({ ...setUp('claudinho init codex', cli, t), ...(stopped ? { note: t('doctor.fix.orSays') } : {}) });
+  // A CODEX_HOME given to this command alone is gone at the next, which would look at another config.
+  const noted = (fix: Fix, ...notes: string[]): Fix => {
+    const note = [...notes, ...(process.env.CODEX_HOME ? [t('doctor.fix.codexHome')] : [])].join('; ');
+    return note ? { ...fix, note } : fix;
+  };
+  const init = (stopped = false): Fix => noted(setUp('claudinho init codex', cli, t), ...(stopped ? [t('doctor.fix.orSays')] : []));
   if (look.kind === 'none') return look.blocked ? { id, status: 'warn', says: [t('doctor.codex.blocked')], fix: init(true) } : { id, status: 'off', says: [t('doctor.notSetUp')], fix: init() };
   if (look.kind === 'foreign') return { id, status: 'warn', says: [t('doctor.codex.foreign')], fix: init(true) };
   // `init codex` makes the entry of any copy of Claudinho its own, and keeps what the user set in it: whichever copy the
@@ -757,7 +762,7 @@ async function codex({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRo
   if (blocked) return { id, status: 'warn', says: [t('doctor.codex.blocked')], fix: init(true) };
   const answer = await askFooter(command, script, pathFolders());
   if (answer === 'failed') return { id, status: 'fail', says: [t('doctor.codex.noCli')], fix: init() };
-  if (answer === 'unknown') return { id, status: 'warn', says: [t('doctor.codex.unanswered')], fix: type('claudinho doctor', cli, t) };
+  if (answer === 'unknown') return { id, status: 'warn', says: [t('doctor.codex.unanswered')], fix: noted(type('claudinho doctor', cli, t)) };
   // Of this doctor's version or the installed one's it is as good as either, wherever it is.
   if (answer.version !== ownVersion() && !(typeof cli?.answer === 'object' && cli.answer.version === answer.version)) return { id, status: 'warn', says: [t('doctor.codex.other')], fix: init() };
   if (look.unfinished) return { id, status: 'warn', says: [t('doctor.codex.incomplete')], fix: init() };

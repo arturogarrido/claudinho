@@ -120,7 +120,7 @@ another copy of Claudinho wrote the footer's entry (before an update moved it, o
 this copy and keeps what you set in it. Setup refuses an entry Claudinho did not write, and another copy's entry that was
 changed to start another way: with a `cwd`, with an `env` variable other than those setup forwards, or with a `NODE_*` or
 remote name in `env_vars`. Run through `npx` or the like, setup does not take over another copy's entry, because its own
-files are temporary. A copy whose own footer is missing, does not start or is another version's registers nothing: it asks you to install it again. It also refuses when another config Codex reads from the directory you run setup in (a trusted
+files are temporary. A copy whose own footer is missing, does not start or is another version's registers nothing: it asks you to install it again. Where what you set in this copy's own entry makes it start another way, setup keeps it and says that it did not check it. It also refuses when another config Codex reads from the directory you run setup in (a trusted
 project’s `.codex/config.toml`) defines the footer or turns the custom statusline off. Install also
 refuses when the footer's own `disabled_tools` lists `football_footer` or its `enabled_tools` leaves it out (the
 picker lists providers from the allowed tools); setup leaves that setting as you wrote it. Entries you added to its
@@ -128,7 +128,7 @@ picker lists providers from the allowed tools); setup leaves that setting as you
 whole entry in its own style (each list on one line, without the comments inside it), and `--remove` also drops a
 comment written directly above the entry. An entry written inline (`claudinho-footer = { … }`, or its `env`) under a
 comment or an empty line is written again as a table, without the comments in it or above it, and setup refuses when
-`mcp_servers` or `features` itself is written so: Codex's editor would leave that file unreadable. It refuses a config
+`mcp_servers` or `features` itself is written so (inline at all, where you would first delete an entry of your own): Codex's editor would leave that file unreadable. It refuses a config
 file over 2 MiB too, since it cannot look at the whole of it. When install has to write, it refuses, writing nothing, if the config Codex
 returns leaves less than 256 KiB under setup's 2 MiB read limit, so that its read-back fits (a config already as setup
 leaves it needs no write); `--print` then gives the entry to add by hand.

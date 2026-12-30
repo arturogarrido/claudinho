@@ -139,7 +139,8 @@ export function askVersion(path: string, folders: readonly string[], { node, env
 }
 
 /**
- * The version of a footer: of the program its server runs, the one beside it. Both have to start, each asked as Codex
+ * The version of a footer: of its server and of the program that runs, the one beside it. Parts of two versions are
+ * both named, which is no version at all: nobody's own, nor the installed one's. Both have to start, each asked as Codex
  * starts the server: with its Node, and none of this environment's settings for a Node. The server hears the first words
  * of a client, which read no setting and start nothing, and ends once its input does.
  */
@@ -149,7 +150,9 @@ export async function askFooter(node: string, script: string, folders: readonly 
     ask(node, [script], { env: { ...env, PATH: folders.join(delimiter), NODE_V8_COVERAGE: undefined }, shell: false, timeout, input: `${HELLO}\n`, version: footerVersion }),
     askVersion(join(dirname(real(script) ?? script), 'index.js'), folders, { node, env, timeout }),
   ]);
-  return server === 'failed' || program === 'failed' ? 'failed' : server === 'unknown' ? server : program;
+  if (server === 'failed' || program === 'failed') return 'failed';
+  if (server === 'unknown' || program === 'unknown') return 'unknown';
+  return server.version === program.version ? program : { version: `${server.version} with ${program.version}` };
 }
 
 /** This environment with none of its settings for a Node: as Codex hands it to the footer. */
