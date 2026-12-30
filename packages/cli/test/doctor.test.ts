@@ -1514,17 +1514,26 @@ describe('Codex CLI', () => {
       return fixes;
     };
     expect(await off()).toEqual(Array(3).fill('claudinho init codex'));
-    // Asked as the command would run once typed: the terminal's whole PATH, a folder named from here included, but for
-    // what npx puts there for itself; and with no setting for a Node, which could have it write a profile.
+    // Asked as the command would run once typed: with the terminal's whole PATH, a folder named from here included, and
+    // with no setting for a Node, which could have it write a profile. A project's folder on it can be the user's, or
+    // npx's own, gone by then: asked with it and without, and where the two differ nothing is kept.
+    const project = join(root, 'x', 'node_modules', '.bin');
     const typed = ['./tools', bin, './node_modules/.bin', ''];
-    process.env.PATH = [join(root, 'x', 'node_modules', '.bin'), ...typed].join(delimiter);
+    process.env.PATH = [project, ...typed].join(delimiter);
     vi.stubEnv('NODE_OPTIONS', '--cpu-prof');
-    await off();
-    const [path, folders, env] = installed.registration.mock.lastCall as unknown as [string, string[], Record<string, string>];
-    expect([path, folders]).toEqual([join(bin, WIN ? 'claudinho.cmd' : 'claudinho'), typed]);
-    expect(env).toHaveProperty('HOME');
-    expect(env).not.toHaveProperty('NODE_OPTIONS');
+    installed.registration.mockClear();
+    expect(await off()).toEqual(Array(3).fill('claudinho init codex'));
+    const calls = installed.registration.mock.calls as unknown as [string, string[], Record<string, string>][];
+    expect(calls.slice(0, 2).map(([path, folders]) => [path, folders])).toEqual([[project, ...typed], typed].map((folders) => [join(bin, WIN ? 'claudinho.cmd' : 'claudinho'), folders]));
+    for (const [, , env] of calls) {
+      expect(env).toHaveProperty('HOME');
+      expect(env).not.toHaveProperty('NODE_OPTIONS');
+    }
     vi.unstubAllEnvs();
+    for (const first of [project, './tools']) {
+      installed.registration.mockImplementation(async (_: string, folders: string[]) => ({ ...registered(), ...(folders[0] === first ? { command: join(root, 'other', 'node') } : {}) }));
+      expect((await off()).every((fix) => fix?.startsWith('delete the claudinho-footer entry')), first).toBe(true);
+    }
     process.env.PATH = bin;
     // The installed `claudinho` would write another entry (doctor run through npx, or with another Node): this one goes first.
     // The filter is the user's own.
