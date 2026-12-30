@@ -803,7 +803,7 @@ async function codex({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRo
   }
   const file = shown(look.file);
   // `init codex` refuses an entry that is not its own: one that works for its owner is theirs to replace.
-  const keep = look.kind === 'entry' && look.added ? ` ${t('doctor.fix.codexKeep')}` : '';
+  const keep = look.kind === 'entry' && !look.added ? '' : ` ${t('doctor.fix.codexKeep')}`;
   const replace: Fix = look.refused ? why : init(t('doctor.fix.codexReplace', { file, keep }));
   if (look.kind === 'foreign') return { id, status: 'warn', says: [t('doctor.codex.foreign')], fix: replace };
   const { command, script } = look;

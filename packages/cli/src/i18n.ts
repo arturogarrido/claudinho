@@ -761,7 +761,7 @@ const FR: Dict = {
   disclaimer: 'Sans affiliation avec la FIFA, ni avec aucune confédération, ligue ou club, ni avec Anthropic.',
 };
 
-const CATALOGS: Record<string, Dict> = { en: EN, es: ES, pt: PT, fr: FR };
+export const CATALOGS: Readonly<Record<string, Dict>> = { en: EN, es: ES, pt: PT, fr: FR };
 
 /**
  * Translator bound to a locale, with simple {placeholder} interpolation, in
