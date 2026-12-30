@@ -18,6 +18,8 @@ const rpc = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock('../src/codex/rpc', async (original) => ({ ...(await original<typeof import('../src/codex/rpc')>()), openCodexRpc: rpc.open }));
 const setup = vi.hoisted(() => ({ registration: vi.fn() }));
 vi.mock('../src/codex/setup', async (original) => ({ ...(await original<typeof import('../src/codex/setup')>()), codexRegistration: setup.registration }));
+const installed = vi.hoisted(() => ({ ask: vi.fn() }));
+vi.mock('../src/installed', async (original) => ({ ...(await original<typeof import('../src/installed')>()), askVersion: installed.ask }));
 vi.mock('node:child_process', async (original) => {
   const real = await original<typeof import('node:child_process')>();
   return { ...real, spawn: vi.fn(() => ({ unref: vi.fn(), on: vi.fn() })) };
@@ -38,7 +40,7 @@ const ago = (min: number): string => new Date(NOW.getTime() - min * 60_000).toIS
 const WIN = process.platform === 'win32';
 const CLI = fileURLToPath(new URL('../dist/index.js', import.meta.url));
 
-const ENV = ['HOME', 'USERPROFILE', 'PATH', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'CODEX_HOME', 'LANG', 'CLAUDINHO_LANG', 'CLAUDINHO_TZ', 'CLAUDINHO_TEAM', 'CLAUDINHO_COMPETITION', 'CLAUDINHO_SOURCE'] as const;
+const ENV = ['HOME', 'USERPROFILE', 'PATH', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'CODEX_HOME', 'LANG', 'CLAUDINHO_LANG', 'CLAUDINHO_TZ', 'CLAUDINHO_TEAM', 'CLAUDINHO_COMPETITION', 'CLAUDINHO_SOURCE', 'APPDATA', 'LOCALAPPDATA'] as const;
 const saved: Record<string, string | undefined> = {};
 let root: string;
 let home: string;
@@ -141,6 +143,8 @@ beforeEach(() => {
   errSpy.mockImplementation(() => true);
   fetchSpy.mockRejectedValue(new Error('doctor asked the network'));
   vi.mocked(spawn).mockClear();
+  installed.ask.mockReset();
+  installed.ask.mockResolvedValue({ version: '0.19.0' });
   rpc.open.mockReset();
   rpc.open.mockRejectedValue(new Error('Could not start Codex.'));
   setup.registration.mockImplementation(registered);
@@ -191,13 +195,14 @@ describe('a machine where everything works', () => {
     );
   });
 
-  it('only reads: no file changed, nothing asked of the network, no refresher started, Codex asked for its settings alone and let go', async () => {
+  it('only reads: no file changed, nothing asked of the network, no refresher started, the installed Claudinho asked for its version and Codex for its settings alone, and let go', async () => {
     const { request, close } = codex(registered());
     const before = tree(root);
     await run();
     expect(tree(root)).toEqual(before);
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(vi.mocked(spawn)).not.toHaveBeenCalled();
+    expect(installed.ask.mock.calls.map(([path]) => path)).toEqual([join(bin, WIN ? 'claudinho.cmd' : 'claudinho')]);
     expect(request.mock.calls.map(([method]) => method)).toEqual(['config/read']);
     expect(close).toHaveBeenCalledTimes(1);
   });
@@ -404,21 +409,24 @@ describe('Following', () => {
     const remove = 'it is not a folder, or it is a link to nothing: delete it or move it away';
     // A file where Claudinho's own folder goes, and the variable names it.
     for (const [variable, usual] of [['XDG_CONFIG_HOME', '.config'], ['XDG_CACHE_HOME', '.cache']] as const) process.env[variable] = put(join(home, usual, 'claudinho'), '');
-    const { APPDATA, LOCALAPPDATA } = process.env;
-    try {
+    expect(await rows()).toMatchObject({ following: { fix: remove }, scores: { fix: remove } });
+    if (!WIN) return;
+    // There, the place used without it is the system's own, however its variable is written.
+    for (const [app, local] of [['APPDATA', 'LOCALAPPDATA'], ['AppData', 'LocalAppData']] as const) {
       delete process.env.APPDATA;
       delete process.env.LOCALAPPDATA;
-      expect(await rows()).toMatchObject({ following: { fix: remove }, scores: { fix: remove } });
-      if (!WIN) return;
-      // There, the place used without it is the system's own.
-      process.env.APPDATA = process.env.LOCALAPPDATA = join(root, 'appdata');
-      expect(await rows()).toMatchObject({ following: { fix: unset('XDG_CONFIG_HOME') }, scores: { fix: unset('XDG_CACHE_HOME') } });
-      delete process.env.XDG_CONFIG_HOME;
-      delete process.env.XDG_CACHE_HOME;
-      expect(await rows()).toMatchObject({ following: { status: 'off' }, scores: { status: 'off' } });
-    } finally {
-      Object.assign(process.env, { ...(APPDATA && { APPDATA }), ...(LOCALAPPDATA && { LOCALAPPDATA }) });
+      process.env[app] = process.env[local] = join(root, 'appdata');
+      expect(await rows(), app).toMatchObject({ following: { fix: unset('XDG_CONFIG_HOME') }, scores: { fix: unset('XDG_CACHE_HOME') } });
     }
+    // A path with no drive is on the current one.
+    const at = process.env.XDG_CONFIG_HOME as string;
+    if (at.slice(0, 2).toLowerCase() === process.cwd().slice(0, 2).toLowerCase()) {
+      process.env.XDG_CONFIG_HOME = at.slice(2);
+      expect((await rows()).following?.fix).toBe(unset('XDG_CONFIG_HOME'));
+    }
+    delete process.env.XDG_CONFIG_HOME;
+    delete process.env.XDG_CACHE_HOME;
+    expect(await rows()).toMatchObject({ following: { status: 'off' }, scores: { status: 'off' } });
   });
   it.skipIf(WIN)('the usual place is known however the variable writes it', async () => {
     symlinkSync(root, join(root, 'again'));
@@ -898,115 +906,124 @@ describe('Claude Code', () => {
     program('claudinho', join(home, '.nvm', 'versions', 'node', 'v22.1.0', 'bin'));
     expect((await rows()).claude?.status).toBe('ok');
   });
-  it.skipIf(WIN)('the plugin with a Claudinho too old for it is `✗`; a new enough one is `✓`', async () => {
-    const pkg = join(root, 'lib', 'node_modules', '@claudinho', 'cli');
-    put(join(pkg, 'dist', 'index.js'), '');
-    chmodSync(join(pkg, 'dist', 'index.js'), 0o755);
-    symlinkSync(join(pkg, 'dist', 'index.js'), join(bin, 'claudinho'));
+  it('the plugin with a Claudinho too old for it is `✗`; a new enough one is `✓`', async () => {
+    program('claudinho');
     claudeSettings({ enabledPlugins: PLUGIN });
-    put(join(pkg, 'package.json'), JSON.stringify({ name: '@claudinho/cli', version: '0.11.2' }));
-    const { claude } = await rows();
-    expect(claude).toMatchObject({ status: 'fail', fix: 'npm i -g @claudinho/cli@latest' });
-    expect(claude?.message).toContain('0.11.2');
-    for (const version of ['0.12.0', '0.19.0', '1.0.0']) {
-      put(join(pkg, 'package.json'), JSON.stringify({ name: '@claudinho/cli', version }));
-      expect((await rows()).claude?.status, version).toBe('ok');
+    for (const [version, status] of [['0.3.0', 'fail'], ['0.11.2', 'fail'], ['0.12.0', 'ok'], ['0.19.0', 'ok'], ['1.0.0', 'ok']] as const) {
+      installed.ask.mockResolvedValue({ version });
+      const { claude } = await rows();
+      expect(claude?.status, version).toBe(status);
+      if (status === 'fail') expect(claude?.message).toContain(version);
     }
   });
   it.skipIf(WIN).each([
-    ['.bun/install/global', 'bun add -g @claudinho/cli@latest'],
-    ['.config/yarn/global', 'yarn global add @claudinho/cli@latest'],
-    // A pnpm set to link, and not to write a shim.
-    ['Library/pnpm/global/5', 'pnpm add -g @claudinho/cli@latest'],
-    ['.local/share/pnpm/global/v11/a1b2', 'pnpm add -g @claudinho/cli@latest'],
-    ['.nvm/versions/node/v22.20.0/lib', 'npm i -g @claudinho/cli@latest'],
-  ])('one too old in %s is updated by what installed it', async (folder, fix) => {
-    const pkg = join(home, folder, 'node_modules', '@claudinho', 'cli');
-    chmodSync(put(join(pkg, 'dist', 'index.js'), ''), 0o755);
-    symlinkSync(join(pkg, 'dist', 'index.js'), join(bin, 'claudinho'));
-    put(join(pkg, 'package.json'), JSON.stringify({ name: '@claudinho/cli', version: '0.11.2' }));
+    ['linked', '.nvm/versions/node/v22.20.0/lib/node_modules/@claudinho/cli/dist/index.js', 'npm i -g'],
+    // An npm whose Node pnpm installed.
+    ['linked', 'Library/pnpm/nodejs/22.20.0/lib/node_modules/@claudinho/cli/dist/index.js', 'npm i -g'],
+    ['linked', '.bun/install/global/node_modules/@claudinho/cli/dist/index.js', 'bun add -g'],
+    ['linked', '.config/yarn/global/node_modules/@claudinho/cli/dist/index.js', 'yarn global add'],
+    ['linked', 'Library/pnpm/global/5/node_modules/@claudinho/cli/dist/index.js', 'pnpm add -g'],
+    ['linked', '.volta/bin/volta-shim', 'volta install'],
+    ['itself', 'Library/pnpm', 'pnpm add -g'],
+    ['itself', '.local/share/pnpm/bin', 'pnpm add -g'],
+    ['itself', 'AppData/Roaming/npm', 'npm i -g'],
+    ['itself', 'AppData/Local/Yarn/bin', 'yarn global add'],
+    ['itself', 'tools', undefined],
+    ['linked', 'tools/claudinho', undefined],
+  ])('one too old, or that does not start, is installed again by what installed it: %s %s', async (how, place, by) => {
+    if (how === 'linked') {
+      chmodSync(put(join(home, place), ''), 0o755);
+      symlinkSync(join(home, place), join(bin, 'claudinho'));
+    } else {
+      program('claudinho', join(home, place));
+      process.env.PATH = join(home, place);
+    }
+    const text = 'install @claudinho/cli@latest again with what installed it';
     claudeSettings({ enabledPlugins: PLUGIN });
-    expect((await rows()).claude).toMatchObject({ status: 'fail', fix });
+    cursorSettings({});
+    installed.ask.mockResolvedValue({ version: '0.11.2' });
+    expect((await rows()).claude).toMatchObject({ status: 'fail', fix: by ? `${by} @claudinho/cli@latest` : text });
+    installed.ask.mockResolvedValue('failed');
+    expect(await rows()).toMatchObject({
+      claude: { status: 'fail', fix: by ? `${by} @claudinho/cli@latest` : text },
+      cursor: { status: 'off', fix: by ? `${by} @claudinho/cli@latest (then: claudinho init cursor)` : `${text}, then run: claudinho init cursor` },
+    });
   });
-  it.each([
-    ['npm on Windows', 'node_modules', '@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@claudinho\\cli\\dist\\index.js" %*\r\n'],
-    ['pnpm on Windows', 'global/5/node_modules', '@SETLOCAL\r\n@IF EXIST "%~dp0\\node.exe" (\r\n  "%~dp0\\node.exe"  "%~dp0\\global\\5\\node_modules\\@claudinho\\cli\\dist\\index.js" %*\r\n)\r\n'],
-    ['pnpm elsewhere', 'global/5/node_modules', '#!/bin/sh\nbasedir=$(dirname "$(echo "$0" | sed -e \'s,\\\\,/,g\')")\nexec node  "$basedir/global/5/node_modules/@claudinho/cli/dist/index.js" "$@"\n'],
-    // As pnpm 11.28 writes one: it finds its own folder through links.
-    ['pnpm 11.28', 'global/5/node_modules', '#!/bin/sh\nlink="$0"\nwhile [ -L "$link" ]; do\n  target=$(run_helper readlink "$link")\ndone\nbasedir_abs=$(CDPATH= cd -P -- "$basedir" && pwd -P) || exit $?\nbasedir_win="$basedir"\nif [ -z "$NODE_PATH" ]; then\n  export NODE_PATH="D:/old/node_modules/@claudinho/cli/node_modules:$basedir/old/node_modules/@claudinho/cli/node_modules"\nelse\n  export NODE_PATH="$basedir_abs/old/node_modules/@claudinho/cli/node_modules"\nfi\nif [ -n "$exe" ]; then\n  exec node.exe  "$basedir_win/global/5/node_modules/@claudinho/cli/dist/index.js" "$@"\nelse\n  exec node  "$basedir_abs/global/5/node_modules/@claudinho/cli/dist/index.js" "$@"\nfi\n'],
-    ['yarn on Windows', 'Yarn/Data/global/node_modules', '@"%~dp0\\Yarn\\Data\\global\\node_modules\\.bin\\claudinho.cmd"   %*\r\n'],
-  ])('the Claudinho a shim runs is found in it: %s', async (name, modules, shim) => {
-    const installed = (version: string, folder = bin): string => {
-      const pkg = join(folder, ...modules.split('/'), '@claudinho', 'cli');
-      put(join(pkg, 'package.json'), JSON.stringify({ name: '@claudinho/cli', version }));
-      put(join(pkg, 'dist', 'index.js'), '');
-      // Yarn's runs another, beside the package.
-      if (name.startsWith('yarn')) put(join(pkg, '..', '..', '.bin', 'claudinho.cmd'), '@"%~dp0\\..\\@claudinho\\cli\\dist\\index.js"   %*\r\n');
-      return pkg;
-    };
-    writeFileSync(program('claudinho'), shim);
-    // What installed it is what installs it again, and what updates it.
-    const update = name.startsWith('pnpm') ? 'pnpm add -g' : name.startsWith('yarn') ? 'yarn global add' : 'npm i -g';
-    const fix = expect.stringContaining(`${update} @claudinho/cli@latest`);
-    // The shim is there and what it runs is not, with one that works where only the plugin looks: neither runs that one.
-    if (!WIN) program('claudinho', join(home, '.bun', 'bin'));
-    for (const settings of [{ enabledPlugins: PLUGIN }, { statusLine: STATUS, hooks: HOOK }, { hooks: HOOK }]) {
+  it('npm on Windows leaves its package beside its shim, wherever that is', async () => {
+    program('claudinho');
+    put(join(bin, 'node_modules', '@claudinho', 'cli', 'package.json'), '{}');
+    claudeSettings({ enabledPlugins: PLUGIN });
+    installed.ask.mockResolvedValue({ version: '0.11.2' });
+    expect((await rows()).claude?.fix).toBe('npm i -g @claudinho/cli@latest');
+  });
+  it('one that is there and does not start is `✗` wherever an editor runs it, and no command is typed with it', async () => {
+    program('claudinho');
+    installed.ask.mockResolvedValue('failed');
+    // Its folder is said as every path is.
+    const fails = (what: string) => ({ status: 'fail', message: expect.stringMatching(new RegExp(`^${what}.*, but the Claudinho it finds does not start: …?/.*claudinho(\\.cmd)?$`.replace('…?/', WIN ? '.*' : '…?/'))), fix: 'install @claudinho/cli@latest again with what installed it' });
+    for (const [settings, what] of [[{ enabledPlugins: PLUGIN }, 'the plugin is on'], [{ statusLine: STATUS, hooks: HOOK }, 'its status line'], [{ hooks: HOOK }, 'its hook']] as const) {
       claudeSettings(settings);
-      expect((await rows()).claude).toMatchObject({ status: 'fail', message: expect.stringContaining('no installed Claudinho'), fix });
+      expect((await rows()).claude, what).toMatchObject(fails(what));
+    }
+    for (const command of ['claudinho prompt', 'claudinho prompt --lang es', 'FORCE_COLOR=1 claudinho prompt']) {
+      cursorSettings({ statusLine: { type: 'command', command } });
+      expect((await rows()).cursor, command).toMatchObject(fails('its status line'));
+    }
+    follow('{'); // a choice that is lost: a command writes it again
+    expect((await rows()).following?.fix).toContain('npx -y @claudinho/cli follow premier-league');
+    codex();
+    expect((await rows()).codex).toMatchObject({ status: 'off', fix: 'install @claudinho/cli@latest again with what installed it, then run: claudinho init codex' });
+    // A command of the user's own is not that one's.
+    cursorSettings({ statusLine: { type: 'command', command: 'npx -y @claudinho/cli prompt' } });
+    expect((await rows()).cursor?.status).toBe('off');
+  });
+  it('one that did not say its version is `!`: it may work', async () => {
+    program('claudinho');
+    installed.ask.mockResolvedValue('unknown');
+    const looks = { status: 'warn', message: expect.stringContaining(', but the Claudinho it finds did not say its version, so it was not checked: '), fix: 'claudinho --version' };
+    for (const settings of [{ enabledPlugins: PLUGIN }, { statusLine: STATUS, hooks: HOOK }]) {
+      claudeSettings(settings);
+      expect((await rows()).claude).toMatchObject(looks);
     }
     cursorSettings({ statusLine: STATUS });
-    expect((await rows()).cursor).toMatchObject({ status: 'fail', fix });
-    cursorSettings({});
-    expect((await rows()).cursor).toMatchObject({ status: 'off', fix });
+    expect((await rows()).cursor).toMatchObject(looks);
+    cursorSettings({ statusLine: { type: 'command', command: 'claudinho prompt --lang es' } });
+    expect((await rows()).cursor?.status).toBe('off');
+    follow('{');
+    expect((await rows()).following?.fix).toContain('claudinho follow premier-league');
+    expect((await rows()).following?.fix).not.toContain('npx');
+  });
+  it.skipIf(WIN)('the plugin runs it with the folders it adds itself, so one whose Node is only there works for it', async () => {
+    const path = program('claudinho');
     claudeSettings({ enabledPlugins: PLUGIN });
-    installed('0.11.2');
-    expect((await rows()).claude).toMatchObject({ status: 'fail', fix: `${update} @claudinho/cli@latest` });
-    const pkg = installed('0.19.0');
+    installed.ask.mockImplementation(async (_path: string, folders: string[]) => (folders.includes(join(home, '.volta', 'bin')) ? { version: '0.19.0' } : 'failed'));
     expect((await rows()).claude?.status).toBe('ok');
-    // Run through a link, one looks beside the link, and one beside itself.
-    if (!WIN) {
-      const elsewhere = join(root, 'linked', 'bin');
-      mkdirSync(elsewhere, { recursive: true });
-      symlinkSync(join(bin, 'claudinho'), join(elsewhere, 'claudinho'));
-      const [beside, itself] = name === 'pnpm 11.28' ? ['ok', 'fail'] : ['fail', 'ok'];
-      process.env.PATH = elsewhere;
-      installed('0.11.2', elsewhere);
-      expect((await rows()).claude?.status).toBe(beside);
-      installed('0.19.0', elsewhere);
-      installed('0.11.2');
-      expect((await rows()).claude?.status).toBe(itself);
-      process.env.PATH = bin;
-    }
-    // The footer of the installed one is this machine's, whichever Claudinho asks.
-    const footer = put(join(pkg, 'dist', 'codex-footer.js'), 'x');
+    expect(installed.ask.mock.calls.map(([at]) => at)).toEqual([path, path]);
+    // An editor's own line has this PATH alone.
+    claudeSettings({ statusLine: STATUS, hooks: HOOK });
+    expect((await rows()).claude?.status).toBe('fail');
+  });
+  it.skipIf(WIN)('one off this PATH that would not start once its folder is added is no installed one', async () => {
+    program('claudinho', join(home, '.volta', 'bin'));
+    cursorSettings({ statusLine: STATUS });
+    expect((await rows()).cursor).toMatchObject({ status: 'warn', fix: 'add that folder to your PATH' });
+    installed.ask.mockResolvedValue('failed');
+    expect((await rows()).cursor).toMatchObject({ status: 'fail', fix: 'npm i -g @claudinho/cli' });
+  });
+  it('the footer of a Claudinho that does not say where it is, is told by its version', async () => {
+    program('claudinho');
+    const footer = put(join(root, 'far', 'cli', 'dist', 'codex-footer.js'), 'x');
+    const manifest = (name: string, version: string) => put(join(root, 'far', 'cli', 'package.json'), JSON.stringify({ name, version }));
     codex({ ...registered(), args: [footer] });
-    expect((await rows()).codex).toMatchObject({ status: 'ok' });
-  });
-  it('a shim on one Windows drive names a package on another whole', async () => {
-    // Elsewhere than on Windows, a folder named `D:` under the current one.
-    const cwd = process.cwd();
-    if (!WIN) process.chdir(root);
-    try {
-      const pkg = WIN ? join(root, 'node_modules', '@claudinho', 'cli') : 'D:/Applications/global/v11/abcd/node_modules/@claudinho/cli';
-      writeFileSync(program('claudinho'), `@SETLOCAL\r\n@SET "NODE_PATH=${pkg.replaceAll('/', '\\')}\\node_modules"\r\n@node  "${pkg.replaceAll('/', '\\')}\\dist\\index.js" %*\r\n`);
-      claudeSettings({ enabledPlugins: PLUGIN });
-      expect((await rows()).claude).toMatchObject({ status: 'fail', message: expect.stringContaining('no installed Claudinho'), fix: 'pnpm add -g @claudinho/cli@latest' });
-      put(join(pkg, 'dist', 'index.js'), '');
-      put(join(pkg, 'package.json'), JSON.stringify({ name: '@claudinho/cli', version: '0.11.2' }));
-      expect((await rows()).claude).toMatchObject({ status: 'fail', message: expect.stringContaining('0.11.2'), fix: 'pnpm add -g @claudinho/cli@latest' });
-      put(join(pkg, 'package.json'), JSON.stringify({ name: '@claudinho/cli', version: '0.19.0' }));
-      expect((await rows()).claude?.status).toBe('ok');
-      codex({ ...registered(), args: [put(WIN ? join(pkg, 'dist', 'codex-footer.js') : join(root, pkg, 'dist', 'codex-footer.js'), 'x')] });
-      expect((await rows()).codex).toMatchObject({ status: 'ok' });
-    } finally {
-      process.chdir(cwd);
+    for (const [name, version, status] of [['@claudinho/cli', '0.19.0', 'ok'], ['@claudinho/cli', '0.18.0', 'warn'], ['another', '0.19.0', 'warn']] as const) {
+      manifest(name, version);
+      expect((await rows()).codex?.status, `${name} ${version}`).toBe(status);
     }
-  });
-  it('a shim that runs itself ends', async () => {
-    process.env.PATH = join(root, '.bin');
-    writeFileSync(program('claudinho', process.env.PATH), `@"%~dp0\\..\\.bin\\claudinho${WIN ? '.cmd' : ''}" %*\r\n`);
-    claudeSettings({ enabledPlugins: PLUGIN });
-    expect((await rows()).claude?.status).toBe('ok');
+    manifest('@claudinho/cli', '0.19.0');
+    for (const answer of ['failed', 'unknown'] as const) {
+      installed.ask.mockResolvedValue(answer);
+      expect((await rows()).codex?.status, answer).toBe('warn');
+    }
   });
   it('a plugin turned off is not on, and another program’s status line is not ours', async () => {
     program('claudinho');
@@ -1033,14 +1050,13 @@ describe('Claude Code', () => {
       process.chdir(cwd);
     }
   });
-  it.skipIf(WIN)('a file that cannot be run is no program, and a manifest of another package is no version of ours', async () => {
+  it.skipIf(WIN)('a file that cannot be run is no program', async () => {
     claudeSettings({ enabledPlugins: PLUGIN });
     const path = put(join(root, 'pkg', 'dist', 'claudinho'), '');
     process.env.PATH = dirname(path);
     chmodSync(path, 0o644);
     expect((await rows()).claude?.message).toContain('no installed Claudinho');
     chmodSync(path, 0o755);
-    put(join(root, 'pkg', 'package.json'), JSON.stringify({ name: 'another', version: '0.1.0' }));
     expect((await rows()).claude?.status).toBe('ok');
   });
   it('a settings file that is no JSON object is `✗`; hooks in another shape are `!`', async () => {

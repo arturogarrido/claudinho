@@ -1,0 +1,63 @@
+/**
+ * The question `claudinho doctor` asks the installed Claudinho: its version. A real program is started each time,
+ * as each installer leaves one, in folders of any name: what it says decides, and nothing it does keeps doctor waiting.
+ */
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { askVersion } from '../src/installed';
+
+const WIN = process.platform === 'win32';
+const PATHS = [...(process.env.PATH ?? '').split(delimiter), dirname(process.execPath)];
+let root: string;
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'cinstalled-')));
+});
+afterEach(() => rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+
+/** A `claudinho` in a folder, which runs this script with Node. */
+function installed(script: string, folder = 'bin'): string {
+  const dir = join(root, folder);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'main.cjs'), script);
+  const path = join(dir, WIN ? 'claudinho.cmd' : 'claudinho');
+  writeFileSync(path, WIN ? '@node "%~dp0\\main.cjs" %*\r\n' : `#!/bin/sh\nexec node '${join(dir, 'main.cjs').replaceAll("'", "'\\''")}' "$@"\n`);
+  chmodSync(path, 0o755);
+  return path;
+}
+const ask = (path: string, timeout?: number) => askVersion(path, [dirname(path), ...PATHS], timeout);
+
+describe('askVersion', () => {
+  it('asks for the version alone, and reads it', async () => {
+    expect(await ask(installed("console.log(process.argv.slice(2).join(' ') === '--version' ? '0.11.2' : '9.9.9')"))).toEqual({ version: '0.11.2' });
+    expect(await ask(installed("console.log('0.20.0-rc.1')"))).toEqual({ version: '0.20.0-rc.1' });
+    expect(await ask(installed("process.stdout.write('0.19.0')"))).toEqual({ version: '0.19.0' });
+    expect(await ask(installed("console.log('a wrapper says hello'); console.log('0.19.0')"))).toEqual({ version: '0.19.0' });
+  });
+  it.each(['a b', '100%Dev', '%PATH%', 'Apps$', "o'neil", 'a&b', 'a(x)', 'a^b!'])('in a folder named %s', async (folder) => {
+    expect(await ask(installed("console.log('0.19.0')", folder))).toEqual({ version: '0.19.0' });
+  });
+  it('one that ends without a version has failed: its package is gone, or it is another program', async () => {
+    for (const script of ["require('./gone.cjs')", 'process.exit(1)', '', "console.log('hello')", "console.log('version 1')", "console.error('0.19.0')"]) expect(await ask(installed(script)), script).toBe('failed');
+  });
+  it.skipIf(WIN)('nor does one whose Node is not found, or that is nothing to run', async () => {
+    const path = installed("console.log('0.19.0')");
+    expect(await askVersion(path, [dirname(path)])).toBe('failed');
+    writeFileSync(path, '#!/gone/node\n');
+    expect(await ask(path)).toBe('failed');
+    expect(await ask(join(root, 'gone'))).toBe('failed');
+  });
+  it.skipIf(WIN)('a script with no first line is run by a shell alone: it is not judged', async () => {
+    const path = installed('');
+    writeFileSync(path, 'echo 0.19.0\n');
+    expect(['unknown', { version: '0.19.0' }]).toContainEqual(await ask(path));
+  });
+  it('one that does not answer in time is let go, and not judged', async () => {
+    expect(await ask(installed('setInterval(() => {}, 1000)'), 300)).toBe('unknown');
+  });
+  it('what it writes is read up to a bound, and what it leaves running is not waited for', async () => {
+    expect(await ask(installed("setInterval(() => process.stdout.write('x'.repeat(65536)), 1)"))).toBe('failed');
+    expect(await ask(installed("require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { stdio: 'inherit' }).unref(); console.log('0.19.0')"))).toEqual({ version: '0.19.0' });
+  }, 15_000);
+});
