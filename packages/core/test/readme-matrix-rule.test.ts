@@ -22,6 +22,7 @@ const FAKE: CompetitionEntry = {
   bracket: 'not-offered-yet',
   markets: 'not-offered-yet',
   cadenceYears: 1,
+  leagueNumber: 710,
 };
 
 describe('renderMatrix takes the rule from core', () => {

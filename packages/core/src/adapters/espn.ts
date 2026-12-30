@@ -252,7 +252,8 @@ export function mapEspnEvent(ev: unknown, ctx: MapContext = {}): Match | undefin
 /**
  * Project an ESPN standings payload onto group tables. Exported for tests.
  * `competition` states whose rows these are (its written kind decides whether
- * a row's team is flagged); absent, the teams are clubs.
+ * a row's team is flagged, and a payload of another league, or of none it
+ * states, gives no table); absent, the teams are clubs and nothing is compared.
  */
 export function parseStandings(data: unknown, competition?: string): GroupStandings[] {
   return [...parseEspnStandings(data, 'groups', undefined, competition).items];
@@ -302,10 +303,15 @@ interface ScoreboardPart {
 export interface EspnAdapterOptions {
   /**
    * The competition to fetch (an ESPN slug). Default: the 2026 World Cup. The
-   * base URL is derived from it unless `baseUrl` overrides where to fetch.
+   * base URL is derived from it unless `baseUrl` overrides where to fetch. An
+   * answer that does not name this competition as its league is refused.
    */
   competition?: string;
-  /** Override the base URL (tests, a custom host). Implies a non-default competition. */
+  /**
+   * Override the base URL (tests, a custom host). With no `competition` stated,
+   * the base's last segment is the slug every answer must name: a base that
+   * ends in anything else must state `competition`.
+   */
   baseUrl?: string;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
@@ -774,7 +780,8 @@ export class EspnAdapter implements ProviderAdapter {
    * One scoreboard response, parsed, with the parser's account of it. The
    * "a non-empty payload with no readable record is a failure" rule is NOT
    * applied here: it belongs to the whole answer, and a window is one answer
-   * made of several of these. An unreadable ENVELOPE is refused here, for
+   * made of several of these. An unreadable ENVELOPE (another league's answer
+   * is one: `trust/league.ts`) is refused here, for
    * every caller: it says nothing about its day, so no sibling can stand in
    * for it (and a single read of one always was a failure).
    */

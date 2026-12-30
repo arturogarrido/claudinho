@@ -39,6 +39,7 @@ import {
   STAGE_LABEL_COLUMNS,
   statedCode,
 } from './match';
+import { isStandingsUidOf, onlyOne, ownLeague } from './league';
 import { sealSeason } from './season';
 import {
   canonicalTimestamp,
@@ -144,8 +145,9 @@ export interface MapContext {
    * The competition the payload was asked for (the adapter states its own).
    * Its WRITTEN kinds decide two things here: whether a team is a nation (a
    * flag is generated from its name) or a club (none), and which slugs the
-   * stage grammar reads as a league's season (see `stageFromSlug`). Absent:
-   * clubs and a cup, the reading that asserts nothing.
+   * stage grammar reads as a league's season (see `stageFromSlug`). A whole
+   * payload (`parseEspnEvents`) must also be this competition's own. Absent:
+   * clubs and a cup, the reading that asserts nothing, and nothing compared.
    */
   competition?: string;
 }
@@ -624,7 +626,8 @@ export function parseEspnEvent(raw: unknown, ctx: MapContext = {}): ParseResult<
  */
 /**
  * A parsed scoreboard payload. `readable` is false when the ENVELOPE could not
- * be read (no `events` list): nothing is known about what the response holds.
+ * be read (no `events` list) or is not the asked competition's (its one league
+ * is another, or is not stated): nothing is known about what the response holds.
  * That is not the same as records that were refused one by one, and a caller
  * composing several responses must be able to tell them apart.
  */
@@ -645,7 +648,12 @@ export function parseEspnEvents(raw: unknown, ctx: MapContext = {}): EspnEventLi
   // The TRUE payload size, read BEFORE slicing. Taken afterwards it can only
   // ever say "nothing was dropped" — the same defect `parseCachedMatches` had,
   // which I fixed there and did not grep for here.
-  const all = (raw as { events?: unknown })?.events;
+  const stated = (raw as { events?: unknown })?.events;
+  // Another league's list is not read at all, however well formed: its clubs
+  // would play "in" the competition asked for (see `ownLeague`). A caller that
+  // names no competition compares nothing.
+  const own = ctx.competition === undefined || ownLeague((raw as { leagues?: unknown })?.leagues, ctx.competition) !== undefined;
+  const all = own ? stated : undefined;
   // An envelope we cannot read is NOT an empty day. `{}` and
   // `{events:'nope'}` both yielded `complete: true`, so a 200 carrying garbage
   // reported itself as a genuine "no matches" — the exact shape this type
@@ -696,13 +704,6 @@ export interface EspnTeamList extends BoundedList<Team> {
   readonly readable: boolean;
 }
 
-/** The one element of a list that holds exactly one; nothing for any other value. */
-function onlyOne(list: unknown): Record<string, unknown> | undefined {
-  if (!Array.isArray(list) || list.length !== 1) return undefined;
-  const one: unknown = list[0];
-  return one !== null && typeof one === 'object' ? (one as Record<string, unknown>) : undefined;
-}
-
 /**
  * A `<slug>/teams` payload → the teams of `competition`, each with its id.
  *
@@ -720,9 +721,9 @@ function onlyOne(list: unknown): Record<string, unknown> | undefined {
  */
 export function parseEspnTeams(raw: unknown, competition: string): EspnTeamList {
   const sport = onlyOne((raw as { sports?: unknown } | null | undefined)?.sports);
-  const league = onlyOne(sport?.leagues);
+  const league = ownLeague(sport?.leagues, competition);
   const all = league?.teams;
-  if (sport?.slug !== 'soccer' || league?.slug !== competition || !Array.isArray(all)) {
+  if (sport?.slug !== 'soccer' || !Array.isArray(all)) {
     return { items: [], total: 0, shown: 0, truncated: false, complete: false, readable: false };
   }
   const kind = teamKind(competition);
@@ -937,11 +938,16 @@ export function parseEspnStandings(
   expected?: readonly string[],
   /**
    * The competition the payload was asked for: its written kind decides
-   * whether a row's team is a nation (flagged from its name) or a club (none).
-   * Absent: clubs.
+   * whether a row's team is a nation (flagged from its name) or a club (none),
+   * and a payload that is not its own is refused whole (`isStandingsUidOf`).
+   * Absent: clubs, and nothing compared.
    */
   competition?: string,
 ): EspnStandingsList {
+  // Another league's tables, or a document that does not say whose it is.
+  if (competition !== undefined && !isStandingsUidOf((raw as { uid?: unknown } | null | undefined)?.uid, competition)) {
+    return refusedStandings(false);
+  }
   const kind = teamKind(competition);
   const rawChildren = (raw as { children?: unknown })?.children;
   if (shape === 'none') {

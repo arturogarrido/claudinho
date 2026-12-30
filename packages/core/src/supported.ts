@@ -84,6 +84,12 @@ export interface CompetitionEntry {
    * this (at most, not exactly: the Copa America went 2021, 2024, 2028).
    */
   readonly cadenceYears: 1 | 2 | 4;
+  /**
+   * The provider's number for this league, as measured on the real feed: a
+   * standings answer states it (`s:600~l:700`) and no slug, so it is how a
+   * table is known to be this competition's (`trust/league.ts`).
+   */
+  readonly leagueNumber: number;
 }
 
 /**
@@ -123,22 +129,22 @@ export const BUNDLED_SLUG = 'fifa.world';
 export const SUPPORTED: readonly CompetitionEntry[] = Object.freeze(
   (
     [
-      { slug: 'fifa.world', alias: 'world-cup', name: 'World Cup', otherNames: ['FIFA World Cup'], shortForms: ['wc'], teams: 'nation', kind: 'cup', standings: 'groups', bracket: 'offered', markets: 'offered', cadenceYears: 4 },
-      { slug: 'uefa.euro', alias: 'euro', name: 'EURO', otherNames: ['European Championship'], shortForms: ['euros'], teams: 'nation', kind: 'cup', standings: 'groups', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 4 },
-      { slug: 'conmebol.america', alias: 'copa-america', name: 'Copa América', teams: 'nation', kind: 'cup', standings: 'groups', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 4 },
-      { slug: 'uefa.nations', alias: 'nations-league', name: 'UEFA Nations League', shortForms: ['unl'], teams: 'nation', kind: 'cup', standings: 'groups', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 2 },
-      { slug: 'concacaf.nations.league', alias: 'concacaf-nations-league', name: 'Concacaf Nations League', shortForms: ['cnl'], teams: 'nation', kind: 'cup', standings: 'groups', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 2 },
-      { slug: 'concacaf.gold', alias: 'gold-cup', name: 'Gold Cup', otherNames: ['Concacaf Gold Cup'], shortForms: ['gold'], teams: 'nation', kind: 'cup', standings: 'groups', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 2 },
-      { slug: 'eng.1', alias: 'premier-league', name: 'Premier League', otherNames: ['English Premier League'], shortForms: ['epl', 'pl'], teams: 'club', kind: 'league', seasonSlug: 'english-premier-league', standings: 'league', bracket: 'not-applicable', markets: 'not-offered-yet', cadenceYears: 1 },
-      { slug: 'esp.1', alias: 'laliga', name: 'LALIGA', teams: 'club', kind: 'league', seasonSlug: 'laliga', standings: 'league', bracket: 'not-applicable', markets: 'not-offered-yet', cadenceYears: 1 },
-      { slug: 'ita.1', alias: 'serie-a', name: 'Serie A', teams: 'club', kind: 'league', seasonSlug: 'italian-serie-a', standings: 'league', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1 },
-      { slug: 'ger.1', alias: 'bundesliga', name: 'Bundesliga', shortForms: ['buli'], teams: 'club', kind: 'league', seasonSlug: 'german-bundesliga', standings: 'league', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1 },
-      { slug: 'mex.1', alias: 'liga-mx', name: 'Liga MX', shortForms: ['lmx'], teams: 'club', kind: 'league', standings: 'league', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1 },
-      { slug: 'uru.1', alias: 'liga-auf', name: 'Liga AUF Uruguaya', shortForms: ['auf'], teams: 'club', kind: 'league', standings: 'league', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1 },
-      { slug: 'uefa.champions', alias: 'champions-league', name: 'Champions League', otherNames: ['UEFA Champions League'], shortForms: ['ucl', 'cl'], teams: 'club', kind: 'cup', standings: 'league', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1 },
-      { slug: 'conmebol.libertadores', alias: 'libertadores', name: 'Libertadores', otherNames: ['Copa Libertadores', 'CONMEBOL Libertadores'], teams: 'club', kind: 'cup', standings: 'groups', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1 },
-      { slug: 'concacaf.champions', alias: 'concacaf-champions-cup', name: 'Concacaf Champions Cup', shortForms: ['ccc'], teams: 'club', kind: 'cup', standings: 'none', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1 },
-      { slug: 'fifa.cwc', alias: 'club-world-cup', name: 'Club World Cup', otherNames: ['FIFA Club World Cup'], shortForms: ['cwc'], teams: 'club', kind: 'cup', standings: 'groups', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 4 },
+      { slug: 'fifa.world', alias: 'world-cup', name: 'World Cup', otherNames: ['FIFA World Cup'], shortForms: ['wc'], teams: 'nation', kind: 'cup', standings: 'groups', bracket: 'offered', markets: 'offered', cadenceYears: 4, leagueNumber: 606 },
+      { slug: 'uefa.euro', alias: 'euro', name: 'EURO', otherNames: ['European Championship'], shortForms: ['euros'], teams: 'nation', kind: 'cup', standings: 'groups', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 4, leagueNumber: 781 },
+      { slug: 'conmebol.america', alias: 'copa-america', name: 'Copa América', teams: 'nation', kind: 'cup', standings: 'groups', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 4, leagueNumber: 780 },
+      { slug: 'uefa.nations', alias: 'nations-league', name: 'UEFA Nations League', shortForms: ['unl'], teams: 'nation', kind: 'cup', standings: 'groups', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 2, leagueNumber: 2395 },
+      { slug: 'concacaf.nations.league', alias: 'concacaf-nations-league', name: 'Concacaf Nations League', shortForms: ['cnl'], teams: 'nation', kind: 'cup', standings: 'groups', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 2, leagueNumber: 19267 },
+      { slug: 'concacaf.gold', alias: 'gold-cup', name: 'Gold Cup', otherNames: ['Concacaf Gold Cup'], shortForms: ['gold'], teams: 'nation', kind: 'cup', standings: 'groups', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 2, leagueNumber: 4004 },
+      { slug: 'eng.1', alias: 'premier-league', name: 'Premier League', otherNames: ['English Premier League'], shortForms: ['epl', 'pl'], teams: 'club', kind: 'league', seasonSlug: 'english-premier-league', standings: 'league', bracket: 'not-applicable', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 700 },
+      { slug: 'esp.1', alias: 'laliga', name: 'LALIGA', teams: 'club', kind: 'league', seasonSlug: 'laliga', standings: 'league', bracket: 'not-applicable', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 740 },
+      { slug: 'ita.1', alias: 'serie-a', name: 'Serie A', teams: 'club', kind: 'league', seasonSlug: 'italian-serie-a', standings: 'league', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 730 },
+      { slug: 'ger.1', alias: 'bundesliga', name: 'Bundesliga', shortForms: ['buli'], teams: 'club', kind: 'league', seasonSlug: 'german-bundesliga', standings: 'league', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 720 },
+      { slug: 'mex.1', alias: 'liga-mx', name: 'Liga MX', shortForms: ['lmx'], teams: 'club', kind: 'league', standings: 'league', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 760 },
+      { slug: 'uru.1', alias: 'liga-auf', name: 'Liga AUF Uruguaya', shortForms: ['auf'], teams: 'club', kind: 'league', standings: 'league', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 680 },
+      { slug: 'uefa.champions', alias: 'champions-league', name: 'Champions League', otherNames: ['UEFA Champions League'], shortForms: ['ucl', 'cl'], teams: 'club', kind: 'cup', standings: 'league', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 775 },
+      { slug: 'conmebol.libertadores', alias: 'libertadores', name: 'Libertadores', otherNames: ['Copa Libertadores', 'CONMEBOL Libertadores'], teams: 'club', kind: 'cup', standings: 'groups', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 783 },
+      { slug: 'concacaf.champions', alias: 'concacaf-champions-cup', name: 'Concacaf Champions Cup', shortForms: ['ccc'], teams: 'club', kind: 'cup', standings: 'none', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 5699 },
+      { slug: 'fifa.cwc', alias: 'club-world-cup', name: 'Club World Cup', otherNames: ['FIFA Club World Cup'], shortForms: ['cwc'], teams: 'club', kind: 'cup', standings: 'groups', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 4, leagueNumber: 5501 },
     ] satisfies CompetitionEntry[]
   ).map((e) => Object.freeze(e)),
 );
@@ -256,6 +262,8 @@ export interface DerivedTables {
   readonly seasonSlug: Readonly<Record<string, string>>;
   /** The standings shape where it is not groups (the default). */
   readonly standingsShape: Readonly<Record<string, 'league' | 'none'>>;
+  /** The provider's number for each league. */
+  readonly leagueNumber: Readonly<Record<string, number>>;
   /** The competitions with no bracket (`not-applicable`). */
   readonly noBracket: ReadonlySet<string>;
   /** The competitions the market sidecar reads (`offered`). */
@@ -283,10 +291,12 @@ export interface DerivedTables {
  * alias, a name, an other name or a short form, compared as
  * {@link competitionValue} compares them: `Premier League`, `premier_league`
  * and `premierleague` are one key): a value a person types names one row or
- * none.
+ * none. And so is a league number that is not a positive whole number, or that
+ * two rows share: one league's table would then be read as another's.
  */
 export function deriveTables(entries: readonly CompetitionEntry[]): DerivedTables {
   const owner = new Map<string, string>();
+  const numbered = new Map<number, string>();
   for (const e of entries) {
     if (e.bracket === 'offered' && e.slug !== BUNDLED_SLUG) {
       throw new Error(`${e.slug} offers a bracket the bundle does not describe: only the bundled competition ships a topology`);
@@ -305,6 +315,10 @@ export function deriveTables(entries: readonly CompetitionEntry[]): DerivedTable
       if (other !== undefined) throw new Error(`the name key "${key}" belongs to both ${other} and ${e.slug}`);
       owner.set(key, e.slug);
     }
+    if (!Number.isSafeInteger(e.leagueNumber) || e.leagueNumber <= 0) throw new Error(`${e.slug}'s league number ${e.leagueNumber} is not a positive whole number`);
+    const same = numbered.get(e.leagueNumber);
+    if (same !== undefined) throw new Error(`the league number ${e.leagueNumber} belongs to both ${same} and ${e.slug}`);
+    numbered.set(e.leagueNumber, e.slug);
   }
   return Object.freeze({
     teamKind: record(entries.map((e) => [e.slug, e.teams] as const)),
@@ -315,6 +329,7 @@ export function deriveTables(entries: readonly CompetitionEntry[]): DerivedTable
     standingsShape: record(
       entries.flatMap((e) => (e.standings === 'groups' ? [] : [[e.slug, e.standings] as const])),
     ),
+    leagueNumber: record(entries.map((e) => [e.slug, e.leagueNumber] as const)),
     noBracket: frozenSet(entries.filter((e) => e.bracket === 'not-applicable').map((e) => e.slug)),
     marketCompetitions: frozenSet(entries.filter((e) => e.markets === 'offered').map((e) => e.slug)),
   });

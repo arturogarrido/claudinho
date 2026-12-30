@@ -1564,6 +1564,7 @@ describe('the canary takes its competitions and their cadences from the table it
     bracket: 'not-offered-yet' as const,
     markets: 'not-offered-yet' as const,
     cadenceYears: 2 as const,
+    leagueNumber: 710,
   };
   // Built inside each case: the table is a 2.5a export, and a file must load on the base.
   const withFake = () => ({ ...core, SUPPORTED: Object.freeze([...(core.SUPPORTED ?? []), fake]) }) as typeof core;
@@ -1588,5 +1589,34 @@ describe('the canary takes its competitions and their cadences from the table it
     // The same slug under the real table (where it is not written) turns by one.
     const unknownTwoUp = await runCanary({ core, competitions: ['fra.1'], fetchImpl: feed(months(2028)).fetchImpl, now: at, pauseMs: 0 });
     expect(discovery(unknownTwoUp)?.verdict).toBe('changed');
+  });
+});
+
+describe('an answer that is another league’s is a finding, and the row says whose it is', () => {
+  const rowOf = (r: { rows: Array<{ request: string; verdict: string; detail: string }> }, request: string) =>
+    r.rows.find((row) => row.request === request);
+  const board = (url: string, league: object) => json({ ...scoreboard(url), leagues: [{ ...league, season: SEASON }] });
+
+  it('a scoreboard naming another league: every question that reads one', async () => {
+    const r = await run((url) => (isList(url) || url.includes('/standings') ? healthy(url) : board(url, { slug: 'esp.1', uid: 's:600~l:740' })));
+    expect(verdicts(r)).toEqual({ live: 'changed', day: 'changed', window: 'changed', discovery: 'changed', standings: 'ok', teams: 'ok' });
+    for (const request of ['live', 'day', 'window', 'discovery']) expect(rowOf(r, request)?.detail, request).toContain('names the league "esp.1", not eng.1');
+  });
+
+  it('a scoreboard that names no league, or several', async () => {
+    const r = await run((url) => (isList(url) || url.includes('/standings') ? healthy(url) : json({ ...scoreboard(url), leagues: [{ slug: 'eng.1' }, { slug: 'esp.1' }] })));
+    expect(rowOf(r, 'live')).toMatchObject({ verdict: 'changed', detail: expect.stringContaining('does not name one league') });
+  });
+
+  it('the league renumbered: the scoreboard still has its slug, and the row says the number it states now', async () => {
+    const r = await run((url) => (isList(url) || url.includes('/standings') ? healthy(url) : board(url, { slug: 'eng.1', uid: 's:600~l:701' })));
+    expect(rowOf(r, 'live')).toMatchObject({ verdict: 'changed', detail: expect.stringContaining('"s:600~l:701", not s:600~l:700') });
+  });
+
+  it('a standings document of another league, and one that states none', async () => {
+    for (const [uid, said] of [['s:600~l:740', '"s:600~l:740"'], [null, 'null']] as const) {
+      const r = await run((url) => (url.includes('/standings') ? json({ ...standings(), uid }) : healthy(url)));
+      expect(rowOf(r, 'standings')).toMatchObject({ verdict: 'changed', detail: expect.stringContaining(`uid is ${said}, not s:600~l:700`) });
+    }
   });
 });

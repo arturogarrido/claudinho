@@ -9,6 +9,7 @@
  * that a newer season exists and must not claim to.
  */
 import type { SeasonInfo } from '../types';
+import { onlyOne } from './league';
 import { malformed, type ParseResult, valid } from './result';
 import { canonicalTimestamp, humanLabel } from './roles';
 
@@ -63,13 +64,11 @@ export function agreedSeason(stated: readonly SeasonInfo[]): SeasonInfo | undefi
   return out;
 }
 
-/** The season an ESPN scoreboard payload reports for itself (`leagues[0].season`). */
+/** The season an ESPN scoreboard payload reports for itself (its one league's `season`). */
 export function parseEspnSeason(payload: unknown): ParseResult<SeasonInfo> {
-  const leagues = (payload as { leagues?: unknown } | undefined)?.leagues;
-  if (!Array.isArray(leagues) || leagues.length === 0) {
-    return malformed('payload states no league');
-  }
-  const raw = (leagues[0] as { season?: unknown } | undefined)?.season;
+  const league = onlyOne((payload as { leagues?: unknown } | null | undefined)?.leagues);
+  if (!league) return malformed('payload states no one league');
+  const raw = league.season;
   if (!raw || typeof raw !== 'object') return malformed('league states no season');
   const s = raw as Record<string, unknown>;
   const season = sealSeason({

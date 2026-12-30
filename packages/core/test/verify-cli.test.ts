@@ -46,6 +46,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { SUPPORTED } from '../src';
 import { pidAlive, until } from './hermetic-shell';
+import { named } from './named-feed';
 
 const ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../..');
 const VERIFY = join(ROOT, 'scripts/verify.mjs');
@@ -371,7 +372,7 @@ describe.skipIf(process.platform === 'win32')('scripts/verify.mjs, the control C
     const corpus = mkdtempSync(join(scratch, 'corpus-'));
     const standings = readFileSync(join(ROOT, 'packages/core/test/fixtures/standings/eng.1.json'), 'utf8');
     for (const url of urls) {
-      const body = /standings/.test(url) ? standings : JSON.stringify({ events: [] });
+      const body = /standings/.test(url) ? standings : JSON.stringify(named(url, { events: [] }));
       writeFileSync(join(corpus, `${sha(url)}.json`), JSON.stringify({ url, status: 200, body }));
     }
     const ok = verify(['run', '--json', '--out', out(), '--replay', corpus, '--follow', 'premier-league', '--twin', '--', 'today', '2026-10-07']);
@@ -408,7 +409,7 @@ describe.skipIf(process.platform === 'win32')('scripts/verify.mjs, the control C
     // a synthetic entry, served only under the flag, and said so
     writeFileSync(join(corpus, `${sha(first)}.json`), JSON.stringify({ url: first, status: 400, body: 'Failed' }));
     mkdirSync(join(corpus, 'synthetic'), { recursive: true });
-    writeFileSync(join(corpus, 'synthetic', `${sha(first)}.json`), JSON.stringify({ url: first, status: 200, body: JSON.stringify({ events: [] }) }));
+    writeFileSync(join(corpus, 'synthetic', `${sha(first)}.json`), JSON.stringify({ url: first, status: 200, body: JSON.stringify(named(first, { events: [] })) }));
     const raw = verify(['run', '--json', '--out', out(), '--replay', corpus, '--follow', 'premier-league', '--twin', '--', 'today', '2026-10-07']);
     expect((raw.res?.fetches ?? []).find((f) => f.url === first)?.outcome).toBe('replayed:raw');
     expect(at(twinOf(raw.res), 'degraded')).toBe(true);
@@ -437,7 +438,7 @@ describe.skipIf(process.platform === 'win32')('scripts/verify.mjs, the control C
     const verifyDir = join(tmpRoot, 'claudinho-verify');
     mkdirSync(verifyDir);
     for (const url of urls) {
-      const body = /standings/.test(url) ? standings : JSON.stringify({ events: [] });
+      const body = /standings/.test(url) ? standings : JSON.stringify(named(url, { events: [] }));
       writeFileSync(join(verifyDir, `${sha(url)}.json`), JSON.stringify({ url, status: 200, body }));
     }
     const dfltOnly = verify(['run', '--json', '--replay', verifyDir, '--', 'team', 'mexico'], { env: { TMPDIR: tmpRoot } });

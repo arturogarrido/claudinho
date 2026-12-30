@@ -22,6 +22,7 @@ const FAKE: CompetitionEntry = {
   bracket: 'not-offered-yet',
   markets: 'not-offered-yet',
   cadenceYears: 1,
+  leagueNumber: 710,
 };
 const AS_CAPABILITY = { offered: 'offered', 'not-applicable': 'inapplicable', 'not-offered-yet': 'unsupported' } as const;
 

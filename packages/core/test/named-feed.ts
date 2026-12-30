@@ -1,6 +1,6 @@
 /**
  * ESPN's answers name the league they are of. Measured on Dec 30, 2026, on 140 responses (the sixteen supported
- * competitions and four others, seven request forms each): a scoreboard holds exactly one league, whose `slug` is the
+ * competitions and four others, seven request forms each; `fra.1`, the tests' invented row, on two more): a scoreboard holds exactly one league, whose `slug` is the
  * competition in the request, also when it holds no event; a standings answer names no slug, and its root `uid` is
  * `s:600~l:<number>`, the number the scoreboard's league carries (`fixtures/leagues.json`).
  *

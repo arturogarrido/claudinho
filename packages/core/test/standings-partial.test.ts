@@ -74,7 +74,7 @@ const TOPOLOGY: BracketTopology = {
 
 async function domainTables(payload: unknown) {
   const adapter = new EspnAdapter({
-    baseUrl: competitionBase('synthetic'),
+    baseUrl: competitionBase('uefa.euro'),
     // A nations competition off the bundle: its rows' teams are flagged (a
     // club competition's are not; 0.11 · 2.2).
     competition: 'uefa.euro',

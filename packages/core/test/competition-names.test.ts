@@ -106,7 +106,7 @@ describe('the two columns', () => {
 
   const FAKE: CompetitionEntry = {
     slug: 'fra.1', alias: 'ligue-1', name: 'Ligue 1', teams: 'club', kind: 'league', standings: 'league',
-    bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1,
+    bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 710,
   };
   it('a table whose rows share a key is refused at load, naming it', () => {
     expect(() => deriveTables([...SUPPORTED, FAKE])).not.toThrow();
@@ -334,11 +334,11 @@ describe('an invisible character is refused, never repaired into a name', () => 
 describe('every key a lookup accepts is one the load-time guard checked', () => {
   const ROW: CompetitionEntry = {
     slug: 'fra.1', alias: 'ligue-1', name: 'Ligue 1', teams: 'club', kind: 'league', standings: 'league',
-    bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1,
+    bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 710,
   };
   it('two rows with the same 65-unit alias are refused at load', () => {
     const long = 'a'.repeat(65);
-    expect(() => deriveTables([{ ...ROW, alias: long }, { ...ROW, slug: 'fra.2', name: 'Ligue 2', alias: long }])).toThrow();
+    expect(() => deriveTables([{ ...ROW, alias: long }, { ...ROW, slug: 'fra.2', name: 'Ligue 2', alias: long, leagueNumber: 711 }])).toThrow();
   });
 
   it('an alias outside its grammar, or a name with no usable key, is refused at load, naming it', () => {
@@ -356,7 +356,7 @@ describe('every key a lookup accepts is one the load-time guard checked', () => 
 describe('the suggestion bound, at its edge', () => {
   const LONG: CompetitionEntry = {
     slug: 'xyz.1', alias: 'long-cup', name: 'Long Cup', otherNames: ['A Very Long Competition Name Beyond Thirty Two Chars'],
-    teams: 'club', kind: 'cup', standings: 'none', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1,
+    teams: 'club', kind: 'cup', standings: 'none', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 710,
   };
   const key = 'averylongcompetitionnamebeyondthirtytwochars';
   it('32 normalized characters are looked at; 33 are not', () => {
