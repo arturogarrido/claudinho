@@ -390,6 +390,16 @@ describe("an entry another copy of Claudinho wrote (an update that moved it, ano
         expect(text).not.toMatch(/claudinho init|npx/);
       }
     });
+    it('npm exec keeps --print for itself, and setup would write: there the -- it needs is said', async () => {
+      const printing = THEIRS.filter(([names]) => names === PRINT);
+      expect(printing).toHaveLength(4);
+      for (const [, message] of printing) {
+        vi.stubEnv('npm_command', 'exec');
+        expect(await message()).toContain('with --print added (and, with npm exec, -- before the package: npm exec -- @claudinho/cli …), prints ');
+        vi.stubEnv('npm_command', 'run-script');
+        expect(await message()).toContain(PRINT);
+      }
+    });
     it('another says to give it the CODEX_HOME this one had', async () => {
       for (const [names, message] of OTHERS) {
         vi.stubEnv('CODEX_HOME', '/s3cret/profile');

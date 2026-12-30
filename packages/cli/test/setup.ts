@@ -12,6 +12,8 @@ delete process.env.TERM_PROGRAM;
 delete process.env.CLAUDINHO_FLAGS;
 // Nor the Codex profile a developer works in.
 delete process.env.CODEX_HOME;
+// Nor how the tests were started (`npm exec`, npx).
+delete process.env.npm_command;
 
 // No test reads or writes the developer's real cache directory. Most CLI test
 // files set their own; the ones that do not used to fall through to
