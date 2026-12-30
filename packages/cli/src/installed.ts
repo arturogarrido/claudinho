@@ -101,7 +101,7 @@ export async function askVersion(path: string, folders: readonly string[], how?:
 export async function askRegistration(path: string, folders: readonly string[], env: NodeJS.ProcessEnv): Promise<Pick<Registration, 'command' | 'args'> | undefined> {
   const said = await run(path, ['init', 'codex', '--print'], folders, { env });
   if (typeof said === 'string') return undefined;
-  const lines = said.text.split(/\r?\n/);
+  const lines = said.text.split('\n');
   const value = (key: string): unknown => JSON.parse(lines.find((line) => line.startsWith(`${key} = `))?.slice(key.length + 3) ?? 'null');
   try {
     const [command, args] = [value('command'), value('args')];
