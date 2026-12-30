@@ -23,7 +23,7 @@ packages:
 # the time it went stale — its selector matches versions BELOW 4.12.25, so it
 # never applied to the 4.12.25 the lockfile held; plain `pnpm install` retains
 # any already-satisfying entry, which is what actually kept the tree vulnerable.
-# The sdk floor (^1.30.0 in packages/mcp) is what makes @hono/node-server 2.x
+# The sdk floor (>= 1.30.0, packages/mcp) is what makes @hono/node-server 2.x
 # semver-legal — 1.29.0 declared ^1.19.9, 1.30.0 declares ^1.19.9 || ^2.0.5 —
 # but a floor alone does NOT refresh transitives under pnpm: verified that
 # floor-bump + plain `install --lockfile-only` still yields hono 4.12.25 /
@@ -58,10 +58,3 @@ verifyDepsBeforeRun: false
 # cover pnpm's own version (`packageManager`): Corepack switched to a 6-day-old
 # pnpm with this set.
 minimumReleaseAge: 10080
-
-# A security fix younger than 7 days, adopted on Dec 22, 2026 (remove it once
-# the version is 7 days old, on Dec 29, 2026):
-# hono 4.13.28 (Dec 22): GHSA-mw99-gmf7-9h45, GHSA-c3fr-c59r-vjqg,
-# GHSA-fp85-3h2p-83r3.
-minimumReleaseAgeExclude:
-  - hono@4.13.28
