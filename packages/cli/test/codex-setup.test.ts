@@ -1,12 +1,17 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const rpc = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock('../src/codex/rpc', async (original) => ({ ...(await original<typeof import('../src/codex/rpc')>()), openCodexRpc: rpc.open }));
-import { CODEX_ENV, planCodexSetup, configureCodex, codexSnippet, codexRegistration, initCodex, WRITE_HEADROOM } from '../src/codex/setup';
+import { CODEX_ENV, planCodexSetup, configureCodex, codexSnippet, codexRegistration, initCodex, lookAtFooter, WRITE_HEADROOM } from '../src/codex/setup';
 import { REPLY_BYTES, REPLY_LIMIT, ReplyTooLarge } from '../src/codex/rpc';
 import { createFooterRpc } from '../src/codex/server';
 
 const registration = { command: '/node', args: ['/installed/cli/dist/codex-footer.js'], env_vars: CODEX_ENV, enabled: true };
+/** What setup says of an entry it does not touch. */
+const NOT_OURS = /a claudinho-footer entry that claudinho init codex did not write/;
 const read = (config: Record<string, unknown> = {}, others: unknown[] = []) => ({ layers: [
   { name: { type: 'user', file: '/isolated/config.toml', profile: null }, version: 'sha256:one', config }, ...others,
 ] });
@@ -28,11 +33,9 @@ describe('Codex setup ownership and atomic edit plan', () => {
     const result = planCodexSetup(read({ mcp_servers: { 'claudinho-footer': existing } }), registration);
     expect(result.edits[0]?.value).toEqual({ ...existing, enabled: true });
   });
-  it('refuses a name collision or changed executable, including removal', () => {
+  it('refuses a name collision, including removal', () => {
     for (const remove of [false, true]) {
-      for (const entry of [{ command: 'other', args: [] }, { ...registration, args: ['/old/install/codex-footer.js'] }]) {
-        expect(() => planCodexSetup(read({ mcp_servers: { 'claudinho-footer': entry } }), registration, remove)).toThrow(/different command/);
-      }
+      expect(() => planCodexSetup(read({ mcp_servers: { 'claudinho-footer': { command: 'other', args: [] } } }), registration, remove)).toThrow(NOT_OURS);
     }
   });
   it('removes only its provider, not the shared feature or another selection', () => {
@@ -167,6 +170,179 @@ describe('other layers and the tables setup reads', () => {
   });
 });
 
+describe("an entry another copy of Claudinho wrote (an update that moved it, another Node) is this one's to update and to remove", () => {
+  let root: string;
+  beforeEach(() => { root = realpathSync(mkdtempSync(join(tmpdir(), 'ctakeover-'))); });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+  const FEATURE = { tui_extensions_statusline: true };
+  const holds = (entry: unknown) => read({ mcp_servers: { 'claudinho-footer': entry }, features: FEATURE });
+  const old = { command: '/old/v22/bin/node', args: ['/old/cli/dist/codex-footer.js'], env_vars: CODEX_ENV, enabled: true };
+  const REMOVAL = [{ keyPath: 'mcp_servers.claudinho-footer', value: null, mergeStrategy: 'replace' }];
+  /** A provider's file on disk, in a package with this manifest (none: no manifest). */
+  const provider = (name: string, manifest?: string, there = true): string => {
+    const script = join(root, name, 'dist', 'codex-footer.js');
+    mkdirSync(dirname(script), { recursive: true });
+    if (there) writeFileSync(script, '');
+    if (manifest !== undefined) writeFileSync(join(root, name, 'package.json'), manifest);
+    return script;
+  };
+  const CLAUDINHO = '{"name":"@claudinho/cli"}';
+
+  it('takes the two paths of this one and keeps everything the user set', () => {
+    const own = { startup_timeout_sec: 30, enabled_tools: ['football_footer'], env: { CLAUDINHO_TEAM: 'ARS' }, enabled: false, env_vars: ['HTTPS_PROXY', { name: 'TZ', source: 'local' }] };
+    const [edit, ...rest] = planCodexSetup(holds({ ...old, ...own }), registration).edits;
+    expect(rest).toEqual([]);
+    expect(edit).toEqual({
+      keyPath: 'mcp_servers.claudinho-footer',
+      value: { ...own, command: registration.command, args: registration.args, enabled: true, env_vars: [...own.env_vars, ...CODEX_ENV.filter((name) => name !== 'TZ')] },
+      mergeStrategy: 'replace',
+    });
+    expect(planCodexSetup(holds(edit?.value), registration).edits, 'a second run changes nothing').toEqual([]);
+    expect(planCodexSetup(holds({ ...old, ...own }), registration, true).edits).toEqual(REMOVAL);
+  });
+  it.each([
+    ['another Node', { command: '/old/v22/bin/node' }],
+    ['another folder', { args: ['/old/cli/dist/codex-footer.js'] }],
+    ['a Node by a longer name', { command: '/usr/bin/nodejs18' }],
+  ])('%s alone is such an entry', (_label, own) => {
+    const entry = { ...registration, ...own };
+    expect(planCodexSetup(holds(entry), registration).edits).toEqual([{ keyPath: 'mcp_servers.claudinho-footer', value: registration, mergeStrategy: 'replace' }]);
+    expect(planCodexSetup(holds(entry), registration, true).edits).toEqual(REMOVAL);
+  });
+  it.runIf(process.platform === 'win32')('so are paths of Windows', () => {
+    const entry = { ...old, command: 'C:\\Program Files\\nodejs\\node.exe', args: ['C:\\Users\\a\\AppData\\Roaming\\npm\\node_modules\\@claudinho\\cli\\dist\\codex-footer.js'] };
+    expect(planCodexSetup(holds(entry), registration).edits[0]?.value).toEqual(registration);
+  });
+  const others: [string, Record<string, unknown>][] = [
+    ['a folder to start in', { cwd: '/x' }],
+    ['a variable that decides which program runs', { env: { PATH: '/x' } }],
+    ['a setting for its Node', { env: { NODE_OPTIONS: '--import=/x.js' } }],
+    ['a setting for its Node, forwarded', { env_vars: ['NODE_OPTIONS'] }],
+    ['a name from elsewhere', { env_vars: [{ name: 'TZ', source: 'remote' }] }],
+    ['a Node named from wherever Codex is', { command: 'node' }],
+    ['a relative Node', { command: './node' }],
+    ['another program', { command: '/usr/bin/env' }],
+    ['no file', { args: [] }],
+    ['more than the file', { args: ['--import=/x.js', '/old/cli/dist/codex-footer.js'] }],
+    ['another file', { args: ['/old/cli/dist/wrapper.js'] }],
+    ['a relative file', { args: ['dist/codex-footer.js'] }],
+    ['arguments that are no list', { args: '/old/cli/dist/codex-footer.js' }],
+  ];
+  it.each(others)('with %s it is not, for install and removal', (_label, own) => {
+    for (const remove of [false, true]) expect(() => planCodexSetup(holds({ ...old, ...own }), registration, remove)).toThrow(NOT_OURS);
+  });
+  it('nor is one whose package has another name, or none while its file is there', () => {
+    const refused = [provider('fork', '{"name":"somebody-elses"}'), provider('gone-fork', '{"name":"somebody-elses"}', false), provider('wrapper'), provider('broken', '{'), provider('empty', 'null'), provider('unnamed', '{}')];
+    for (const script of refused) for (const remove of [false, true]) expect(() => planCodexSetup(holds({ ...old, args: [script] }), registration, remove), script).toThrow(NOT_OURS);
+    // Gone, it runs nothing: nobody loses a footer.
+    for (const script of [provider('claudinho', CLAUDINHO), provider('pruned', undefined, false), provider('moved', CLAUDINHO, false)]) {
+      expect(planCodexSetup(holds({ ...old, args: [script] }), registration).edits[0]?.value, script).toEqual(registration);
+      expect(planCodexSetup(holds({ ...old, args: [script] }), registration, true).edits, script).toEqual(REMOVAL);
+    }
+  });
+  it.skipIf(process.platform === 'win32')('through a link the package is the one it leads to, as Node reads it', () => {
+    mkdirSync(join(root, 'links', 'dist'), { recursive: true });
+    const link = join(root, 'links', 'dist', 'codex-footer.js');
+    symlinkSync(provider('claudinho', CLAUDINHO), link);
+    writeFileSync(join(root, 'links', 'package.json'), '{"name":"somebody-elses"}');
+    expect(planCodexSetup(holds({ ...old, args: [link] }), registration).edits).toHaveLength(1);
+    rmSync(link);
+    symlinkSync(provider('fork', '{"name":"somebody-elses"}'), link);
+    writeFileSync(join(root, 'links', 'package.json'), CLAUDINHO);
+    expect(() => planCodexSetup(holds({ ...old, args: [link] }), registration)).toThrow(NOT_OURS);
+  });
+  it("this one's own is judged by its two paths alone: what the user added stays theirs", () => {
+    for (const own of [{ cwd: '/x' }, { env: { PATH: '/x' } }]) {
+      expect(planCodexSetup(holds({ ...registration, ...own }), registration).edits).toEqual([]);
+      expect(planCodexSetup(holds({ ...registration, ...own }), registration, true).edits).toEqual(REMOVAL);
+    }
+  });
+  it('its tool filters, another layer and a list setup cannot read still refuse the install', () => {
+    expect(() => planCodexSetup(holds({ ...old, disabled_tools: ['football_footer'] }), registration)).toThrow(/disabled_tools/);
+    expect(() => planCodexSetup(holds({ ...old, env_vars: 'LANG' }), registration)).toThrow(/env_vars/);
+    const project = { name: { type: 'project' }, version: 'v', config: { mcp_servers: { 'claudinho-footer': old } } };
+    for (const remove of [false, true]) expect(() => planCodexSetup(read({ mcp_servers: { 'claudinho-footer': old } }, [project]), registration, remove)).toThrow(/another config layer/);
+  });
+  it('doctor and setup agree on which entry that is', () => {
+    const info = { userAgent: 'codex/0.174.0' };
+    const scripts = [provider('claudinho', CLAUDINHO), provider('fork', '{"name":"x"}'), provider('wrapper')].map((script) => ({ args: [script] }));
+    for (const own of [{}, { env: { TZ: 'UTC' } }, { enabled: false }, { startup_timeout_sec: 5 }, ...others.map(([, o]) => o), ...scripts]) {
+      const entry = { ...old, ...own };
+      let taken = true;
+      try { planCodexSetup(holds(entry), registration); } catch { taken = false; }
+      expect(lookAtFooter(holds(entry), info, registration).kind, JSON.stringify(own)).toBe(taken ? 'entry' : 'foreign');
+    }
+  });
+
+  const ok = { status: 'ok', overriddenMetadata: null };
+  it('written, it is read back, and setup says that it ran another copy; Codex is sent the edit and nothing else', async () => {
+    const request = vi.fn().mockResolvedValueOnce(holds(old)).mockResolvedValueOnce(ok).mockResolvedValueOnce(installed);
+    const result = await configureCodex({}, registration, request);
+    expect(result).toMatchObject({ action: 'written' });
+    expect(result.message).toMatch(/ran another copy of Claudinho; it now runs this one/);
+    expect(request.mock.calls[1]).toEqual(['config/batchWrite', {
+      filePath: '/isolated/config.toml', expectedVersion: 'sha256:one', reloadUserConfig: false,
+      edits: [{ keyPath: 'mcp_servers.claudinho-footer', value: registration, mergeStrategy: 'replace' }],
+    }]);
+    // One of its own that is only completed ran no other.
+    const mine = vi.fn().mockResolvedValueOnce(holds({ ...registration, enabled: false })).mockResolvedValueOnce(ok).mockResolvedValueOnce(installed);
+    expect((await configureCodex({}, registration, mine)).message).not.toMatch(/another copy/);
+  });
+  it('one Codex did not change is the uncertain error', async () => {
+    const request = vi.fn().mockResolvedValueOnce(holds(old)).mockResolvedValueOnce(ok).mockResolvedValueOnce(holds(old));
+    await expect(configureCodex({}, registration, request)).rejects.toThrow(/another setup may have run at the same time/);
+  });
+
+  const HASH = 'k3v9q1zxw8m2n4b6c7d5f0g1hj';
+  const passing = [
+    `/home/a/.npm/_npx/0f2ab1/node_modules/@claudinho/cli/dist/codex-footer.js`,
+    `/home/a/.cache/pnpm/dlx/${HASH}/19a-3/node_modules/.pnpm/@claudinho+cli@1.0.0/node_modules/@claudinho/cli/dist/codex-footer.js`,
+    '/tmp/xfs-1/dlx-4123/node_modules/@claudinho/cli/dist/codex-footer.js',
+    '/tmp/bunx-501-@claudinho/cli@latest/node_modules/@claudinho/cli/dist/codex-footer.js',
+    'C:\\Users\\a\\AppData\\Local\\npm-cache\\_npx\\0f2ab1\\node_modules\\@claudinho\\cli\\dist\\codex-footer.js',
+  ];
+  it.each(passing)('a copy npx or the like runs once does not take it over, and says what to do: %s', async (script) => {
+    const temporary = { ...registration, args: [script] };
+    for (const entry of [old, registration]) {
+      const request = vi.fn().mockResolvedValueOnce(holds(entry));
+      await expect(configureCodex({}, temporary, request)).rejects.toThrow(/^Nothing was changed: .*temporary.*npm i -g @claudinho\/cli.*claudinho init codex/);
+      expect(request).toHaveBeenCalledTimes(1);
+    }
+  });
+  it('but registers a first one, leaves its own, and removes any', async () => {
+    const temporary = { ...registration, args: [passing[0] as string] };
+    const first = vi.fn().mockResolvedValueOnce(read()).mockResolvedValueOnce(ok).mockResolvedValueOnce(holds(temporary));
+    expect(await configureCodex({}, temporary, first)).toMatchObject({ action: 'written' });
+    expect(await configureCodex({}, temporary, vi.fn().mockResolvedValueOnce(holds(temporary)))).toMatchObject({ action: 'already' });
+    const gone = vi.fn().mockResolvedValueOnce(holds(old)).mockResolvedValueOnce(ok).mockResolvedValueOnce(read());
+    expect(await configureCodex({ remove: true }, temporary, gone)).toMatchObject({ action: 'written' });
+  });
+  it('what else refuses it is said first: doctor sends an npx there to hear it', async () => {
+    const temporary = { ...registration, args: [passing[0] as string] };
+    await expect(configureCodex({}, temporary, vi.fn().mockResolvedValueOnce(holds({ ...old, disabled_tools: ['football_footer'] })))).rejects.toThrow(/disabled_tools/);
+    const large = Object.defineProperty(holds(old), REPLY_BYTES, { value: REPLY_LIMIT, enumerable: false });
+    await expect(configureCodex({}, temporary, vi.fn().mockResolvedValueOnce(large))).rejects.toThrow(/2 MiB read limit/);
+  });
+  it.each(['/home/a/mydlx/node_modules/@claudinho/cli/dist/codex-footer.js', '/home/a/dlx/node_modules/@claudinho/cli/dist/codex-footer.js', '/home/a/dlx-tools/cli/dist/codex-footer.js', '/home/a/my_npx/cli/dist/codex-footer.js'])('a folder of the user\'s with such a name is an install as any other: %s', async (script) => {
+    const mine = { ...registration, args: [script] };
+    const request = vi.fn().mockResolvedValueOnce(holds(old)).mockResolvedValueOnce(ok).mockResolvedValueOnce(holds(mine));
+    expect(await configureCodex({}, mine, request)).toMatchObject({ action: 'written' });
+  });
+  it('one started from such a folder is one too, wherever its package is kept (pnpm links it from its store)', async () => {
+    const argv = process.argv[1];
+    process.argv[1] = `/home/a/.cache/pnpm/dlx/${HASH}/19a-3/node_modules/@claudinho/cli/dist/index.js`;
+    try {
+      await expect(configureCodex({}, registration, vi.fn().mockResolvedValueOnce(holds(old)))).rejects.toThrow(/temporary/);
+    } finally {
+      process.argv[1] = argv as string;
+    }
+  });
+  it('print --remove says which other entry is Claudinho\'s too', async () => {
+    const { message } = await configureCodex({ print: true, remove: true }, registration, vi.fn());
+    expect(message.replace(/\n#\s*/g, ' ')).toMatch(/another copy of Claudinho wrote it only where the command is a Node and its one argument the codex-footer\.js of a package named @claudinho\/cli; otherwise leave it/);
+  });
+});
+
 describe('what setup asks Codex, and what it checks after writing', () => {
   const ok = { status: 'ok', overriddenMetadata: null };
   it('reads the layers for the directory it runs in (a trusted project layer is one of them)', async () => {
@@ -208,6 +384,11 @@ describe('what setup asks Codex, and what it checks after writing', () => {
   it('install: a read-back that fails is the uncertain error', async () => {
     const request = vi.fn().mockResolvedValueOnce(read()).mockResolvedValueOnce(ok).mockRejectedValueOnce(new Error('Codex exited'));
     await expect(configureCodex({}, registration, request)).rejects.toThrow(/another setup may have run at the same time/);
+  });
+  it('remove: the uncertain error when another copy of Claudinho wrote the entry again meanwhile', async () => {
+    const theirs = read({ mcp_servers: { 'claudinho-footer': { ...registration, command: '/old/bin/node', args: ['/old/cli/dist/codex-footer.js'] } } });
+    const request = vi.fn().mockResolvedValueOnce(installed).mockResolvedValueOnce(ok).mockResolvedValueOnce(theirs);
+    await expect(configureCodex({ remove: true }, registration, request)).rejects.toThrow(/another setup may have run at the same time/);
   });
   it('remove: success when the read-back shows no entry, or one that is not ours', async () => {
     for (const back of [read(), read({ mcp_servers: { 'claudinho-footer': { command: 'somebody-else', args: [] } } })]) {
@@ -287,12 +468,12 @@ describe('what setup asks Codex, and what it checks after writing', () => {
     expect(said).toMatch(/delete that entry alone, and whole: /);
     expect(said).toMatch(/Keep what follows it, a comment that introduces the next table included/);
   });
-  it('the different-command refusal points at the file and runs no Codex command', () => {
-    const entry = { ...registration, args: ['/old/install/codex-footer.js'] };
+  it('the refusal of an entry setup did not write points at the file and runs no Codex command', () => {
+    const entry = { ...registration, args: ['/old/install/wrapper.js'] };
     for (const remove of [false, true]) {
       let message = '';
       try { planCodexSetup(read({ mcp_servers: { 'claudinho-footer': entry } }), registration, remove); } catch (error) { message = String(error); }
-      expect(message).toMatch(/different command/);
+      expect(message).toMatch(NOT_OURS);
       expect(message).not.toMatch(/codex mcp remove/);
       expect(message).toContain('$CODEX_HOME/config.toml');
       expect(message).toContain('[mcp_servers.claudinho-footer]');

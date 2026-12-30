@@ -1,10 +1,10 @@
 /**
- * The question `claudinho doctor` asks the installed Claudinho: its version. A real program is started each time,
+ * An installed Claudinho: the question `claudinho doctor` asks it, its version, and the name its package has. A real program is started each time,
  * as each installer leaves one, in folders of any name: what it says decides, and nothing it does keeps doctor waiting.
  */
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join, sep } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('node:child_process', async (original) => {
@@ -13,8 +13,7 @@ vi.mock('node:child_process', async (original) => {
 });
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { codexSnippet } from '../src/codex/setup';
-import { askRegistration, askVersion } from '../src/installed';
+import { askVersion, CLI_PACKAGE, packageName } from '../src/installed';
 
 const WIN = process.platform === 'win32';
 const PATHS = [...(process.env.PATH ?? '').split(delimiter), dirname(process.execPath)];
@@ -161,31 +160,18 @@ describe('askVersion', () => {
   });
 });
 
-describe('askRegistration', () => {
-  const its = { command: join(sep, "a b'", 'node'), args: [join(sep, 'c "d"', 'codex-footer.js')] };
-  const said = codexSnippet({ ...its, env_vars: ['TZ'], enabled: true });
-  const prints = (text: string, more = '') => installed(`if (process.argv.slice(2).join(' ') === 'init codex --print') console.log(${JSON.stringify(text)});${more}`, 'a b');
-  const askIt = (path: string) => askRegistration(path, [dirname(path), ...PATHS], process.env);
-
-  it('is the Node and the file `init codex` would write there, as its preview prints them', async () => {
-    expect(await askIt(prints(said))).toEqual(its);
-    // Of a name JSON writes as it is, and a line on Windows.
-    for (const [mark, end] of [['\u2028', '\n'], ['\u2029', '\r\n']] as const) {
-      const odd = { command: join(sep, `a${mark}b`, 'node'), args: [join(sep, `c${mark}d`, 'codex-footer.js')] };
-      expect(await askIt(prints(codexSnippet({ ...odd, env_vars: [], enabled: true }).replaceAll('\n', end)))).toEqual(odd);
-    }
-    expect(await askIt(prints(`a wrapper says command = "x"\n${said}`))).toEqual(its);
-  });
-  it('is asked with the variables given', async () => {
-    const path = prints(said, "if (process.env.NODE_OPTIONS) process.exitCode = 1;");
-    vi.stubEnv('NODE_OPTIONS', '--no-warnings');
-    const { NODE_OPTIONS: _, ...env } = process.env;
-    expect(await askRegistration(path, [dirname(path), ...PATHS], env)).toEqual(its);
-    vi.unstubAllEnvs();
-  });
-  it('is not known of one that ends badly, or prints anything else', async () => {
-    for (const path of [() => prints(said, 'process.exitCode = 1'), () => prints(''), () => prints(said.replace('args', 'argv')), () => prints(said.replace(/command = .*/, 'command = {')), () => prints(said.replace(/command = .*/, 'command = 7')), () => prints(said.replace(/args = .*/, 'args = "x"')), () => prints(said.replace(/args = .*/, 'args = [7]')), () => join(root, 'gone', 'claudinho')]) {
-      expect(await askIt(path())).toBeUndefined();
-    }
+describe('where a package is', () => {
+  it('its name is what its manifest says; a manifest that says none, or cannot be read, names nobody', () => {
+    const name = (manifest?: string) => {
+      const folder = mkdtempSync(join(root, 'p-'));
+      if (manifest !== undefined) writeFileSync(join(folder, 'package.json'), manifest);
+      return packageName(folder);
+    };
+    expect(name(`{"name":"${CLI_PACKAGE}"}`)).toBe(CLI_PACKAGE);
+    expect(name('{"name":"another"}')).toBe('another');
+    for (const manifest of [undefined, '', '{', 'null', '[]', '{}', '{"name":7}', `{"name":"x","more":"${'x'.repeat(70_000)}"}`]) expect(name(manifest), manifest?.slice(0, 20)).toBeUndefined();
+    mkdirSync(join(root, 'folder', 'package.json'), { recursive: true });
+    expect(packageName(join(root, 'folder'))).toBeUndefined();
+    expect(CLI_PACKAGE).toBe((JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { name: string }).name);
   });
 });
