@@ -396,14 +396,36 @@ describe('Following', () => {
     const fix = 'it is not a folder, or it is a link to nothing: delete it or move it away';
     expect(await rows()).toMatchObject({ following: { message: expect.stringMatching(/: ~\/\.config$/), fix }, scores: { message: expect.stringMatching(/: ~\/\.cache$/), fix } });
   });
+  it('a variable is to be unset only where that mends it: what stands in the way of the place used without it is to go', async () => {
+    const unset = (variable: string) => `${variable} names that place, and it is no folder: correct it or unset it`;
+    const remove = 'it is not a folder, or it is a link to nothing: delete it or move it away';
+    // A file where Claudinho's own folder goes, and the variable names it.
+    for (const [variable, usual] of [['XDG_CONFIG_HOME', '.config'], ['XDG_CACHE_HOME', '.cache']] as const) process.env[variable] = put(join(home, usual, 'claudinho'), '');
+    const { APPDATA, LOCALAPPDATA } = process.env;
+    try {
+      delete process.env.APPDATA;
+      delete process.env.LOCALAPPDATA;
+      expect(await rows()).toMatchObject({ following: { fix: remove }, scores: { fix: remove } });
+      if (!WIN) return;
+      // There, the place used without it is the system's own.
+      process.env.APPDATA = process.env.LOCALAPPDATA = join(root, 'appdata');
+      expect(await rows()).toMatchObject({ following: { fix: unset('XDG_CONFIG_HOME') }, scores: { fix: unset('XDG_CACHE_HOME') } });
+      delete process.env.XDG_CONFIG_HOME;
+      delete process.env.XDG_CACHE_HOME;
+      expect(await rows()).toMatchObject({ following: { status: 'off' }, scores: { status: 'off' } });
+    } finally {
+      Object.assign(process.env, { ...(APPDATA && { APPDATA }), ...(LOCALAPPDATA && { LOCALAPPDATA }) });
+    }
+  });
   it.skipIf(WIN)('nothing followed yet, and a place where no choice can be saved: `!`, and that is what to mend first', async () => {
     program('claudinho');
     const dir = join(home, '.config', 'claudinho');
     mkdirSync(dirname(dir));
     symlinkSync(join(root, 'gone'), dir);
     expect((await rows()).following).toEqual({ id: 'following', status: 'warn', message: 'nothing yet, and a choice could not be saved: ~/.config/claudinho', fix: 'it is not a folder, or it is a link to nothing: delete it or move it away' });
+    // Without the variable that link is in the way still.
     process.env.XDG_CONFIG_HOME = dir;
-    expect((await rows()).following?.fix).toBe('XDG_CONFIG_HOME names that place, and it is no folder: correct it or unset it');
+    expect((await rows()).following?.fix).toBe('it is not a folder, or it is a link to nothing: delete it or move it away');
     process.env.XDG_CONFIG_HOME = dirname(dir);
     rmSync(dir);
     symlinkSync(dir, dir);
@@ -878,6 +900,9 @@ describe('Claude Code', () => {
   it.skipIf(WIN).each([
     ['.bun/install/global', 'bun add -g @claudinho/cli@latest'],
     ['.config/yarn/global', 'yarn global add @claudinho/cli@latest'],
+    // A pnpm set to link, and not to write a shim.
+    ['Library/pnpm/global/5', 'pnpm add -g @claudinho/cli@latest'],
+    ['.local/share/pnpm/global/v11/a1b2', 'pnpm add -g @claudinho/cli@latest'],
     ['.nvm/versions/node/v22.20.0/lib', 'npm i -g @claudinho/cli@latest'],
   ])('one too old in %s is updated by what installed it', async (folder, fix) => {
     const pkg = join(home, folder, 'node_modules', '@claudinho', 'cli');
@@ -891,33 +916,69 @@ describe('Claude Code', () => {
     ['npm on Windows', 'node_modules', '@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@claudinho\\cli\\dist\\index.js" %*\r\n'],
     ['pnpm on Windows', 'global/5/node_modules', '@SETLOCAL\r\n@IF EXIST "%~dp0\\node.exe" (\r\n  "%~dp0\\node.exe"  "%~dp0\\global\\5\\node_modules\\@claudinho\\cli\\dist\\index.js" %*\r\n)\r\n'],
     ['pnpm elsewhere', 'global/5/node_modules', '#!/bin/sh\nbasedir=$(dirname "$(echo "$0" | sed -e \'s,\\\\,/,g\')")\nexec node  "$basedir/global/5/node_modules/@claudinho/cli/dist/index.js" "$@"\n'],
-    // As the pnpm that installed this checkout writes one.
-    ['this pnpm', '..', readFileSync(fileURLToPath(new URL(`../node_modules/.bin/tsc${WIN ? '.CMD' : ''}`, import.meta.url)), 'utf8').replace(/typescript[\\/]bin[\\/]tsc/g, (path) => path.replace(/.*/, '@claudinho/cli/dist/index.js').replaceAll('/', path.includes('\\') ? '\\' : '/'))],
+    // As pnpm 11.28 writes one: it finds its own folder through links.
+    ['pnpm 11.28', 'global/5/node_modules', '#!/bin/sh\nlink="$0"\nwhile [ -L "$link" ]; do\n  target=$(run_helper readlink "$link")\ndone\nbasedir_abs=$(CDPATH= cd -P -- "$basedir" && pwd -P) || exit $?\nbasedir_win="$basedir"\nif [ -z "$NODE_PATH" ]; then\n  export NODE_PATH="/x/node_modules/@claudinho/cli/node_modules"\nfi\nif [ -n "$exe" ]; then\n  exec node.exe  "$basedir_win/global/5/node_modules/@claudinho/cli/dist/index.js" "$@"\nelse\n  exec node  "$basedir_abs/global/5/node_modules/@claudinho/cli/dist/index.js" "$@"\nfi\n'],
+    ['yarn on Windows', 'Yarn/Data/global/node_modules', '@"%~dp0\\Yarn\\Data\\global\\node_modules\\.bin\\claudinho.cmd"   %*\r\n'],
   ])('the Claudinho a shim runs is found in it: %s', async (name, modules, shim) => {
+    const installed = (version: string, folder = bin): string => {
+      const pkg = join(folder, ...modules.split('/'), '@claudinho', 'cli');
+      put(join(pkg, 'package.json'), JSON.stringify({ name: '@claudinho/cli', version }));
+      // Yarn's runs another, beside the package.
+      if (name.startsWith('yarn')) put(join(pkg, '..', '..', '.bin', 'claudinho.cmd'), '@"%~dp0\\..\\@claudinho\\cli\\dist\\index.js"   %*\r\n');
+      return pkg;
+    };
     writeFileSync(program('claudinho'), shim);
-    const pkg = join(bin, ...modules.split('/'), '@claudinho', 'cli');
     claudeSettings({ enabledPlugins: PLUGIN });
     // Not there: nothing is known of its version.
     expect((await rows()).claude?.status).toBe('ok');
-    put(join(pkg, 'package.json'), JSON.stringify({ name: '@claudinho/cli', version: '0.11.2' }));
+    installed('0.11.2');
     // What installed it is what updates it.
-    expect((await rows()).claude).toMatchObject({ status: 'fail', fix: `${name.includes('pnpm') ? 'pnpm add' : 'npm i'} -g @claudinho/cli@latest` });
-    put(join(pkg, 'package.json'), JSON.stringify({ name: '@claudinho/cli', version: '0.19.0' }));
+    const update = name.startsWith('pnpm') ? 'pnpm add -g' : name.startsWith('yarn') ? 'yarn global add' : 'npm i -g';
+    expect((await rows()).claude).toMatchObject({ status: 'fail', fix: `${update} @claudinho/cli@latest` });
+    const pkg = installed('0.19.0');
     expect((await rows()).claude?.status).toBe('ok');
-    // A link to the shim says the same: the shim looks beside itself.
+    // Run through a link, one looks beside the link, and one beside itself.
     if (!WIN) {
-      put(join(pkg, 'package.json'), JSON.stringify({ name: '@claudinho/cli', version: '0.11.2' }));
       const elsewhere = join(root, 'linked', 'bin');
       mkdirSync(elsewhere, { recursive: true });
       symlinkSync(join(bin, 'claudinho'), join(elsewhere, 'claudinho'));
+      const [beside, itself] = name === 'pnpm 11.28' ? ['ok', 'fail'] : ['fail', 'ok'];
       process.env.PATH = elsewhere;
-      expect((await rows()).claude?.status).toBe('fail');
+      installed('0.11.2', elsewhere);
+      expect((await rows()).claude?.status).toBe(beside);
+      installed('0.19.0', elsewhere);
+      installed('0.11.2');
+      expect((await rows()).claude?.status).toBe(itself);
       process.env.PATH = bin;
     }
     // The footer of the installed one is this machine's, whichever Claudinho asks.
     const footer = put(join(pkg, 'dist', 'codex-footer.js'), 'x');
     codex({ ...registered(), args: [footer] });
     expect((await rows()).codex).toMatchObject({ status: 'ok' });
+  });
+  it('a shim on one Windows drive names a package on another whole', async () => {
+    // Elsewhere than on Windows, a folder named `D:` under the current one.
+    const cwd = process.cwd();
+    if (!WIN) process.chdir(root);
+    try {
+      const pkg = WIN ? join(root, 'node_modules', '@claudinho', 'cli') : 'D:/Applications/global/v11/abcd/node_modules/@claudinho/cli';
+      writeFileSync(program('claudinho'), `@SETLOCAL\r\n@SET "NODE_PATH=${pkg.replaceAll('/', '\\')}\\node_modules"\r\n@node  "${pkg.replaceAll('/', '\\')}\\dist\\index.js" %*\r\n`);
+      claudeSettings({ enabledPlugins: PLUGIN });
+      put(join(pkg, 'package.json'), JSON.stringify({ name: '@claudinho/cli', version: '0.11.2' }));
+      expect((await rows()).claude).toMatchObject({ status: 'fail', fix: 'pnpm add -g @claudinho/cli@latest' });
+      put(join(pkg, 'package.json'), JSON.stringify({ name: '@claudinho/cli', version: '0.19.0' }));
+      expect((await rows()).claude?.status).toBe('ok');
+      codex({ ...registered(), args: [put(join(pkg, 'dist', 'codex-footer.js'), 'x')] });
+      expect((await rows()).codex).toMatchObject({ status: 'ok' });
+    } finally {
+      process.chdir(cwd);
+    }
+  });
+  it.skipIf(WIN)('a shim that runs itself ends', async () => {
+    writeFileSync(program('claudinho'), '@"%~dp0\\.bin\\claudinho"\r\n');
+    symlinkSync(bin, join(bin, '.bin'));
+    claudeSettings({ enabledPlugins: PLUGIN });
+    expect((await rows()).claude?.status).toBe('ok');
   });
   it('a plugin turned off is not on, and another program’s status line is not ours', async () => {
     program('claudinho');
@@ -1066,7 +1127,7 @@ describe('Cursor CLI', () => {
       expect(plainlyGone(first, at(second)), `${first} ${second}`).toBe(gone);
     }
     // A Node puts a path together before it looks; a shell looks in every folder on the way.
-    for (const [first, second, gone] of [['node', 'never/../line', false], ['node', 'never/../line.js', false], ['node', 'never/../gone', true], ['bash', 'never/../line.js', !WIN]] as const) {
+    for (const [first, second, gone] of [['node', 'never/../line', false], ['node', 'never/../line.js', false], ['node', 'never/../gone', true], ['node', 'line.js/', false], ['node', 'line/', false], ['node', 'gone/', true], ['bash', 'never/../line.js', !WIN]] as const) {
       expect(plainlyGone(first, at(second)), `${first} ${second}`).toBe(gone);
     }
   });
