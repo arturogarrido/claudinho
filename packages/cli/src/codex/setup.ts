@@ -71,7 +71,7 @@ const uncertain = (): string => `Codex accepted the change, but the configuratio
 const READ_BACK_REFUSED = `Codex accepted the change, but can no longer read its config. Open Codex: it says where the file is wrong. Correct that by hand, then ${AGAIN}.`;
 const READ_BACK_TOO_LARGE = 'Codex accepted the change, but its config is now too large for setup to read back within its limit, so setup cannot confirm it.';
 /** An install's end there: the write was accepted, so nothing is to be written again. */
-const unconfirmed = (): string => `${READ_BACK_TOO_LARGE} See that the entry is there with ${inspectCommand()}. ${steps}`;
+const unconfirmed = (): string => `${READ_BACK_TOO_LARGE} See that the entry is there with ${inspectCommand()}.`;
 
 export function codexRegistration(): Registration {
   // tsup emits the setup code beside both entrypoints, including shared chunks.
@@ -358,6 +358,8 @@ export async function configureCodex(opts: CodexSetupOptions, registration: Regi
   const params = { includeLayers: true, cwd: process.cwd() };
   const read = await request('config/read', params);
   const { takesOver, custom, ...plan } = planCodexSetup(read, registration, remove);
+  // Beside every install Codex accepted, read back or not.
+  const next = `${takesOver ? ' It ran another copy of Claudinho; the change makes it run this one.' : ''}${custom ? ` ${CUSTOM}` : ''} ${steps}`;
   if (plan.edits.length) {
     // Last: what else keeps it from being written is said first. How it was started counts too: pnpm can keep what
     // `dlx` runs in its store, linked from the temporary folder.
@@ -372,7 +374,7 @@ export async function configureCodex(opts: CodexSetupOptions, registration: Regi
     let back: unknown;
     // A read-back over the limit, or one Codex refuses, cannot confirm the change; it is no sign of another setup.
     try { back = await request('config/read', params); } catch (error) {
-      if (error instanceof ReplyTooLarge) throw remove ? new ByHand(READ_BACK_TOO_LARGE) : new Error(unconfirmed());
+      if (error instanceof ReplyTooLarge) throw remove ? new ByHand(READ_BACK_TOO_LARGE) : new Error(`${unconfirmed()}${next}`);
       throw new Error(error instanceof CodexRejected ? READ_BACK_REFUSED : uncertain());
     }
     if (!(remove ? removalShown(back, registration) : installShown(back, registration))) throw new Error(uncertain());
@@ -380,7 +382,7 @@ export async function configureCodex(opts: CodexSetupOptions, registration: Regi
   return { action: plan.edits.length ? 'written' : 'already', path: plan.filePath,
     message: remove
       ? 'Claudinho footer registration removed (or already absent). Choose Default status line in Codex and restart. The shared custom-statusline feature setting is left as it was.'
-      : `Claudinho footer ${plan.edits.length ? 'configured' : 'already configured'}.${takesOver ? ' It ran another copy of Claudinho; it now runs this one.' : ''}${custom ? ` ${CUSTOM}` : ''} ${steps}` };
+      : `Claudinho footer ${plan.edits.length ? 'configured' : 'already configured'}.${next}` };
 }
 
 /**
