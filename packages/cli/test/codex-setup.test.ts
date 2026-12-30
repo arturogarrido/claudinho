@@ -60,7 +60,8 @@ describe('Codex setup ownership and atomic edit plan', () => {
     for (const [remove, config] of [[false, {}], [true, { mcp_servers: { 'claudinho-footer': registration } }]] as const) {
       const planned = () => { vi.mocked(lookAtSmallFile).mockReturnValueOnce({ kind: 'grown', mtimeMs: 0 }); return planCodexSetup(read(config), registration, remove); };
       expect(planned).toThrow(/^Nothing was changed: setup could not look at the whole Codex config file/);
-      expect(planned, 'its steps are printed').toThrow(ByHand);
+      expect(planned, 'a removal prints its steps').toThrow(ByHand);
+      expect(planned).toThrow(/ Where it is larger: make the config smaller, then run the same command again, as you ran it\.$/);
     }
   });
   it.each([
@@ -766,11 +767,11 @@ describe('the reply bound holds after a write: install writes only with headroom
   it.each([
     ['one byte over', 'x', 1],
     ['over in bytes though not in characters', '\u00e9', 2],
-  ])('refuses before writing, naming the manual steps, when the reply is %s', async (_label, unit, step) => {
+  ])('refuses before writing when the reply is %s', async (_label, unit, step) => {
     const reply = sized(threshold() + step, unit);
     expect(JSON.stringify(reply).length).toBeLessThan(unit === 'x' ? Infinity : threshold());
     const request = vi.fn().mockResolvedValueOnce(reply);
-    await expect(configureCodex({}, registration, request)).rejects.toBeInstanceOf(ByHand);
+    await expect(configureCodex({}, registration, request)).rejects.toThrow(/ Make the config smaller, then run the same command again, as you ran it\.$/);
     expect(request).toHaveBeenCalledTimes(1);
   });
   it('refuses with its own message: nothing was changed, never the uncertain or the transport error', async () => {
@@ -813,7 +814,7 @@ describe('the reply bound, measured as Codex sent it, and what a write that cros
   const wire = <T extends object>(result: T, bytes: number): T => Object.defineProperty(result, REPLY_BYTES, { value: bytes, enumerable: false });
   it('refuses before writing when the line Codex sent is over the threshold, however small its re-encoding (0.0 becomes 0)', async () => {
     const request = vi.fn().mockResolvedValueOnce(wire(read(), threshold() + 1));
-    await expect(configureCodex({}, registration, request)).rejects.toBeInstanceOf(ByHand);
+    await expect(configureCodex({}, registration, request)).rejects.toThrow(/ Make the config smaller, then run the same command again, as you ran it\.$/);
     expect(request).toHaveBeenCalledTimes(1);
   });
   it('states the size of the line Codex sent, as the transport counted it, never a re-encoding of the result', async () => {
@@ -835,11 +836,11 @@ describe('the reply bound, measured as Codex sent it, and what a write that cros
   it.each([
     ['install', {}, () => read()],
     ['removal', { remove: true }, () => installed],
-  ])('%s: a read-back over the limit says so and names the manual steps, never "another setup may have run"', async (_label, opts, first) => {
+  ])('%s: a read-back over the limit says so, never "another setup may have run"', async (_label, opts, first) => {
     const request = vi.fn().mockResolvedValueOnce(first()).mockResolvedValueOnce(ok).mockRejectedValueOnce(new ReplyTooLarge());
     const error = await configureCodex(opts, registration, request).catch((e: Error) => e);
     expect(String(error)).toMatch(/too large/);
-    expect(error).toBeInstanceOf(ByHand);
+    expect(error instanceof ByHand, 'a removal prints its steps').toBe('remove' in opts);
     expect(String(error)).not.toMatch(/another setup may have run/);
   });
 });
@@ -923,25 +924,56 @@ describe('initCodex: the Codex it talks to, and when it talks to none', () => {
     } finally { vi.useRealTimers(); }
     expect(rpc.open).not.toHaveBeenCalled();
   }, SLOW);
-  it.each([[{}], [{ remove: true }]])('a refusal with steps to do by hand prints them: no word is to be added to a command, which npm can keep for itself (%j)', async (opts) => {
-    const steps = (await initCodex({ ...opts, print: true }, here)).message.split('\n').filter((line) => !line.includes('without --print')).join('\n');
-    const entry = { mcp_servers: { 'claudinho-footer': here } };
-    const cases: [string, () => void][] = [
-      ['exceeded the setup limit', () => rpc.open.mockRejectedValue(new ReplyTooLarge())],
-      ['exceeded the setup limit', () => { const s = session('codex_cli_rs/0.174.0'); s.request.mockRejectedValue(new ReplyTooLarge()); rpc.open.mockResolvedValue(s); }],
-      ['too large for setup to read back', () => { const s = session('codex_cli_rs/0.174.0'); s.request.mockResolvedValueOnce(read('remove' in opts ? entry : {})).mockResolvedValueOnce({ status: 'ok' }).mockRejectedValueOnce(new ReplyTooLarge()); rpc.open.mockResolvedValue(s); }],
-    ];
-    for (const [says, given] of cases) {
-      given();
-      const message = await initCodex(opts, here).then(() => 'no refusal', (e: Error) => e.message);
-      expect(message).toContain(says);
-      expect(message).toContain(' The steps by hand:\n\n# ');
-      expect(message.endsWith(steps)).toBe(true);
-      expect(message).not.toMatch(/--print|--remove/);
-    }
-    // Any other has none.
-    rpc.open.mockRejectedValue(new Error('no codex on PATH'));
-    await expect(initCodex(opts, here)).rejects.toThrow(/^no codex on PATH$/);
+  describe('a config over one of setup\u2019s limits', () => {
+    const AGAIN = 'ake the config smaller, then run the same command again, as you ran it.';
+    const answering = (...replies: unknown[]) => {
+      const s = session('codex_cli_rs/0.174.0');
+      for (const reply of replies) { if (reply instanceof Error) s.request.mockRejectedValueOnce(reply); else s.request.mockResolvedValueOnce(reply); }
+      rpc.open.mockResolvedValue(s);
+      return s;
+    };
+    const said = (opts: { remove?: boolean }) => initCodex(opts, here).then(() => 'no refusal', (e: Error) => e.message);
+    it('a removal prints its steps by hand, which begin by comparing the entry: no word is to be added to a command, which npm can keep for itself', async () => {
+      const steps = (await initCodex({ remove: true, print: true }, here)).message.split('\n').filter((line) => !line.includes('without --print')).join('\n');
+      rpc.open.mockRejectedValue(new ReplyTooLarge());
+      const messages = [await said({ remove: true })];
+      answering(new ReplyTooLarge()); messages.push(await said({ remove: true }));
+      answering(installedHere(), { status: 'ok' }, new ReplyTooLarge()); messages.push(await said({ remove: true }));
+      expect(messages[0]).toContain(AGAIN);
+      expect(messages[1]).toContain(AGAIN);
+      expect(messages[2]).toMatch(/^Codex accepted the change, but its config is now too large for setup to read back/);
+      for (const message of messages) {
+        expect(message.endsWith(` The steps by hand:\n\n${steps}`)).toBe(true);
+        expect(message).not.toMatch(/--print|--remove/);
+      }
+    });
+    it('an install gives no entry to write by hand: setup could not see what is there (another program\u2019s entry, settings, an inline table)', async () => {
+      const large = Object.defineProperty(read({}), REPLY_BYTES, { value: REPLY_LIMIT - 1 });
+      const cases: [string, () => void][] = [
+        ['Codex config response exceeded the setup limit', () => { rpc.open.mockRejectedValue(new ReplyTooLarge()); }],
+        ['Codex config response exceeded the setup limit', () => { answering(new ReplyTooLarge()); }],
+        ['Nothing was changed: the config Codex returned is 2048 KiB', () => { answering(large); }],
+      ];
+      for (const [says, given] of cases) {
+        given();
+        const message = await said({});
+        expect(message.startsWith(says)).toBe(true);
+        expect(message.endsWith(`M${AGAIN}`)).toBe(true);
+        expect(message).not.toMatch(/by hand|command = |--print|\n/);
+      }
+    });
+    it('an install Codex accepted is not to be written again: how to see it, and how to choose it', async () => {
+      answering(read({}), { status: 'ok' }, new ReplyTooLarge());
+      const message = await said({});
+      expect(message).toMatch(/^Codex accepted the change, but its config is now too large .* See that the entry is there with codex mcp get claudinho-footer\. Restart Codex, then \/statusline /);
+      expect(message).not.toMatch(/by hand|command = |--print|run the same command|\n/);
+    });
+    it('any other refusal has no steps', async () => {
+      for (const opts of [{}, { remove: true }]) {
+        rpc.open.mockRejectedValue(new Error('no codex on PATH'));
+        expect(await said(opts)).toBe('no codex on PATH');
+      }
+    });
   });
   it('print never opens Codex', async () => {
     rpc.open.mockImplementation(async () => { throw new Error('no codex on PATH'); });
