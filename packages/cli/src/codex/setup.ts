@@ -184,6 +184,8 @@ export type FooterLook =
       /** What it runs: a Node, and the provider's file. */
       readonly command: string;
       readonly script: string;
+      /** It holds more than setup writes: the user's, and lost where it is deleted. */
+      readonly added: boolean;
       /** It is this installation's, so `init codex` changes it; it refuses any other. */
       readonly ours: boolean;
       /** A setting (its own tool filters among them), or Codex's version, keeps it from working, or from being completed. */
@@ -206,6 +208,10 @@ const startsAsWritten = ({ cwd, env = {}, env_vars: names }: Obj): boolean =>
   cwd === undefined &&
   isTable(env) && Object.entries(env).every(([name, value]) => CODEX_ENV.includes(name) && typeof value === 'string') &&
   (!Array.isArray(names) || names.every(isForwarded));
+
+/** Whether an entry holds a key, a variable or a forwarded name that setup does not write. */
+const holdsMore = ({ command: _command, args: _args, enabled: _enabled, env = {}, env_vars: names = [], ...more }: Obj): boolean =>
+  Object.keys({ ...more, ...obj(env) }).length > 0 || (Array.isArray(names) && names.some((name) => !(CODEX_ENV as readonly unknown[]).includes(name)));
 
 /** The two paths setup writes, each absolute: anything else there is not ours to print. */
 const isNode = (command: string) => isAbsolute(command) && /[\\/]node(js)?[\d.]*(\.exe)?$/i.test(command);
@@ -242,7 +248,7 @@ export function lookAtFooter(reply: unknown, info: unknown, registration: Regist
   const ours = isOurs(raw, registration);
   if (typeof command !== 'string' || script === undefined || !startsAsWritten(obj(raw)) || !(ours || (isNode(command) && isProvider(script)))) return { kind: 'foreign', refused, file };
   const found = edits(reply, { ...registration, command, args: [script] });
-  return { kind: 'entry', refused, file, command, script, ours, blocked: found === undefined, unfinished: (found ?? 0) > 0 };
+  return { kind: 'entry', refused, file, command, script, added: holdsMore(obj(raw)), ours, blocked: found === undefined, unfinished: (found ?? 0) > 0 };
 }
 
 /** Whether a removal's read-back shows ours gone (no entry, or one that is not ours). */
