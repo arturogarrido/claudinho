@@ -1069,7 +1069,7 @@ describe('Claude Code', () => {
     await rows();
     expect(asked()).toMatchObject([beside, [bin], { node: entry.command }]);
     expect(asked()[2].env).toMatchObject({ HOME: home, XDG_CACHE_HOME: join(home, '.cache') });
-    expect(asked()[2].env).not.toHaveProperty('NODE_OPTIONS');
+    for (const name of ['NODE_OPTIONS', 'NODE_PATH']) expect(asked()[2].env).not.toHaveProperty(name);
     expect(asked()[2]).not.toHaveProperty('cwd');
     codex({ ...entry, cwd: root, env: { CLAUDINHO_TEAM: 's3cret', PATH: ['/a', bin].join(delimiter) }, env_vars: ['HOME', 'PATH', 'NODE_OPTIONS', { name: 'NODE_PATH' }] });
     expect(JSON.stringify((await rows()).all)).not.toContain('s3cret');
