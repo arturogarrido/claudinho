@@ -61,6 +61,7 @@ try {
   const theirsInline = '{ command = "/gone/bin/node", args = ["/gone/cli/dist/codex-footer.js"], env = { TZ = "UTC" } }';
   for (const text of [
     `[mcp_servers]\nother = { command = "keep-this-command" }\n# the footer\nclaudinho-footer = ${theirsInline}\n`,
+    `developer_instructions = """\n[IMPORTANT] keep-this-command\n"""\n\nmcp_servers.claudinho-footer = ${theirsInline}\n`,
     `[mcp_servers.other]\ncommand = "keep-this-command"\n\n[mcp_servers.claudinho-footer]\ncommand = "/gone/bin/node"\nargs = ["/gone/cli/dist/codex-footer.js"]\n# mine\nenv = { TZ = "UTC" }\n`,
   ]) {
     writeFileSync(path, text); assert.match(ok(), /ran another copy/);
