@@ -98,10 +98,11 @@ export async function askVersion(path: string, folders: readonly string[], how?:
  * The Node and the file its `init codex` would register, by its preview, which starts no Codex and writes nothing
  * (`codexSnippet`). Only the program knows them: a launcher chooses its package, and the PATH its Node.
  */
-export async function askRegistration(path: string, folders: readonly string[]): Promise<Pick<Registration, 'command' | 'args'> | undefined> {
-  const said = await run(path, ['init', 'codex', '--print'], folders);
+export async function askRegistration(path: string, folders: readonly string[], env: NodeJS.ProcessEnv): Promise<Pick<Registration, 'command' | 'args'> | undefined> {
+  const said = await run(path, ['init', 'codex', '--print'], folders, { env });
   if (typeof said === 'string') return undefined;
-  const value = (key: string): unknown => JSON.parse(new RegExp(`^${key} = (.*)$`, 'm').exec(said.text)?.[1] ?? 'null');
+  const lines = said.text.split(/\r?\n/);
+  const value = (key: string): unknown => JSON.parse(lines.find((line) => line.startsWith(`${key} = `))?.slice(key.length + 3) ?? 'null');
   try {
     const [command, args] = [value('command'), value('args')];
     return typeof command === 'string' && Array.isArray(args) && args.every((arg) => typeof arg === 'string') ? { command, args } : undefined;

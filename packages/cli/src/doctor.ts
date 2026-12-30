@@ -142,8 +142,10 @@ function findProgram(name: string, folders: readonly string[]): string | undefin
   return undefined;
 }
 
-/** This terminal's PATH, its absolute folders. */
-const pathFolders = (): string[] => (process.env.PATH ?? process.env.Path ?? '').split(delimiter).filter((f) => isAbsolute(f));
+/** This terminal's PATH, whole. */
+const wholePath = (): string[] => (process.env.PATH ?? process.env.Path ?? '').split(delimiter);
+/** Its absolute folders. */
+const pathFolders = (): string[] => wholePath().filter((f) => isAbsolute(f));
 
 /**
  * The folders an INSTALLED program can be in: not a `node_modules/.bin`, which
@@ -152,6 +154,8 @@ const pathFolders = (): string[] => (process.env.PATH ?? process.env.Path ?? '')
  */
 const PROJECT_BIN = /[\\/]node_modules[\\/]\.bin[\\/]*$/;
 const installFolders = (): string[] => pathFolders().filter((f) => !PROJECT_BIN.test(f));
+/** The PATH a command typed here is run with once doctor ended: what npx put there is gone, a folder named from here is not. */
+const typedPath = (): string[] => wholePath().filter((f) => !(isAbsolute(f) && PROJECT_BIN.test(f)));
 /** A project's own `node_modules/.bin` on the PATH; not the throwaway one of npx, `dlx` or bunx. */
 const projectFolders = (): string[] => pathFolders().filter((f) => PROJECT_BIN.test(f) && !/[\\/](_npx|bunx-[^\\/]*|[^\\/]*dlx[^\\/]*)[\\/]/.test(f));
 
@@ -768,8 +772,8 @@ interface FileId {
   readonly ino: bigint;
 }
 
-/** This environment as Codex hands it to the footer: with none of its settings for a Node. */
-const footerEnv = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^NODE_/i.test(name)));
+/** This environment with none of its settings for a Node: as Codex hands it to the footer. */
+const nodeless = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^NODE_/i.test(name)));
 
 async function codex({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRow> {
   const id = 'codex';
@@ -814,7 +818,7 @@ async function codex({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRo
   // This doctor can be another copy (npx) or run with another Node. One to be installed first can be elsewhere then
   // (pnpm keeps a folder for each version), so it is not asked.
   const change = async (byInstalled: Fix): Promise<Fix> => {
-    const its = cli && typable(cli) ? await askRegistration(cli.path, pathFolders()) : undefined;
+    const its = cli && typable(cli) ? await askRegistration(cli.path, typedPath(), nodeless()) : undefined;
     if (its?.command === command && its.args.length === 1 && its.args[0] === script) return byInstalled;
     return look.kind === 'entry' && look.ours ? anew : replace;
   };
@@ -823,7 +827,7 @@ async function codex({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRo
   const program = join(dirname(real(script) ?? script), 'index.js');
   const other: DoctorRow = { id, status: 'warn', says: [t('doctor.codex.other')], fix: replace };
   if (!isOurPackage(join(dirname(program), '..'))) return other;
-  const answer = await askVersion(program, pathFolders(), { node: command, env: footerEnv() });
+  const answer = await askVersion(program, pathFolders(), { node: command, env: nodeless() });
   if (answer === 'failed') return { id, status: 'fail', says: [t('doctor.codex.noCli')], fix: cli?.answer === 'failed' ? reinstall(cli, t) : anew };
   if (answer === 'unknown') return { id, status: 'warn', says: [t('doctor.codex.unanswered')], fix: type('claudinho doctor', cli, t) };
   // Of this doctor's version or the installed one's it is as good as either, wherever it is.

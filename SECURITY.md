@@ -225,7 +225,7 @@ on the `PATH` or, for the plugin, in the folders of (2), to know that it starts 
 a folder off the `PATH`, the Node its full command names, and Codex's footer: the Node it is registered with and the program
 beside its provider, only where the entry starts them as `init codex` writes it and that package is `@claudinho/cli`). Where that
 footer's entry is off or not whole, it also runs the installed `claudinho init codex --print`, the preview that starts no Codex and
-writes nothing, to know which entry it would write. Each is stopped after 5 seconds, its output read up to 64 KiB, and only a version,
+writes nothing, to know which entry it would write: with the terminal's whole `PATH`, as if typed there, and none of its `NODE_*` variables. Each is stopped after 5 seconds, its output read up to 64 KiB, and only a version,
 or that entry's Node and file to compare, taken from it. On Windows `claudinho` goes through the shell, with that constant text and never a path.
 
 ### Things genuinely worth reporting
