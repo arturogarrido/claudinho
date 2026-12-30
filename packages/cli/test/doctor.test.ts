@@ -1190,14 +1190,14 @@ describe('the whole of it', () => {
       [`/mnt${home}`, '…/x'],
       [`${home}.bak`, '…/x'],
       [`/mnt/${user}-disk`, '…/x'],
-      [`~/x /mnt${home}`, '…/x'],
+      ...[' ', ':', ';', ',', '=', '|', '+', '%'].map((mark): [string, string] => [`${home}/bin${mark}/mnt${home}`, '…/x']),
       // Inside the home folder, a folder of that name is nobody's; nor is a longer word that holds it.
       [`~/Code/${user}`, `~/Code/${user}/x`],
       [`/mnt/x${user}`, `/mnt/x${user}/x`],
       [`/mnt/${user}x`, `/mnt/${user}x/x`],
     ];
     for (const [at, said] of ways) expect(tilde(`${at}/x`), at).toBe(said);
-    process.env.CLAUDINHO_COMPETITION = `~/x /mnt${home}/y`;
+    process.env.CLAUDINHO_COMPETITION = `~/x:/mnt${home}/y`;
     expect((await rows()).following?.message).toContain('…/y');
     delete process.env.CLAUDINHO_COMPETITION;
     process.env.XDG_CONFIG_HOME = put(`${dirname(home)}/bin/../${user}/a-file`, '');
@@ -1224,6 +1224,12 @@ describe('the whole of it', () => {
         process.env.HOME = process.env.USERPROFILE = join(root, name);
         for (const spelled of same) expect(tilde(`${join(root, spelled)}/x`), JSON.stringify([name, spelled])).toBe('~/x');
       }
+    }
+    // A letter that is two in the other case.
+    for (const [name, other] of [['Wei\u00DF', 'WEISS'], ['WEISS', 'wei\u00DF'], ['\u0130pek', 'i\u0307pek'], ['\uFB01n', 'FIN']] as const) {
+      process.env.HOME = process.env.USERPROFILE = join(root, name);
+      expect(tilde(join(root, other, 'x')), name).toBe('…/x');
+      expect(tilde(join(root, other)), name).toBe('…');
     }
     // The text is wrapped at any space, and joined again with a plain one.
     process.env.HOME = process.env.USERPROFILE = join(root, 'Jane Doe');
