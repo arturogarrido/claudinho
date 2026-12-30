@@ -32,3 +32,4 @@ binary's exits, by `packages/cli/test/doctor.test.ts`.
   plainly names is gone or cannot be run.
 - npx puts its own `claudinho` on the PATH for the one command it runs: a `node_modules/.bin` folder is not an install.
 - It prints nothing of what an editor's settings run, a path included, and no home folder: the answer is meant to be pasted in an issue.
+  A path typed to any command is repeated the same way (`packages/cli/src/home.ts`, `packages/cli/test/typed-home.test.ts`).

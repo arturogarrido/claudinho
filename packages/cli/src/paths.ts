@@ -67,6 +67,9 @@ export interface AtomicWriteOptions {
   followSymlinks?: boolean;
 }
 
+/** The file an atomic write makes beside its target first: a name longer than the target's. */
+export const tempOf = (target: string): string => `${target}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+
 /**
  * Atomically write `data` to `path` (utf8), creating parent dirs as needed.
  *
@@ -100,7 +103,7 @@ export function writeFileAtomic(path: string, data: string, opts: AtomicWriteOpt
     existingMode = entry.mode & 0o777;
   }
   const enforced = opts.enforceMode === true && opts.mode !== undefined ? opts.mode : undefined;
-  const tmp = `${target}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+  const tmp = tempOf(target);
   const fd = openSync(tmp, 'wx', enforced ?? existingMode ?? opts.mode ?? 0o666);
   try {
     // The open mode is masked by the umask; the exact bits are set on the

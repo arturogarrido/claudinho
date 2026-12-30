@@ -1,5 +1,6 @@
 import { competitionValue } from '@claudinho/core';
 import { InvalidArgumentError } from 'commander';
+import { tilde } from './home';
 
 /**
  * `--columns <n>`'s argument parser: a positive integer, and anything else is
@@ -22,6 +23,14 @@ export function positiveInteger(value: string): number {
 export function givenValue(value: string): string {
   if (/^-[-a-z]/i.test(value)) throw new InvalidArgumentError('The value is missing.');
   return value;
+}
+
+/** The parser's errors that repeat what was typed: the words before it, it, and the rest (a reason, a suggestion). */
+const REPEATS = /^(error: (?:unknown (?:option|command)|option '[^']*' argument) ')(.*)('[^']*)$/s;
+
+/** An error of the option parser as it is printed: what was typed is repeated without the home folder in it. */
+export function parserError(message: string): string {
+  return message.replace(REPEATS, (_, before: string, typed: string, after: string) => `${before}${tilde(typed)}${after}`);
 }
 
 /**

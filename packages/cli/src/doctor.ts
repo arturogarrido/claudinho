@@ -20,7 +20,7 @@
  * What it prints is meant to be pasted in an issue: the home folder prints as
  * `~`, and of an editor's settings nothing is printed but where they are.
  */
-import { accessSync, constants, existsSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { accessSync, constants, existsSync, lstatSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import {
@@ -40,10 +40,11 @@ import {
   SUPPORTED,
   type UserConfig,
 } from '@claudinho/core';
-import { ageMs, backoffInEffect, cacheDir, isLockFresh, readCurrentState } from './cache';
+import { ageMs, backoffInEffect, cachePath, isLockFresh, readCurrentState } from './cache';
 import type { CliConfig, readSavedChoice } from './config';
 import { isKnownSource, KNOWN_SOURCES } from './data';
 import type { Painter } from './format';
+import { real, tilde } from './home';
 import type { Translator } from './i18n';
 import {
   claudeSettingsPath,
@@ -51,11 +52,14 @@ import {
   DEFAULT_PROMPT_COMMAND,
   type EditorSettings,
   HOOK_COMMAND,
+  isInitHook,
+  isInitLine,
   lookAtSettings,
   promptHooks,
   RUNS_CLAUDINHO,
+  wordsOf,
 } from './install';
-import { readSmallFile } from './paths';
+import { readSmallFile, tempOf } from './paths';
 import { scheduleView } from './scheduleSlice';
 import { wrap } from './wrap';
 
@@ -95,46 +99,10 @@ const INSTALL = 'npm i -g @claudinho/cli';
 const PLUGIN_NEEDS = [0, 12] as const;
 /** A live read that failed longer ago than this says nothing of now. */
 const RECENT_MS = 60 * 60_000;
-/** A manifest of ours is a few KiB. */
+/** A manifest of ours is a few KiB, and so is a shim. */
 const MAX_MANIFEST_BYTES = 64 * 1024;
 
 // ---- This machine ----
-
-/** Where a path really is, as the system resolves it (a link, then its `..`); undefined for what cannot be reached. */
-function real(path: string): string | undefined {
-  try {
-    return realpathSync.native(path);
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Text as it may be pasted in an issue, on one line: the home folder, where a path starts with it, is `~`, in any letter
- * case and with doubled separators or `.` folders. Where the user's name is still a word of it (`/Users/Shared/../ana`,
- * `/Users/ana.bak`), only the last part is kept, and not that when it holds the name. Both are read as they are printed:
- * a character that cleaning drops, or a space that wrapping makes a plain one, must not hide the name from this.
- */
-export function tilde(text: string): string {
-  const printed = (raw: string): string => humanLabel(raw, 400).replace(/\s+/g, ' ');
-  const home = homedir();
-  const homes = [...new Set([home, real(home) ?? home].map(printed))].filter((h) => basename(h)).sort((a, b) => b.length - a.length);
-  const literal = (name: string): string => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  let said = printed(text);
-  for (const h of homes) {
-    const spelled = h.split(/[\\/]+/).filter((part, i) => i === 0 || part).map(literal).join('[\\\\/]+(?:\\.[\\\\/]+)*');
-    said = said.replace(new RegExp(`(?<![^\\s"'\`=:,;(])${spelled}(?![\\p{L}\\p{M}\\p{N}_.-])`, 'giu'), '~');
-  }
-  // Inside the home folder a folder of that name is no person's (nvm's `node`), unless `..` leads out of it, or a mark
-  // that can part two paths is there.
-  if (homes.length === 0 || (/^~([\\/][\p{L}\p{M}\p{N}_.\\/-]*)?$/u.test(said) && !/[\\/]\.\.([\\/]|$)/.test(said))) return said;
-  // In one letter case, by way of the other: `ß` is `SS` there.
-  const fold = (raw: string): string => raw.toUpperCase().toLowerCase().normalize('NFC');
-  const person = new RegExp(`(?<![\\p{L}\\p{N}])(${homes.map((h) => literal(fold(basename(h)))).join('|')})(?![\\p{L}\\p{N}])`, 'u');
-  if (!person.test(fold(said))) return said;
-  const last = said.split(/[\\/]+/).at(-1) ?? '';
-  return person.test(fold(last)) ? '…' : `…/${last}`;
-}
 
 /** A path as a person reads it. */
 const shown = tilde;
@@ -204,15 +172,26 @@ function pluginFolders(): string[] {
   return [...nvmFolders(), ...own, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'];
 }
 
-/** The version of the `@claudinho/cli` a program is, from the manifest beside it; undefined for a shim that is no link to it. */
-function cliVersion(program: string): string | undefined {
-  try {
-    const bytes = readSmallFile(join(dirname(realpathSync.native(program)), '..', 'package.json'), MAX_MANIFEST_BYTES);
-    const manifest = bytes ? (JSON.parse(bytes.toString('utf8')) as { name?: unknown; version?: unknown } | null) : null;
-    return manifest?.name === '@claudinho/cli' && typeof manifest.version === 'string' ? humanLabel(manifest.version, 20) : undefined;
-  } catch {
-    return undefined;
+/** Where the shim of npm (on Windows) or of pnpm says our package is: beside itself, as `%~dp0`, `%dp0%` or `$basedir`. */
+const SHIM = /"(?:%~dp0|%dp0%|\$basedir)[\\/]+([^"%$]*[\\/]@claudinho[\\/]cli)[\\/]/;
+
+/**
+ * The `@claudinho/cli` package a program runs, by its manifest: the folder the program is linked into, or the one its
+ * shim names. Undefined for a program that tells neither (Volta's, which is one program for every package).
+ */
+function packageOf(program: string): { folder: string; version: string } | undefined {
+  const linked = real(program);
+  const [, shimmed] = SHIM.exec(readSmallFile(program, MAX_MANIFEST_BYTES)?.toString('utf8') ?? '') ?? [];
+  for (const folder of [linked && join(dirname(linked), '..'), shimmed && join(dirname(program), shimmed.replaceAll('\\', '/'))]) {
+    try {
+      const bytes = folder ? readSmallFile(join(folder, 'package.json'), MAX_MANIFEST_BYTES) : undefined;
+      const manifest = bytes ? (JSON.parse(bytes.toString('utf8')) as { name?: unknown; version?: unknown } | null) : null;
+      if (folder && manifest?.name === '@claudinho/cli' && typeof manifest.version === 'string') return { folder, version: humanLabel(manifest.version, 20) };
+    } catch {
+      // No manifest of ours: the next one.
+    }
   }
+  return undefined;
 }
 
 function tooOldForPlugin(version: string): boolean {
@@ -222,23 +201,36 @@ function tooOldForPlugin(version: string): boolean {
   return major < PLUGIN_NEEDS[0] || (major === PLUGIN_NEEDS[0] && minor < PLUGIN_NEEDS[1]);
 }
 
+/** What keeps files from being made in a folder, and where: a permission, something in a folder's place, or a path too long. */
+interface Barrier {
+  readonly at: string;
+  readonly why: 'denied' | 'place' | 'long';
+}
+
 /**
- * What keeps files from being made in a folder: a permission (`denied`), or something in a folder's place (a file, a
- * link to nothing), there or in the nearest one above it that exists. Its permission bits, never a probe.
+ * What keeps this file from being written, undefined when nothing does: its path is too long (the name it is first
+ * written under is the longest), or its folder, or the nearest one above it that exists, is a file, a link to nothing,
+ * or one with no permission to write. Its permission bits are read, never a probe.
  */
-function barrierTo(folder: string): { at: string; denied: boolean } | undefined {
+function barrierTo(file: string): Barrier | undefined {
+  const folder = dirname(file);
+  try {
+    lstatSync(tempOf(file), { throwIfNoEntry: false });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENAMETOOLONG') return { at: folder, why: 'long' };
+  }
   for (let at = folder; ; at = dirname(at)) {
     try {
       const entry = lstatSync(at, { throwIfNoEntry: false });
       if (entry || dirname(at) === at) {
-        if (!statSync(at).isDirectory()) return { at, denied: false };
+        if (!statSync(at).isDirectory()) return { at, why: 'place' };
         accessSync(at, constants.W_OK | constants.X_OK);
         return undefined;
       }
     } catch (error) {
       const { code } = error as NodeJS.ErrnoException;
       // Below a file: that file is the one to name.
-      if (code !== 'ENOTDIR') return { at, denied: code !== 'ENOENT' };
+      if (code !== 'ENOTDIR') return { at, why: code === 'ENOENT' || code === 'ELOOP' ? 'place' : 'denied' };
     }
   }
 }
@@ -252,10 +244,15 @@ function isFolder(path: string): boolean {
   }
 }
 
-/** Something in a folder's place, `at`: where a variable names it, or a place below it, the variable is what to correct, never the file. */
-function inTheWay(at: string, variable: string, t: Translator): Fix {
-  const value = process.env[variable] ?? '';
-  const named = isAbsolute(value) && `${resolve(value)}${sep}`.startsWith(`${at}${sep}`);
+/** The variables that say where the config file and the saved scores are, the one that wins first (`configPath`, `cacheDirFor`). */
+const CONFIG_VARIABLES = ['XDG_CONFIG_HOME', ...(WINDOWS ? ['APPDATA'] : [])];
+const CACHE_VARIABLES = ['XDG_CACHE_HOME', ...(WINDOWS ? ['LOCALAPPDATA'] : [])];
+
+/** How to mend a barrier that is no permission. Where a variable names that place, or one below it, the variable is what to correct, never the file. */
+function mend({ at, why }: Barrier, variables: readonly string[], t: Translator): Fix {
+  const variable = variables.find((name) => isAbsolute(process.env[name] ?? ''));
+  if (why === 'long') return { text: t('doctor.fix.tooLong', { variable: variable ?? (WINDOWS ? 'USERPROFILE' : 'HOME') }) };
+  const named = variable !== undefined && `${resolve(process.env[variable] ?? '')}${sep}`.startsWith(`${at}${sep}`);
   return { text: named ? t('doctor.fix.variable', { variable }) : t('doctor.fix.notFolder') };
 }
 
@@ -293,8 +290,8 @@ function named(slug: string, team: Pin | undefined, t: Translator): string {
 function lostChoice({ read, t }: DoctorInput, installed: boolean): { says: string[]; fix: Fix } | undefined {
   if (read.read.kind !== 'none' || read.read.reason === 'absent') return undefined;
   const lost = t(LOST[read.read.reason]);
-  const barrier = barrierTo(dirname(read.path));
-  if (barrier && !barrier.denied) return { says: [lost, shown(barrier.at)], fix: inTheWay(barrier.at, 'XDG_CONFIG_HOME', t) };
+  const barrier = barrierTo(read.path);
+  if (barrier && barrier.why !== 'denied') return { says: [lost, shown(barrier.at)], fix: mend(barrier, CONFIG_VARIABLES, t) };
   const folder = !barrier && isFolder(read.path);
   const first = barrier ? 'doctor.fix.folderFirst' : folder ? 'doctor.fix.delete' : undefined;
   return { says: [lost, shown(read.path)], fix: { ...(first ? { text: t(first) } : {}), command: typed('claudinho follow premier-league', installed), note: t('doctor.fix.rewrites') } };
@@ -317,6 +314,12 @@ function following(input: DoctorInput, installed: boolean): DoctorRow {
   const lost = lostChoice(input, installed);
   if (selection.kind === 'none') {
     if (lost) return { id, status: 'fail', ...lost };
+    // Nothing to lose yet, and `follow` could not write it.
+    const barrier = barrierTo(read.path);
+    if (barrier) {
+      const fix = barrier.why === 'denied' ? { text: t('doctor.fix.thereFirst'), command: typed('claudinho follow premier-league', installed) } : mend(barrier, CONFIG_VARIABLES, t);
+      return { id, status: 'warn', says: [t('doctor.following.unsavable'), shown(barrier.at)], fix };
+    }
     return {
       id,
       status: 'off',
@@ -362,9 +365,8 @@ function scores({ cfg, t, now, also }: DoctorInput, installed: boolean): DoctorR
   if (!isKnownSource(cfg.source)) {
     return { id, status: 'fail', says: [t('err.source', { source: refused(cfg.source), sources: KNOWN_SOURCES.join(', ') })], ...(process.env.CLAUDINHO_SOURCE === cfg.source ? { fix: { text: t('doctor.fix.source') } } : {}) };
   }
-  const dir = cacheDir();
-  const barrier = barrierTo(dir);
-  if (barrier) return { id, status: 'fail', says: [t('doctor.scores.folder'), shown(barrier.denied ? dir : barrier.at)], fix: barrier.denied ? { text: t('doctor.fix.folder') } : inTheWay(barrier.at, 'XDG_CACHE_HOME', t) };
+  const barrier = barrierTo(cachePath(cfg.source, cfg.competition || BUNDLE_COMPETITION));
+  if (barrier) return { id, status: 'fail', says: [t('doctor.scores.folder'), shown(barrier.at)], fix: barrier.why === 'denied' ? { text: t('doctor.fix.folder') } : mend(barrier, CACHE_VARIABLES, t) };
   if (cfg.selection.kind !== 'selected') return { id, status: 'off', says: [t('doctor.scores.none')] };
   const at = now.getTime();
   const source = liveSourceLabel(cfg.source);
@@ -457,9 +459,8 @@ function statusLineIn(settings: Record<string, unknown>): { kind: 'ours' | 'othe
   if (line === undefined || line === null) return { kind: 'none' };
   const command = typeof line === 'object' ? (line as { command?: unknown }).command : undefined;
   if (typeof command !== 'string') return { kind: 'other' };
-  const isCommand = (line as { type?: unknown }).type === 'command';
-  if (isCommand && command === DEFAULT_PROMPT_COMMAND) return { kind: 'ours' };
-  return RUNS_CLAUDINHO.test(command) ? { kind: 'own', command: isCommand ? command : '' } : { kind: 'other' };
+  if (isInitLine(line as Record<string, unknown>)) return { kind: 'ours' };
+  return RUNS_CLAUDINHO.test(command) ? { kind: 'own', command: (line as { type?: unknown }).type === 'command' ? command : '' } : { kind: 'other' };
 }
 
 /**
@@ -471,6 +472,40 @@ const PLAIN = /^[\p{L}\p{M}\p{N}_./~@+%:,= \t-]*$/u;
 
 /** Programs that run the file named after them. */
 const INTERPRETER = /^(node|bash|sh|zsh)$/;
+
+/** Where Git Bash, which runs an editor's commands on Windows, has a path: `C:/…` and `/c/…` are the drive's. Undefined for a place of its own. */
+const onDrive = (path: string): string | undefined => (/^[a-z]:\//i.test(path) ? path : /^\/[a-z]\//i.test(path) ? `${path.charAt(1).toUpperCase()}:${path.slice(2)}` : undefined);
+
+/** The files a word can name, none for one that is no path or that only its shell can place. As a shell opens it: joined, `~/gone/../there` would lose the folder that is gone. */
+function placesOf(word: string, windows: boolean): string[] {
+  if (!word.startsWith('~/')) {
+    const path = windows ? onDrive(word) : word.startsWith('/') ? word : undefined;
+    return path === undefined ? [] : [path];
+  }
+  if (!windows) return [`${homedir()}${word.slice(1)}`];
+  // Git Bash reads `~` in HOME, else in the drive's own variables; PowerShell, in the profile.
+  const { HOME, HOMEDRIVE = '', HOMEPATH = '' } = process.env;
+  const homes = [homedir(), HOME, `${HOMEDRIVE}${HOMEPATH}`].flatMap((home) => (home ? [onDrive(home.replaceAll('\\', '/'))] : []));
+  return homes.some((home) => home === undefined) ? [] : homes.map((home) => `${home}${word.slice(1)}`);
+}
+
+/**
+ * Whether a command's first word, or the file a Node or a shell named there runs, plainly names a file that is gone or
+ * cannot be run. A word that is no path is not judged, nor one this machine cannot place.
+ */
+export function plainlyGone(first: string, second: string, windows = WINDOWS): boolean {
+  const gone = (word: string, mode: number, endings: readonly string[], folder = false): boolean => {
+    const places = placesOf(word, windows);
+    return places.length > 0 && !places.some((place) => (folder && isFolder(real(place) ?? place)) || endings.some((ending) => usable(`${place}${ending}`, windows ? constants.F_OK : mode)));
+  };
+  if (gone(first, constants.X_OK, windows ? ['', '.exe', '.cmd', '.bat', '.com', '.ps1'] : [''])) return true;
+  const isPath = /^~?\//.test(first) || (windows && onDrive(first) !== undefined);
+  const named = isPath ? basename(first) : first;
+  const program = windows ? named.toLowerCase().replace(/\.exe$/, '') : named;
+  if (!INTERPRETER.test(program)) return false;
+  // A Node finds `line.js` by `line`, and what a folder holds by the folder.
+  return program === 'node' ? gone(second, constants.R_OK, ['', '.js', '.json', '.node'], true) : gone(second, constants.R_OK, ['']);
+}
 
 /**
  * A command of the user's own. It is never `ok`: whether it works is for a shell to say, and doctor runs none. What
@@ -486,12 +521,7 @@ function ownCommand(id: 'claude' | 'cursor', command: string, init: string, cli:
   while (/^[A-Za-z_]\w*=/.test(words[0] ?? '')) ownPath = words.shift()?.startsWith('PATH=') || ownPath;
   const [first = '', second = ''] = words;
   if (first === 'claudinho' && cli === undefined && !ownPath) return noCli(id, runs(DEFAULT_PROMPT_COMMAND, t), t);
-  const isPath = (word: string): boolean => word.startsWith('/') || word.startsWith('~/');
-  const runsSecond = INTERPRETER.test(isPath(first) ? basename(first) : first);
-  // As a shell opens it: joined, `~/gone/../there` would lose the folder that is gone.
-  const can = (path: string, mode: number): boolean => !isPath(path) || usable(path.replace(/^~(?=\/)/, () => homedir()), mode);
-  const gone = !can(first, constants.X_OK) || (runsSecond && !can(second, constants.R_OK));
-  if (gone) return { id, status: 'fail', says: [t('doctor.own.gone')], fix: setUp(init, cli !== undefined, t) };
+  if (plainlyGone(first, second)) return { id, status: 'fail', says: [t('doctor.own.gone')], fix: setUp(init, cli !== undefined, t) };
   return { id, status: 'off', says: [t('doctor.own.command'), t('doctor.own.notRun')] };
 }
 
@@ -515,10 +545,9 @@ function claudeSetUp({ t }: DoctorInput, cli: string | undefined): DoctorRow {
   const line = statusLineIn(settings);
   // Exactly the entry `init claude` writes: any field more can keep it from running (`if`, `args`), or change how it does.
   const isOurs = (h: Record<string, unknown>): boolean => h.type === 'command' && h.command === HOOK_COMMAND && Object.keys(h).length === 2;
-  const naming = (h: Record<string, unknown>): boolean => [h.command, ...(Array.isArray(h.args) ? h.args : [])].some((word) => typeof word === 'string' && RUNS_CLAUDINHO.test(word));
   const ourHook = hooks.some(isOurs);
   // `init claude` leaves one of the user's own beside its own: that one is still there to be said.
-  const ownHook = hooks.some((h) => !isOurs(h) && naming(h));
+  const ownHook = hooks.some((h) => !isOurs(h) && RUNS_CLAUDINHO.test(wordsOf(h).join(' ')));
   const plugins = settings.enabledPlugins;
   // Whatever the marketplace that installed it is named.
   const plugin = plugins !== null && typeof plugins === 'object' && Object.entries(plugins).some(([key, on]) => key.startsWith('claudinho@') && on === true);
@@ -526,7 +555,7 @@ function claudeSetUp({ t }: DoctorInput, cli: string | undefined): DoctorRow {
   if (plugin) {
     const run = cli ?? findProgram('claudinho', pluginFolders());
     if (run === undefined) return inProject(id, t('doctor.runs.plugin'), t) ?? { id, status: 'fail', says: [t('doctor.claude.pluginNoCli')], fix: { command: INSTALL } };
-    const version = cliVersion(run);
+    const version = packageOf(run)?.version;
     if (version !== undefined && tooOldForPlugin(version)) {
       return { id, status: 'fail', says: [t('doctor.claude.pluginOldCli', { version })], fix: { command: `${INSTALL}@latest` } };
     }
@@ -535,7 +564,7 @@ function claudeSetUp({ t }: DoctorInput, cli: string | undefined): DoctorRow {
     // `init plugin` leaves a command it did not write, so it is not the fix of one.
     if (line.kind === 'own') return { id, status: 'warn', says: [t('doctor.claude.twiceOwn')], fix: { text: t('doctor.fix.statusLine', { path: shown(path) }) } };
     if (ourHook || ownHook) {
-      return { id, status: 'warn', says: [t('doctor.claude.hookTwice')], fix: ourHook ? undo : { text: t('doctor.fix.hook', { path: shown(path) }) } };
+      return { id, status: 'warn', says: [t('doctor.claude.hookTwice')], fix: hooks.some(isInitHook) ? undo : { text: t('doctor.fix.hook', { path: shown(path) }) } };
     }
     return { id, status: 'ok', says: [t('doctor.claude.plugin')] };
   }
@@ -594,10 +623,15 @@ function cursor({ t }: DoctorInput, cli: string | undefined): DoctorRow {
   return { id, status: 'off', says: [t('doctor.notSetUp')], fix: setUp('claudinho init cursor', cli !== undefined, t) };
 }
 
-/** Whether two paths are one file. */
+/** Whether two paths are one file, however each is written: a disk can be mounted in two places, and a file have two names. */
 function sameFile(a: string, b: string): boolean {
-  const at = real(a);
-  return at !== undefined && at === real(b);
+  try {
+    const [one, other] = [statSync(a, { bigint: true }), statSync(b, { bigint: true })];
+    // A file system that numbers no file says 0 for each.
+    return one.ino !== 0n ? one.dev === other.dev && one.ino === other.ino : real(a) === real(b);
+  } catch {
+    return false;
+  }
 }
 
 async function codex({ t }: DoctorInput, cli: string | undefined): Promise<DoctorRow> {
@@ -612,12 +646,15 @@ async function codex({ t }: DoctorInput, cli: string | undefined): Promise<Docto
     const rpc = await openCodexRpc();
     try {
       look = lookAtFooter(await rpc.request('config/read', { includeLayers: true, cwd: process.cwd() }), rpc.info, codexRegistration());
+    } catch (error) {
+      // Codex's own file: with it unread, nothing is known of a footer.
+      return error instanceof CodexRejected ? { id, status: 'warn', says: [t('doctor.codex.rejected')], fix: { text: t('doctor.fix.codexSettings') } } : silent;
     } finally {
       await rpc.close();
     }
-  } catch (error) {
-    // Codex's own file: with it unread, nothing is known of a footer.
-    return error instanceof CodexRejected ? { id, status: 'warn', says: [t('doctor.codex.rejected')], fix: { text: t('doctor.fix.codexSettings') } } : silent;
+  } catch {
+    // It did not start a session, or refused to.
+    return silent;
   }
   if (look.kind === 'unreadable') return silent;
   // `init codex` refuses before it writes, and says which setting, or that Codex is too old. Where it would refuse with
@@ -638,8 +675,9 @@ async function codex({ t }: DoctorInput, cli: string | undefined): Promise<Docto
   if (!usable(script, constants.R_OK)) return { id, status: 'fail', says: [t('doctor.codex.noCli')], fix: anew };
   if (look.blocked) return { id, status: 'warn', says: [t('doctor.codex.blocked')], fix: look.ours ? why : replace };
   const installed = cli && real(cli);
-  const mine = [codexRegistration().args[0], ...(installed ? [join(dirname(installed), 'codex-footer.js')] : [])];
-  // Judged only against a provider that is there: a shim that is no link leaves nothing to compare with.
+  const pkg = cli && packageOf(cli)?.folder;
+  const mine = [codexRegistration().args[0], ...(installed ? [join(dirname(installed), 'codex-footer.js')] : []), ...(pkg ? [join(pkg, 'dist', 'codex-footer.js')] : [])];
+  // Judged only against a provider that is there: a program that does not say where its package is leaves none.
   const known = mine.filter((path): path is string => path !== undefined && existsSync(path));
   if (known.length > 0 && !known.some((path) => sameFile(path, script))) return { id, status: 'warn', says: [t('doctor.codex.other')], fix: replace };
   if (look.unfinished) return { id, status: 'warn', says: [t('doctor.codex.incomplete')], fix: look.ours ? { command: init } : replace };
@@ -670,11 +708,11 @@ export function platformName(platform: string): string {
   return names[platform] ?? platform;
 }
 
-/** A row for a program: what it says on one line, and the line to type when there is one. */
-export function doctorJson({ id, status, says, fix }: DoctorRow): { id: string; status: DoctorStatus; message: string; fix?: string } {
+/** A row for a program: what it says on one line, what to type when there is something, and the remark on that. */
+export function doctorJson({ id, status, says, fix }: DoctorRow): { id: string; status: DoctorStatus; message: string; fix?: string; note?: string } {
   const message = says.reduce((said, next) => `${said}${said.endsWith(':') || next.startsWith('(') ? ' ' : '; '}${next}`);
   const line = [fix?.text, fix?.command, fix?.after && `(${fix.after})`].filter(Boolean).join(' ');
-  return { id, status, message, ...(line ? { fix: line } : {}) };
+  return { id, status, message, ...(line ? { fix: line } : {}), ...(fix?.note ? { note: fix.note } : {}) };
 }
 
 /** Where what a row says starts. */

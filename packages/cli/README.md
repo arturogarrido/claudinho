@@ -321,9 +321,10 @@ and asks no score provider for anything. For the Codex row, with `codex` on your
 does whenever it starts. It never runs a statusline command or a
 hook of your own (one that `init` wrote and you added to is yours too), so it never says that one works: that is `-`, or `✗` when the statusline runs a file that is gone or
 cannot be run. It prints nothing of what your settings run, and your home folder prints as `~` (a path that
-names you in another way, as its last part alone: `…/config.json`), so the answer can go in a bug report. `--json` gives the same answer to a
+names you in another way, as its last part alone: `…/config.json`), so the answer can go in a bug report. Every command
+repeats a path you typed the same way (but in `--json`, and where `init` and `follow` name the file they write). `--json` gives `doctor`'s answer to a
 program: `ok`, the versions, `checks` (each with `id`, `status`: `ok`, `warn`, `fail` or `off`, `message` and, when there
-is one, `fix`) and `line`, the statusline (null while nothing is followed), and `disclaimer`.
+is one, `fix`, with a remark on it as `note`) and `line`, the statusline (null while nothing is followed), and `disclaimer`.
 
 ## Options
 
@@ -411,7 +412,8 @@ activate it.
 score to your prompts itself. Run `claudinho init plugin` first: it removes the statusline whose
 command is `claudinho prompt` and the hook whose command is `claudinho hook` (the commands
 `init claude`, `init-statusline` and `init-hook` write by default), and keeps every other setting.
-Any other command stays (a wrapper, an `npx` form, a `--command` one); `init plugin` names it when
+Whatever you added to those two entries (a `timeout`, a `padding`) goes with them. Any other command stays (a wrapper, an
+`npx` form, a `--command` one, a hook of another type or with `args`); `init plugin` names it when
 it mentions `claudinho`. Then see the
 [plugin's README](https://github.com/arturogarrido/claudinho/tree/main/packages/plugin#readme).
 

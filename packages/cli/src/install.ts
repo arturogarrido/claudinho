@@ -338,11 +338,22 @@ const PLUGIN_NEXT = `Install the plugin (in Claude Code), and the MCP tools (in 
  */
 export const RUNS_CLAUDINHO = /claudinho/i;
 
+/** The words an entry of Claude Code's settings runs: its command, then its `args`. */
+export function wordsOf(entry: Record<string, unknown>): string[] {
+  return [entry.command, ...(Array.isArray(entry.args) ? entry.args : [])].filter((word): word is string => typeof word === 'string');
+}
+
+/** The `statusLine` `init` writes, whatever was added to it: `init plugin` removes it, and `doctor` knows it by the same rule. */
+export const isInitLine = (line: Record<string, unknown>): boolean => line.type === 'command' && line.command === DEFAULT_PROMPT_COMMAND;
+
+/** The hook `init claude` writes, whatever was added to it. With `args`, its command is a file's name and not that line. */
+export const isInitHook = (hook: Record<string, unknown>): boolean => hook.type === 'command' && hook.command === HOOK_COMMAND && hook.args === undefined;
+
 /**
  * Remove what `claudinho init claude` wrote to Claude Code's settings, for the
  * Claude Code plugin (whose band and prompt context replace them): the
- * `statusLine` whose command is EXACTLY `claudinho prompt`, and every
- * `hooks.UserPromptSubmit` command that is exactly `claudinho hook`; a matcher
+ * `statusLine` whose command is EXACTLY `claudinho prompt` ({@link isInitLine}), and every
+ * `hooks.UserPromptSubmit` command that is exactly `claudinho hook` ({@link isInitHook}); a matcher
  * left with no command is dropped, then the event key left with no matcher,
  * then a `hooks` left empty. Everything else stays as it was. A command that
  * runs Claudinho otherwise (a wrapper, an edited command) stays, and the
@@ -376,7 +387,7 @@ export function initPlugin(opts: { path?: string } = {}): InitResult {
   const removed: string[] = [];
   const statusLine = settings.statusLine;
   if (isSettingsObject(statusLine) && typeof statusLine.command === 'string') {
-    if (statusLine.command === DEFAULT_PROMPT_COMMAND) {
+    if (isInitLine(statusLine)) {
       delete settings.statusLine;
       removed.push('the statusline');
     } else if (RUNS_CLAUDINHO.test(statusLine.command)) {
@@ -392,8 +403,8 @@ export function initPlugin(opts: { path?: string } = {}): InitResult {
         matchers.push(matcher);
         continue;
       }
-      const kept = commands.filter((h) => h.command !== HOOK_COMMAND);
-      for (const h of kept) if (typeof h.command === 'string' && RUNS_CLAUDINHO.test(h.command)) left.add(h.command);
+      const kept = commands.filter((h) => !isInitHook(h));
+      for (const said of kept.map((h) => wordsOf(h).join(' '))) if (RUNS_CLAUDINHO.test(said)) left.add(said);
       dropped += commands.length - kept.length;
       // A matcher that held only ours goes with it; one that held others keeps them.
       if (kept.length === commands.length) matchers.push(matcher);
