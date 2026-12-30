@@ -120,7 +120,7 @@ another copy of Claudinho wrote the footer's entry (before an update moved it, o
 this copy and keeps what you set in it. Setup refuses an entry Claudinho did not write, and another copy's entry that was
 changed to start another way: with a `cwd`, with an `env` variable other than those setup forwards, or with a `NODE_*` or
 remote name in `env_vars`. Run through `npx` or the like, setup does not take over another copy's entry, because its own
-files are temporary. It also refuses when another config Codex reads from the directory you run setup in (a trusted
+files are temporary. Nor does a copy whose own footer file is missing: it asks you to install it again. It also refuses when another config Codex reads from the directory you run setup in (a trusted
 project’s `.codex/config.toml`) defines the footer or turns the custom statusline off. Install also
 refuses when the footer's own `disabled_tools` lists `football_footer` or its `enabled_tools` leaves it out (the
 picker lists providers from the allowed tools); setup leaves that setting as you wrote it. Entries you added to its
