@@ -146,28 +146,35 @@ describe('a command that repeats what was typed says the home folder as `~`', ()
     const stats = ['rank', 'gamesPlayed', 'wins', 'ties', 'losses', 'pointsFor', 'pointsAgainst', 'pointDifferential', 'points'].map((name) => ({ name, value: name === 'rank' ? 1 : 0 }));
     const table = { children: [{ name: 'Premier League', standings: { entries: [side('359', 'ARS', 'Arsenal'), side('363', 'CHE', 'Chelsea')].map((entry) => ({ ...entry, stats })) } }] };
     const season = { year: 2026, displayName: '2026-27 English Premier League', startDate: '2020-08-01T04:00Z', endDate: '2090-06-01T03:59Z' };
-    const teams = { sports: [{ leagues: [{ teams: [side('359', 'ARS', 'Arsenal'), side('363', 'CHE', 'Chelsea')] }] }] };
+    const teams = (slug: string) => ({ sports: [{ slug: 'soccer', leagues: [{ slug, teams: [side('359', 'ARS', 'Arsenal'), side('363', 'CHE', 'Chelsea')] }] }] });
     const seen = new Set<string>();
-    for (const events of [[event], [event, refused]]) {
-      for (const status of [200, 503]) {
-        vi.mocked(fetch).mockImplementation(async (input) => {
-          const url = String(input);
-          const table200 = !url.includes('/standings') || status === 200;
-          const body = url.includes('/standings') ? table : url.includes('/teams') ? teams : { leagues: [{ season }], events };
-          return new Response(JSON.stringify(body), { status: table200 ? 200 : status, headers: { 'content-type': 'application/json' } });
-        });
-        for (const words of [['next', typed], ['match', typed], ['follow', 'premier-league', '--team', typed], ['markets', 'next', typed], ['markets', typed]]) {
-          const text = await output(...words, ...(words[0] === 'follow' ? [] : ['-c', 'premier-league']));
-          expect(text, words.join(' ')).not.toContain(USER);
-          for (const line of text.split('\n')) if (line.includes(X)) seen.add(`${words[0]}: ${line.trim()}`);
+    // A league, and the cup that has no table; the table read or not; the list of matches whole, not whole, or not read.
+    for (const [alias, slug] of [['premier-league', 'eng.1'], ['concacaf-champions-cup', 'concacaf.champions']] as const) {
+      for (const events of [[event], [event, refused], undefined]) {
+        for (const status of [200, 503]) {
+          vi.mocked(fetch).mockImplementation(async (input) => {
+            const url = String(input);
+            const answers = url.includes('/standings') ? status : url.includes('/teams') || events ? 200 : 503;
+            const body = url.includes('/standings') ? table : url.includes('/teams') ? teams(slug) : { leagues: [{ season }], events };
+            return new Response(JSON.stringify(body), { status: answers, headers: { 'content-type': 'application/json' } });
+          });
+          for (const words of [['next', typed], ['match', typed], ['follow', alias, '--team', typed], ['markets', 'next', typed], ['markets', typed]]) {
+            const text = await output(...words, ...(words[0] === 'follow' ? [] : ['-c', alias]));
+            expect(text, words.join(' ')).not.toContain(USER);
+            for (const line of text.split('\n')) if (line.includes(X)) seen.add(`${words[0]}: ${line.trim()}`);
+          }
+          // For a program, as it was typed.
+          expect(JSON.parse(await output('next', typed, '--json', '-c', alias))).toMatchObject({ team: typed });
         }
       }
     }
     // Each of the sentences that name it was met.
     for (const sentence of [
-      `next: Next up for ${X}`, `next: The competition's roster could not be read whole, so ${X} could not`, `follow: The competition's roster could not be read whole, so ${X} could not`,
-      `match: No match with id ${X} was read`, 'match: Not found between',
-    ]) expect([...seen].some((line) => line.startsWith(sentence)), sentence).toBe(true);
+      `next: Next up for ${X}`, 'match: Not found between', `match: No match with id ${X} was read`,
+      ...['next', 'follow'].flatMap((command) => [
+        `The competition's roster could not be read whole, so ${X} could not`, `No team called ${X}`, `No fixture for ${X} was read`, `No fixture for ${X} within the next 14 days`,
+      ].map((said) => `${command}: ${said}`)),
+    ]) expect([...seen].some((line) => line.startsWith(sentence)), `${sentence} in ${[...seen].join('\n')}`).toBe(true);
     process.env.CLAUDINHO_SOURCE = typed;
     expect(await output('follow', 'premier-league', '--team', 'x')).toContain(`Unknown data source ${X}.`);
   });
