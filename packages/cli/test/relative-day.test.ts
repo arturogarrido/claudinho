@@ -12,6 +12,7 @@ import { cmdMarkets, cmdMatch, cmdNext, cmdToday, InputError } from '../src/comm
 import type { CliConfig } from '../src/config';
 import { makeT } from '../src/i18n';
 import { described } from './config-of';
+import { namedFeed } from '../../core/test/named-feed';
 
 /** The request's clock: Tue Nov 10, 2026, 21:40 PST; Wed Nov 11, 05:40 UTC; Wed Nov 11, 14:40 in Tokyo. */
 const NOW = new Date('2026-11-11T05:40:00.000Z');
@@ -49,14 +50,14 @@ function feed(events: Ev[]): ProviderAdapter {
     status: e.final ? { type: { name: 'STATUS_FULL_TIME', state: 'post', completed: true } } : { type: { name: 'STATUS_SCHEDULED', state: 'pre' } },
     competitions: [{ competitors: [side('home', ...e.home), side('away', '359', 'ARS', 'Arsenal')] }],
   });
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     fetches++;
     const url = String(input);
     if (url.includes('/standings')) return json({ name: 'x', season: { year: 2026 } });
     const asked = new URL(url).searchParams.get('dates') ?? '';
     const held = (e: Ev) => (asked.length === 8 ? easternDay(e.date) === asked : asked.length === 6 ? easternDay(e.date).startsWith(asked) : false);
     return json({ leagues: [{ season: { year: 2026, displayName: '2026-27 English Premier League' } }], events: events.filter(held).map(event) });
-  }) as unknown as typeof fetch;
+  });
   return new EspnAdapter({ competition: 'eng.1', fetchImpl, now: () => ADAPTER_CLOCK.getTime() }) as ProviderAdapter;
 }
 

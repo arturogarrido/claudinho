@@ -23,6 +23,7 @@ import { playRecordIds } from '../src/play';
 import { withPersistedBackoff } from '../src/providerBackoff';
 import { runRefresh } from '../src/refresh';
 import { liveRecordsFromCache, sealFixtures } from '../src/statusline';
+import { namedFeed } from '../../core/test/named-feed';
 
 const WC = 'fifa.world';
 const EPL = 'eng.1';
@@ -78,11 +79,11 @@ const FINAL = raw('760517', '2026-07-19T19:00Z', 'final', { name: 'STATUS_SCHEDU
 /** A record the parser refuses: the answer that holds it is not whole. */
 const REFUSED = raw('760599', '2026-07-16T19:00Z', 'semifinals', { name: 'STATUS_SOMETHING_NEW', state: 'limbo' });
 const answers = (season: unknown) =>
-  vi.stubGlobal('fetch', async (url: unknown) =>
-    new Response(JSON.stringify({ leagues: [season ? { season } : {}], events: /dates=202607(&|$)/.test(String(url)) ? [FINAL, REFUSED] : [] }), { status: 200 }),
+  vi.stubGlobal('fetch', namedFeed(async (url: unknown) =>
+    new Response(JSON.stringify({ leagues: [season ? { season } : {}], events: /dates=202607(&|$)/.test(String(url)) ? [FINAL, REFUSED] : [] }), { status: 200 })),
   );
 const SEASON = { year: 2026, displayName: '2026 FIFA World Cup', startDate: '2026-06-11T04:00Z', endDate: '2026-12-31T04:59Z' };
-const failing = () => vi.stubGlobal('fetch', async () => new Response('no', { status: 500 }));
+const failing = () => vi.stubGlobal('fetch', namedFeed(async () => new Response('no', { status: 500 })));
 const cycle = (competition = WC) => runRefresh({ source: 'espn', competition, now: new Date(NOW), jitterMs: 0 });
 /** A command that meets a throttle writes its deadline into the snapshot, every list carried. */
 async function throttle(competition = WC): Promise<void> {
@@ -410,7 +411,7 @@ it('a finished entry whose record a second read of the file would refuse does no
   const event = raw('760486', '2026-06-28T19:00Z', 'round-of-32', { name: 'STATUS_FULL_TIME', state: 'post' });
   const sides = event.competitions[0]?.competitors as unknown as { score?: string }[];
   for (const [i, side] of sides.entries()) side.score = i === 0 ? '3' : '0';
-  vi.stubGlobal('fetch', async (url: unknown) => new Response(JSON.stringify({ leagues: [{ season: SEASON }], events: /dates=20260628(&|$)/.test(String(url)) ? [event] : [] }), { status: 200 }));
+  vi.stubGlobal('fetch', namedFeed(async (url: unknown) => new Response(JSON.stringify({ leagues: [{ season: SEASON }], events: /dates=20260628(&|$)/.test(String(url)) ? [event] : [] }), { status: 200 })));
   for (const minute of [0, 1, 2]) {
     await runRefresh({ source: 'espn', competition: WC, now: new Date(at + minute * MIN), jitterMs: 0 });
     const kept = readState('espn', WC)?.play?.finished;

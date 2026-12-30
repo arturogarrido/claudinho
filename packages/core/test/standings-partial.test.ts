@@ -5,6 +5,7 @@ import type { BracketTopology } from '../src/bracket/types';
 import { getStandings } from '../src/live';
 import type { GroupStandings } from '../src/standings';
 import { parseEspnStandings } from '../src/trust/espn';
+import { namedFeed } from './named-feed';
 
 /**
  * Audit A01 (P1): a PARTIAL standings table — rows the parser refused — must not
@@ -78,7 +79,7 @@ async function domainTables(payload: unknown) {
     // club competition's are not; 0.11 · 2.2).
     competition: 'uefa.euro',
     expectedStandingsGroups: ['A'],
-    fetchImpl: (async () => new Response(JSON.stringify(payload))) as typeof fetch,
+    fetchImpl: namedFeed(async () => new Response(JSON.stringify(payload))),
   });
   return getStandings(adapter);
 }

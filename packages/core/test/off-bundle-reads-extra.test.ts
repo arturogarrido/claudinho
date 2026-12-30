@@ -8,6 +8,7 @@ import { EspnAdapter } from '../src/adapters/espn';
 import { getLiveMatches, getMatchById, getMatchesForDate, getNextFixtureForTeam } from '../src/live';
 import { resolveClub, rosterFor } from '../src/teams';
 import type { Match, Team } from '../src/types';
+import { namedFeed } from './named-feed';
 
 const STATS = ['gamesPlayed', 'wins', 'ties', 'losses', 'pointsFor', 'pointsAgainst', 'pointDifferential', 'points', 'rank'];
 const NOW = new Date('2026-10-10T15:00:00.000Z');
@@ -47,7 +48,7 @@ const easternDay = (iso: string) => eastern.format(new Date(iso)).replace(/-/g, 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 function feed(competition: string, opts: { events?: Ev[]; season?: unknown; standings?: unknown } = {}) {
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     const url = String(input);
     // The competition's own team list (`/teams`): whole, and empty: it adds nobody to what these tests state.
     const listed = /\/soccer\/([^/]+)\/teams(\?|$)/.exec(url);
@@ -57,7 +58,7 @@ function feed(competition: string, opts: { events?: Ev[]; season?: unknown; stan
     const inBucket = (e: Ev) =>
       asked.length === 8 ? easternDay(e.date) === asked : asked.length === 6 ? easternDay(e.date).startsWith(asked) : false;
     return json({ leagues: [{ season: opts.season ?? ENDED }], events: (opts.events ?? []).filter(inBucket).map(event) });
-  }) as unknown as typeof fetch;
+  });
   return new EspnAdapter({ competition, fetchImpl, now: () => NOW.getTime() });
 }
 const entries = (sides: Side[]) =>
@@ -138,12 +139,12 @@ describe('between editions is asked of the WHOLE read, before a surface filters 
 describe('the dated read on the BUNDLED competition stays strict at a season turn', () => {
   it('two seasons in its three days: refused, the bundled skeleton only, degraded (the skeleton is never merged over another edition)', async () => {
     const turn = (dates: string) => ({ year: dates >= '20260612' ? 2027 : 2026, displayName: 'FIFA World Cup' });
-    const fetchImpl = (async (input: unknown) => {
+    const fetchImpl = namedFeed(async (input: unknown) => {
       const url = String(input);
       if (url.includes('/standings')) return json({});
       const asked = new URL(url).searchParams.get('dates') ?? '';
       return json({ leagues: [{ season: turn(asked) }], events: [] });
-    }) as unknown as typeof fetch;
+    });
     const r = await getMatchesForDate(new EspnAdapter({ competition: 'fifa.world', enrichGroups: false, fetchImpl }), '2026-06-11');
     expect(r.degraded).toBe(true);
     expect(r.source).toBeUndefined();
@@ -156,14 +157,14 @@ describe('match <id>: a WHOLE refresh that does not hold the record does not pre
     const ARS: Side = { id: '359', abbr: 'ARS', name: 'Arsenal' };
     const LIV: Side = { id: '364', abbr: 'LIV', name: 'Liverpool' };
     const inSpan: Ev = { id: '41', date: '2026-10-17T14:00Z', home: LIV, away: ARS };
-    const fetchImpl = (async (input: unknown) => {
+    const fetchImpl = namedFeed(async (input: unknown) => {
       const url = String(input);
       if (url.includes('/standings')) return json({});
       const asked = new URL(url).searchParams.get('dates') ?? '';
       // The month holds it; the days (a whole, empty answer) do not.
       const events = asked.length === 6 && easternDay(inSpan.date).startsWith(asked) ? [event(inSpan)] : [];
       return json({ leagues: [{ season: OPEN }], events });
-    }) as unknown as typeof fetch;
+    });
     const r = await getMatchById(new EspnAdapter({ competition: 'eng.1', fetchImpl, now: () => NOW.getTime() }), '41');
     expect(r).toMatchObject({ degraded: true, source: 'espn', match: { id: '41' } });
     expect(r.partial).toBeUndefined();

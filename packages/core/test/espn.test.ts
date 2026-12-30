@@ -7,6 +7,7 @@ import {
 } from '../src/adapters/espn';
 import { getLiveMatches, getMatchesForDate } from '../src/live';
 import { MAX_EVENTS } from '../src/trust/espn';
+import { namedFeed } from './named-feed';
 
 // Minimal ESPN-shaped fixtures mirroring the real response structure.
 
@@ -322,7 +323,7 @@ describe('EspnAdapter fetch hardening (size cap + no redirects)', () => {
 
   it('rejects an oversized declared body BEFORE parsing (memory-DoS guard)', async () => {
     const { res, json } = bigResponse(MAX_RESPONSE_BYTES + 1);
-    const fetchImpl = (async () => res) as unknown as typeof fetch;
+    const fetchImpl = namedFeed(async () => res);
     const adapter = new EspnAdapter({ fetchImpl, enrichGroups: false });
     await expect(adapter.fetchByDate('2026-06-11')).rejects.toThrow(/too large/);
     expect(json).not.toHaveBeenCalled();
@@ -333,7 +334,7 @@ describe('EspnAdapter fetch hardening (size cap + no redirects)', () => {
 
   it('accepts a normal-sized (or unstated) body', async () => {
     const { res } = bigResponse(2048);
-    const fetchImpl = (async () => res) as unknown as typeof fetch;
+    const fetchImpl = namedFeed(async () => res);
     const adapter = new EspnAdapter({ fetchImpl, enrichGroups: false });
     const matches = await adapter.fetchByDate('2026-06-11');
     expect(Array.isArray(matches)).toBe(true);
@@ -346,13 +347,13 @@ describe('EspnAdapter fetch hardening (size cap + no redirects)', () => {
       id: '700404',
       status: { type: { name: 'STATUS_FROM_THE_FUTURE', state: 'in' } },
     };
-    const fetchImpl = (async () => ({
+    const fetchImpl = namedFeed(async () => ({
       ok: true,
       status: 200,
       statusText: 'OK',
       headers: { get: () => null },
       json: async () => ({ events: [scheduled, malformed, sameTeamEvent] }),
-    })) as unknown as typeof fetch;
+    }));
     const adapter = new EspnAdapter({ fetchImpl, enrichGroups: false });
     const matches = await adapter.fetchByDate('2026-06-11');
     expect(matches.map((m) => m.id)).toEqual(['700001']);
@@ -364,13 +365,13 @@ describe('EspnAdapter fetch hardening (size cap + no redirects)', () => {
   // down (the parser's `complete` flag); these pin it where the claim is made —
   // the adapter's plain-array contract and the domain's attribution.
   const okResponse = (events: unknown[]) =>
-    (async () => ({
+    namedFeed(async () => ({
       ok: true,
       status: 200,
       statusText: 'OK',
       headers: { get: () => null },
       json: async () => ({ events }),
-    })) as unknown as typeof fetch;
+    }));
 
   it('keeps the readable copy when a sibling record duplicates its id', async () => {
     const adapter = new EspnAdapter({ fetchImpl: okResponse([scheduled, { ...scheduled }]), enrichGroups: false });
@@ -403,25 +404,25 @@ describe('EspnAdapter fetch hardening (size cap + no redirects)', () => {
   });
 
   it('rejects an unreadable scoreboard that contains no usable fixture', async () => {
-    const fetchImpl = (async () => ({
+    const fetchImpl = namedFeed(async () => ({
       ok: true,
       status: 200,
       statusText: 'OK',
       headers: { get: () => null },
       json: async () => ({ events: [{ status: 'unknown' }] }),
-    })) as unknown as typeof fetch;
+    }));
     const adapter = new EspnAdapter({ fetchImpl, enrichGroups: false });
     await expect(adapter.fetchByDate('2026-06-11')).rejects.toMatchObject({ kind: 'parse' });
   });
 
   it('degrades an unreadable zero-record envelope instead of treating it as a true empty day', async () => {
-    const fetchImpl = (async () => ({
+    const fetchImpl = namedFeed(async () => ({
       ok: true,
       status: 200,
       statusText: 'OK',
       headers: { get: () => null },
       json: async () => ({}),
-    })) as unknown as typeof fetch;
+    }));
     const adapter = new EspnAdapter({ fetchImpl, enrichGroups: false });
 
     await expect(adapter.fetchByDate('2026-06-11')).rejects.toMatchObject({ kind: 'parse' });
@@ -431,13 +432,13 @@ describe('EspnAdapter fetch hardening (size cap + no redirects)', () => {
   });
 
   it('degrades when every non-empty scoreboard record is definitive-none', async () => {
-    const fetchImpl = (async () => ({
+    const fetchImpl = namedFeed(async () => ({
       ok: true,
       status: 200,
       statusText: 'OK',
       headers: { get: () => null },
       json: async () => ({ events: [sameTeamEvent] }),
-    })) as unknown as typeof fetch;
+    }));
     const adapter = new EspnAdapter({ fetchImpl, enrichGroups: false });
 
     await expect(adapter.fetchByDate('2026-06-11')).rejects.toMatchObject({ kind: 'parse' });
@@ -448,11 +449,11 @@ describe('EspnAdapter fetch hardening (size cap + no redirects)', () => {
 
   it("sends redirect:'error' so a redirect can't escape the fixed host", async () => {
     let init: RequestInit | undefined;
-    const fetchImpl = (async (_url: string, i?: RequestInit) => {
+    const fetchImpl = namedFeed(async (_url: string, i?: RequestInit) => {
       init = i;
       // undici with redirect:'error' rejects on any 3xx — simulate that.
       throw new TypeError('unexpected redirect');
-    }) as unknown as typeof fetch;
+    });
     const adapter = new EspnAdapter({ fetchImpl, enrichGroups: false });
     await expect(adapter.fetchByDate('2026-06-11')).rejects.toThrow();
     expect(init?.redirect).toBe('error');

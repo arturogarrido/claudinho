@@ -13,6 +13,7 @@ import {
   toolGetStandings,
   toolGetToday,
 } from '../src/tools';
+import { namedFeed } from '../../core/test/named-feed';
 
 /**
  * Club-surface coverage, MCP half (audit A03, CONTAINED): off the bundle no
@@ -132,7 +133,7 @@ const eastern = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York',
 const easternDay = (iso: string) => eastern.format(new Date(iso)).replace(/-/g, '');
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 function feed(competition: string, events: Ev[], slug: string | null = '2026-27-english-premier-league', standings: unknown = table([ARS, CHE, LEE])) {
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     const url = String(input);
     // The competition's own team list (`/teams`): whole, and empty: it adds nobody to what these tests state.
     const listed = /\/soccer\/([^/]+)\/teams(\?|$)/.exec(url);
@@ -142,7 +143,7 @@ function feed(competition: string, events: Ev[], slug: string | null = '2026-27-
     if (asked.includes('-')) return json({ code: 400 }, 400);
     const inBucket = (e: Ev) => (asked.length === 8 ? easternDay(e.date) === asked : asked.length === 6 ? easternDay(e.date).startsWith(asked) : false);
     return json({ leagues: [{ season: S2026 }], events: events.filter(inBucket).map((e) => event(e, slug)) });
-  }) as unknown as typeof fetch;
+  });
   return new EspnAdapter({ competition, fetchImpl, now: () => CLUB_NOW.getTime() }) as ProviderAdapter;
 }
 const LIVE_FEED = () => feed('eng.1', [{ id: '800000010', date: '2026-10-04T14:00Z', home: ARS, away: CHE, state: 'in' }]);

@@ -11,6 +11,7 @@ import { InputError, cmdTable } from '../src/commands';
 import type { CliConfig } from '../src/config';
 import { described } from './config-of';
 import { makeT } from '../src/i18n';
+import { namedFeed } from '../../core/test/named-feed';
 
 const recorded = (slug: string): { children: Array<Record<string, unknown>> } =>
   JSON.parse(readFileSync(new URL(`../../core/test/fixtures/standings/${slug}.json`, import.meta.url), 'utf8'));
@@ -21,10 +22,10 @@ function ctx(competition: string, over: Partial<CliConfig> = {}, payload: unknow
   const cfg: CliConfig = described({ lang, tz: 'UTC', json: false, color: false, source: 'espn', competition, flavor: 'off', markets: false, ...over });
   const adapter = new EspnAdapter({
     competition,
-    fetchImpl: (async () => {
+    fetchImpl: namedFeed(async () => {
       requests++;
       return new Response(JSON.stringify(payload));
-    }) as unknown as typeof fetch,
+    }),
   });
   return { cfg, t: makeT(lang), adapter, now: new Date('2026-10-02T12:00:00Z'), marketProvider: new FakeMarketProvider() };
 }

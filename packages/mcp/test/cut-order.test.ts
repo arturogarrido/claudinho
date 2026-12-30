@@ -12,6 +12,7 @@ import { DISCLAIMER } from '../src/format';
 import { describe, expect, it } from 'vitest';
 import { toContent } from '../src/server';
 import { toolGetBracket, toolGetLive, toolGetMarketSignal, toolGetMatch, toolGetStandings, toolGetToday } from '../src/tools';
+import { namedFeed } from '../../core/test/named-feed';
 
 const WC_SEASON = { year: 2026, startDate: '2026-06-11T04:00Z', endDate: '2026-12-31T04:59Z', displayName: '2026 FIFA World Cup' };
 type Side = { id: string; abbr: string; name: string };
@@ -30,14 +31,14 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 /** A feed: `events` by provider day; `fail` fails the scoreboard (or only the day requests); `standingsFail` fails the tables. */
 function feed(opts: { events?: Ev[]; fail?: boolean | 'days'; standingsFail?: boolean; competition?: string; season?: unknown } = {}) {
   const events = opts.events ?? [];
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     const url = String(input);
     if (url.includes('/standings')) return opts.standingsFail ? json({ code: 503 }, 503) : json({});
     const asked = new URL(url).searchParams.get('dates') ?? '';
     if (opts.fail === true || (opts.fail === 'days' && asked.length === 8)) return json({ code: 503 }, 503);
     const inBucket = (e: Ev) => (asked.length === 8 ? easternDay(e.date) === asked : asked.length === 6 ? easternDay(e.date).startsWith(asked) : false);
     return json({ leagues: [{ season: opts.season ?? WC_SEASON }], events: events.filter(inBucket).map(event) });
-  }) as unknown as typeof fetch;
+  });
   return new EspnAdapter({ competition: opts.competition ?? 'fifa.world', enrichGroups: false, fetchImpl }) as ProviderAdapter;
 }
 const REFUSED = { status: { type: { name: 'STATUS_NEW', state: 'limbo' } } };

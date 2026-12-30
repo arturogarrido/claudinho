@@ -27,6 +27,7 @@ import {
   type ScheduleEntry,
   todayCommand,
 } from '../src';
+import { namedFeed } from './named-feed';
 
 const NOW = new Date('2026-11-11T05:40:00.000Z'); // Tue Nov 10 21:40 in Los Angeles, Wed Nov 11 14:40 in Tokyo
 const LA = 'America/Los_Angeles';
@@ -51,7 +52,7 @@ function event(e: Ev) {
 const SEASON = { year: 2026, displayName: '2026-27 English Premier League', startDate: '2026-08-01T04:00Z', endDate: '2027-05-30T03:59Z' };
 function feed(events: Ev[], opts: { now?: Date; fail?: (dates: string) => Response | undefined } = {}) {
   const urls: string[] = [];
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     const url = String(input);
     urls.push(url);
     const asked = new URL(url).searchParams.get('dates') ?? '';
@@ -60,7 +61,7 @@ function feed(events: Ev[], opts: { now?: Date; fail?: (dates: string) => Respon
     if (asked.includes('-')) return json({ code: 400 }, 400);
     const inBucket = (e: Ev) => (asked.length === 8 ? easternDay(e.date) === asked : asked.length === 6 ? easternDay(e.date).startsWith(asked) : false);
     return json({ leagues: [{ season: SEASON }], events: events.filter(inBucket).map(event) });
-  }) as unknown as typeof fetch;
+  });
   const at = (opts.now ?? NOW).getTime();
   return { adapter: new EspnAdapter({ competition: 'eng.1', fetchImpl, now: () => at }) as ProviderAdapter, urls };
 }

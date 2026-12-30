@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readState, writeState } from '../src/cache';
 import { runRefresh } from '../src/refresh';
+import { namedFeed } from '../../core/test/named-feed';
 
 const SOURCE = 'espn';
 const WC = 'fifa.world';
@@ -56,13 +57,13 @@ beforeEach(() => {
   process.env.XDG_CACHE_HOME = dir;
   asked = [];
   season = () => S2026;
-  vi.stubGlobal('fetch', async (input: unknown) => {
+  vi.stubGlobal('fetch', namedFeed(async (input: unknown) => {
     const dates = new URL(String(input)).searchParams.get('dates') ?? '';
     asked.push(dates);
     const live = R32 - 30 * MIN;
     const inBucket = dates.length === 8 ? easternDay(live) === dates : easternDay(live).startsWith(dates);
     return json({ leagues: [{ season: season(dates) }], events: inBucket ? [inPlay(live)] : [] });
-  });
+  }));
 });
 afterEach(() => {
   vi.unstubAllGlobals();

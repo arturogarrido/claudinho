@@ -19,6 +19,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildServer } from '../src/server';
+import { namedFeed } from '../../core/test/named-feed';
 
 const LOCALES = ['en', 'es', 'pt', 'fr'] as const;
 
@@ -94,7 +95,7 @@ beforeAll(async () => {
   // One clock for every call, so two answers compared are never a minute apart.
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-06-10T12:00:00Z'));
-  vi.spyOn(globalThis, 'fetch').mockImplementation(feed as typeof fetch);
+  vi.spyOn(globalThis, 'fetch').mockImplementation(namedFeed(feed));
   const [clientT, serverT] = InMemoryTransport.createLinkedPair();
   server = buildServer();
   client = new Client({ name: 'lang-env', version: '0.0.0' });

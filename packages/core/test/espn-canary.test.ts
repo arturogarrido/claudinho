@@ -30,6 +30,7 @@ import {
   STANDING_STATS,
 } from '../../../scripts/espn-canary.mjs';
 import * as core from '../src';
+import { namedFeed } from './named-feed';
 
 /** The competitions the canary asks by default: the supported table's rows (0.11 · 2.5a: the list is core's). */
 const CANARY_COMPETITIONS = core.SUPPORTED.map((e) => e.slug);
@@ -100,7 +101,7 @@ type Handler = ((url: string) => Response | Promise<Response>) & { ownLists?: tr
 /** A fetch double that records what was asked. */
 function feed(handler: Handler) {
   const urls: string[] = [];
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     const url = String(input);
     urls.push(url);
     const res = await handler(url);
@@ -108,7 +109,7 @@ function feed(handler: Handler) {
     // (never where it refuses, throttles or is down) the team list is a healthy one.
     if (!isList(url) || handler.ownLists || !res.ok) return res;
     return (await res.clone().text()).startsWith('{') ? json(listOf(url)) : res;
-  }) as unknown as typeof fetch;
+  });
   return { fetchImpl, urls };
 }
 /** Twelve lettered groups of one team each: a healthy answer for any grouped competition. */
@@ -449,10 +450,10 @@ describe('the provider refuses a request form', () => {
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const { port } = server.address() as AddressInfo;
     try {
-      const fetchImpl = ((input: string | URL | Request, init?: RequestInit) => {
+      const fetchImpl = namedFeed((input: string | URL | Request, init?: RequestInit) => {
         const url = new URL(String(input));
         return fetch(`http://127.0.0.1:${port}${url.pathname}${url.search}`, init);
-      }) as typeof fetch;
+      });
       const r = await runCanary({ core, competitions: ['eng.1'], fetchImpl, now: NOW, pauseMs: 0 });
       const row = r.rows.find((x) => x.request === 'day');
       expect(row?.verdict).toBe('rejected');
@@ -469,13 +470,13 @@ describe('the provider refuses a request form', () => {
     // too (else a stalled OK body outlives the adapter's timeout), while an
     // error's request is the canary's own once its headers are in.
     const signals = new Map<string, AbortSignal>();
-    const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+    const fetchImpl = namedFeed(async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input);
       if (init?.signal) signals.set(url, init.signal);
       if (/dates=20261010(&|$)/.test(url)) return REFUSED();
       if (/dates=20261011(&|$)/.test(url)) return new Response('{not json', { status: 200 });
       return healthy(url);
-    }) as typeof fetch;
+    });
     await runCanary({ core, competitions: ['eng.1'], fetchImpl, now: NOW, pauseMs: 0 });
     const of = (re: RegExp) => [...signals].find(([url]) => re.test(url))?.[1];
     expect(of(/dates=20261011(&|$)/)?.aborted).toBe(true);
@@ -919,7 +920,7 @@ describe('found in review: a refused record cannot hide behind a sibling', () =>
       new core.EspnAdapter({
         competition: 'eng.1',
         enrichGroups: false,
-        fetchImpl: (async () => json({ leagues: [{ season: SEASON }], events })) as unknown as typeof fetch,
+        fetchImpl: namedFeed(async () => json({ leagues: [{ season: SEASON }], events })),
       });
     const whole = await adapterFor([event('1'), event('2')]).fetchByDate('2026-10-10');
     expect(core.fetchMeta(whole)?.complete).toBe(true);
@@ -1207,7 +1208,7 @@ describe('found in review: absence is a finding, and the product’s own parser 
 
   it('the adapter says so itself: a standings result states whether every table and row was read', async () => {
     const adapterFor = (body: unknown) =>
-      new core.EspnAdapter({ competition: 'fifa.world', fetchImpl: (async () => json(body)) as unknown as typeof fetch });
+      new core.EspnAdapter({ competition: 'fifa.world', fetchImpl: namedFeed(async () => json(body)) });
     expect(core.fetchMeta(await adapterFor(wcStandings()).fetchStandings())?.complete).toBe(true);
     const second = wcStandings(['A']).children[0];
     const duplicate = wcStandings();
@@ -1247,7 +1248,7 @@ describe('found in review: absence is a finding, and the product’s own parser 
     });
     const adapter = new core.EspnAdapter({
       competition: 'fifa.world',
-      fetchImpl: (async () => json(body)) as unknown as typeof fetch,
+      fetchImpl: namedFeed(async () => json(body)),
     });
     const tables = await adapter.fetchStandings();
     expect(core.fetchMeta(tables)?.complete).toBe(true);

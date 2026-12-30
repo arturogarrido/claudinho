@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cmdFollow, InputError } from '../src/commands';
 import { resolveConfig } from '../src/config';
 import { makeT } from '../src/i18n';
+import { namedFeed } from '../../core/test/named-feed';
 
 const STATS = ['gamesPlayed', 'wins', 'ties', 'losses', 'pointsFor', 'pointsAgainst', 'pointDifferential', 'points', 'rank'];
 const NOW = new Date('2026-10-10T15:00:00.000Z');
@@ -50,7 +51,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 function feed(competition: string, opts: { events?: Ev[]; standings?: unknown; season?: Season; listed?: Array<{ id: string; abbreviation: string; displayName: string }>; listStatus?: number } = {}) {
   const urls: string[] = [];
   const events = opts.events ?? [];
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     const url = String(input);
     urls.push(url);
     // The competition's own team list (`/teams`): whole, and empty unless a test states its teams.
@@ -62,7 +63,7 @@ function feed(competition: string, opts: { events?: Ev[]; standings?: unknown; s
     if (asked.includes('-')) return json({ code: 400 }, 400);
     const inBucket = (e: Ev) => (asked.length === 8 ? easternDay(e.date) === asked : asked.length === 6 ? easternDay(e.date).startsWith(asked) : false);
     return json({ leagues: [{ season: opts.season ?? S2026 }], events: events.filter(inBucket).map(event) });
-  }) as unknown as typeof fetch;
+  });
   return { adapter: new EspnAdapter({ competition, fetchImpl, now: () => NOW.getTime() }) as ProviderAdapter, urls };
 }
 const UPCOMING: Ev[] = [

@@ -62,6 +62,7 @@ import { resolveConfig } from '../src/config';
 import { makeT } from '../src/i18n';
 import { refreshWanted, runRefresh } from '../src/refresh';
 import { inLiveWindow } from '../src/statusline';
+import { namedFeed } from '../../core/test/named-feed';
 
 const SOURCE = 'espn';
 const WC = 'fifa.world';
@@ -90,11 +91,11 @@ beforeEach(() => {
   throwPublishAt = 0;
   onClaim = undefined;
   vi.mocked(spawn).mockClear();
-  vi.stubGlobal('fetch', async (input: unknown) => {
+  vi.stubGlobal('fetch', namedFeed(async (input: unknown) => {
     const dates = new URL(String(input)).searchParams.get('dates') ?? '';
     asked.push(dates);
     return answer(dates);
-  });
+  }));
 });
 afterEach(() => {
   vi.unstubAllGlobals();

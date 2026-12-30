@@ -27,6 +27,7 @@ import { cmdFollow, cmdLive, cmdMarkets, cmdMatch, cmdNext, cmdToday } from '../
 import { type CliConfig, resolveConfig } from '../src/config';
 import { makeT } from '../src/i18n';
 import { described } from './config-of';
+import { namedFeed } from '../../core/test/named-feed';
 
 const ADAPTER_CLOCK = new Date('2026-09-20T15:00:00.000Z');
 const eastern = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -44,13 +45,13 @@ function feed(events: Ev[]): ProviderAdapter {
       : { type: { name: 'STATUS_SCHEDULED', state: 'pre' } },
     competitions: [{ competitors: [side('home', '364', 'LIV', 'Liverpool'), side('away', '359', 'ARS', 'Arsenal')] }],
   });
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     const url = String(input);
     if (url.includes('/standings')) return json({ name: 'x', season: { year: 2026 } });
     const asked = new URL(url).searchParams.get('dates') ?? '';
     const held = (e: Ev) => (asked.length === 8 ? easternDay(e.date) === asked : asked.length === 6 ? easternDay(e.date).startsWith(asked) : false);
     return json({ leagues: [{ season: { year: 2026, displayName: '2026-27 English Premier League' } }], events: events.filter(held).map(event) });
-  }) as unknown as typeof fetch;
+  });
   return new EspnAdapter({ competition: 'eng.1', fetchImpl, now: () => ADAPTER_CLOCK.getTime() }) as ProviderAdapter;
 }
 const IN_SPAN: Ev = { id: '41', date: '2026-09-27T14:00:00Z' }; // Sep 20 15:00Z to Sep 27 14:00Z: six days and twenty-three hours
@@ -131,7 +132,7 @@ describe("follow --team resolves a club against the adapter clock's span", () =>
 
   it("a club the competition knows only from its schedule ahead (no table) is pinned from the adapter clock's span", async () => {
     // The Concacaf Champions Cup has no table: the schedule ahead is the only roster, so the span decides.
-    const fetchImpl = (async (input: unknown) => {
+    const fetchImpl = namedFeed(async (input: unknown) => {
       const url = String(input);
       if (url.includes('/standings')) return json({ name: 'Concacaf Champions Cup', season: { year: 2026 }, seasons: [{ year: 2016 }] });
       const asked = new URL(url).searchParams.get('dates') ?? '';
@@ -150,7 +151,7 @@ describe("follow --team resolves a club against the adapter clock's span", () =>
           }]
         : [];
       return json({ leagues: [{ season: { year: 2026, displayName: '2026 Concacaf Champions Cup', startDate: '2026-02-01T05:00Z', endDate: '2026-12-31T04:59Z' } }], events });
-    }) as unknown as typeof fetch;
+    });
     const adapter = new EspnAdapter({ competition: 'concacaf.champions', fetchImpl, now: () => ADAPTER_CLOCK.getTime() }) as ProviderAdapter;
     const config = resolveConfig({ tz: 'UTC', color: false, source: 'espn', flavor: 'off', markets: false });
     await cmdFollow('concacaf-champions-cup', { team: 'Club América' }, { cfg: config, t: makeT('en'), adapter });

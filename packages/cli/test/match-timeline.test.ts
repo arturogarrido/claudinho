@@ -23,6 +23,7 @@ import { cmdMatch } from '../src/commands';
 import type { CliConfig } from '../src/config';
 import { makeT } from '../src/i18n';
 import { described } from './config-of';
+import { namedFeed } from '../../core/test/named-feed';
 
 vi.mock('picocolors', async () => {
   // A CommonJS module: its namespace carries the colours object as `default`.
@@ -99,7 +100,7 @@ const TABLE = { children: [{ name: '2026-27 English Premier League', standings: 
 /** The feed: the finished match filed under its US/Eastern day; `fail` answers every scoreboard request with a 500. */
 function feed(opts: { events?: unknown[]; fail?: boolean; competition?: string; season?: unknown; standings?: unknown } = {}): ProviderAdapter {
   const events = opts.events ?? [finished];
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     const url = String(input);
     if (url.includes('/standings')) return json(opts.standings ?? TABLE);
     if (opts.fail) return json({ error: 'down' }, 500);
@@ -107,7 +108,7 @@ function feed(opts: { events?: unknown[]; fail?: boolean; competition?: string; 
     if (asked.includes('-')) return json({ code: 400 }, 400);
     const inBucket = (e: { date: string }) => (asked.length === 8 ? easternDay(e.date) === asked : asked.length === 6 ? easternDay(e.date).startsWith(asked) : false);
     return json({ leagues: [{ season: opts.season ?? S2026 }], events: (events as Array<{ date: string }>).filter(inBucket) });
-  }) as unknown as typeof fetch;
+  });
   return new EspnAdapter({ competition: opts.competition ?? 'eng.1', fetchImpl, now: () => NOW.getTime() }) as ProviderAdapter;
 }
 function cfg(over: Partial<CliConfig> = {}): CliConfig {

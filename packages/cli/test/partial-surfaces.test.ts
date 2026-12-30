@@ -12,6 +12,7 @@ import { cmdLive, cmdMarkets, cmdMatch, cmdToday } from '../src/commands';
 import type { CliConfig } from '../src/config';
 import { described } from './config-of';
 import { makeT } from '../src/i18n';
+import { namedFeed } from '../../core/test/named-feed';
 
 const WC_SEASON = { year: 2026, startDate: '2026-06-11T04:00Z', endDate: '2026-12-31T04:59Z', displayName: '2026 FIFA World Cup' };
 type Side = { id: string; abbr: string; name: string };
@@ -34,7 +35,7 @@ const easternDay = (iso: string) => eastern.format(new Date(iso)).replace(/-/g, 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 function feed(competition: string, opts: { events?: Ev[]; season?: unknown; fail?: boolean } = {}) {
   const events = opts.events ?? [];
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     const url = String(input);
     if (url.includes('/standings')) return json({});
     if (opts.fail) return json({ code: 503 }, 503);
@@ -42,7 +43,7 @@ function feed(competition: string, opts: { events?: Ev[]; season?: unknown; fail
     if (asked.includes('-')) return json({ code: 400 }, 400);
     const inBucket = (e: Ev) => (asked.length === 8 ? easternDay(e.date) === asked : asked.length === 6 ? easternDay(e.date).startsWith(asked) : false);
     return json({ leagues: [{ season: opts.season ?? WC_SEASON }], events: events.filter(inBucket).map(event) });
-  }) as unknown as typeof fetch;
+  });
   return new EspnAdapter({ competition, enrichGroups: false, fetchImpl }) as ProviderAdapter;
 }
 const OPENER: Ev = { id: '760415', date: '2026-06-11T19:00Z', home: MEX, away: RSA };

@@ -25,6 +25,7 @@ import {
   toolGetToday,
   toolListCompetitions,
 } from '../src/tools';
+import { namedFeed } from '../../core/test/named-feed';
 
 const NOW = new Date('2026-10-04T12:00:00Z');
 const fixture: Match = {
@@ -166,7 +167,7 @@ describe('the resources name their competition', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('standings://{key} begins with the mode line, like a tool\'s text: populated, empty and degraded', async () => {
-    vi.stubGlobal('fetch', async () => new Response(recorded('uefa.euro'), { status: 200 }));
+    vi.stubGlobal('fetch', namedFeed(async () => new Response(recorded('uefa.euro'), { status: 200 })));
     process.env.CLAUDINHO_COMPETITION = 'euro';
     await withClient(async (client) => {
       const populated = textOf(await client.readResource({ uri: 'standings://A' }));
@@ -175,7 +176,7 @@ describe('the resources name their competition', () => {
       const empty = textOf(await client.readResource({ uri: 'standings://Z' }));
       expect(empty.split('\n')[0]).toBe('EURO · from the environment');
     });
-    vi.stubGlobal('fetch', async () => new Response('{}', { status: 500 }));
+    vi.stubGlobal('fetch', namedFeed(async () => new Response('{}', { status: 500 })));
     process.env.CLAUDINHO_COMPETITION = 'premier-league';
     await withClient(async (client) => {
       const degraded = textOf(await client.readResource({ uri: 'standings://LEAGUE' }));

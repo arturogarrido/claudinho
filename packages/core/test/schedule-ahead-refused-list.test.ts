@@ -18,6 +18,7 @@ import { describe, expect, it } from 'vitest';
 import { EspnAdapter, ProviderError } from '../src/adapters/espn';
 import { attachFetchMeta } from '../src/adapters/meta';
 import { getScheduleAhead } from '../src/live';
+import { namedFeed } from './named-feed';
 
 type Season = { year: number; displayName: string };
 const S2025: Season = { year: 2025, displayName: '2025-26 Liga MX' };
@@ -45,11 +46,11 @@ const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200
 /** Each `dates` asked gets its own body; anything else, an empty month that states 2026. */
 function feed(bodies: Record<string, unknown>) {
   const asked: string[] = [];
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     const dates = new URL(String(input)).searchParams.get('dates') ?? '';
     asked.push(dates);
     return json(bodies[dates] ?? { leagues: [{ season: S2026 }], events: [] });
-  }) as unknown as typeof fetch;
+  });
   return { fetchImpl, asked };
 }
 const adapterOn = (fetchImpl: typeof fetch, now: Date) =>
@@ -87,7 +88,7 @@ describe('the adapter marks a refused list, and only that', () => {
   }
 
   it('a standings payload with no list of tables is not marked either', async () => {
-    const fetchImpl = (async () => json({ leagues: [] })) as unknown as typeof fetch;
+    const fetchImpl = namedFeed(async () => json({ leagues: [] }));
     const failure = await adapterOn(fetchImpl, NOW).fetchStandings().catch((e: unknown) => e);
     expect(failure).toMatchObject({ kind: 'parse' });
     expect((failure as ProviderError).noReadableRecord).toBeUndefined();

@@ -25,6 +25,7 @@ import {
 import type { BracketMatchView } from '../src/bracket/types';
 import { seasonSlugOf } from '../src/kinds';
 import { parseCachedMatch } from '../src/trust';
+import { namedFeed } from './named-feed';
 
 const STATS = ['gamesPlayed', 'wins', 'ties', 'losses', 'pointsFor', 'pointsAgainst', 'pointDifferential', 'points', 'rank'];
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -65,8 +66,8 @@ function feed(competition: string) {
       },
     ],
   };
-  const fetchImpl = (async (input: unknown) =>
-    json(String(input).includes('/standings') ? standings : scoreboard)) as unknown as typeof fetch;
+  const fetchImpl = namedFeed(async (input: unknown) =>
+    json(String(input).includes('/standings') ? standings : scoreboard));
   return new EspnAdapter({ competition, fetchImpl });
 }
 

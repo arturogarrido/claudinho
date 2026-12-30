@@ -17,6 +17,7 @@ import { EspnAdapter, getLiveRead, type Match } from '@claudinho/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cachePath, type CacheState, readState, type ScheduleSlice, writeState } from '../src/cache';
 import { runRefresh } from '../src/refresh';
+import { namedFeed } from '../../core/test/named-feed';
 
 const SOURCE = 'espn';
 const MEX = 'mex.1';
@@ -110,7 +111,7 @@ beforeEach(() => {
   extra = () => [];
   onRequest = undefined;
   asked = [];
-  vi.stubGlobal('fetch', async (input: unknown) => {
+  vi.stubGlobal('fetch', namedFeed(async (input: unknown) => {
     const dates = new URL(String(input)).searchParams.get('dates') ?? '';
     asked.push(dates);
     onRequest?.(dates);
@@ -119,7 +120,7 @@ beforeEach(() => {
     if (dates.includes('-')) return json({ code: 400, message: 'Failed to get events endpoint.' }, 400);
     const inBucket = (e: Ev) => (dates.length === 8 ? easternDay(e.at) === dates : easternDay(e.at).startsWith(dates));
     return json({ leagues: [{ season: { year: 2026, displayName: '2026-27 Liga MX' } }], events: [...events.filter(inBucket).map(event), ...extra(dates)] });
-  });
+  }));
 });
 afterEach(() => {
   vi.unstubAllGlobals();

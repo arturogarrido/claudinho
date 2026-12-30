@@ -19,6 +19,7 @@ import { attachFetchMeta } from '../src/adapters/meta';
 import type { ProviderAdapter } from '../src/adapters/types';
 import { getLiveMatches, getLiveRead, getMatchById, getMatchesForDate, marketFixtureForTeam } from '../src/live';
 import type { Match } from '../src/types';
+import { namedFeed } from './named-feed';
 
 const WC_SEASON = { year: 2026, startDate: '2026-06-11T04:00Z', endDate: '2026-12-31T04:59Z', displayName: '2026 FIFA World Cup' };
 type Side = { id: string; abbr: string; name: string };
@@ -44,7 +45,7 @@ interface FeedOpts { events?: Ev[]; season?: unknown; fail?: (dates: string) => 
 function feed(competition: string, opts: FeedOpts = {}) {
   const urls: string[] = [];
   const events = opts.events ?? [];
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     const url = String(input);
     urls.push(url);
     if (url.includes('/standings')) return json({});
@@ -54,7 +55,7 @@ function feed(competition: string, opts: FeedOpts = {}) {
     if (asked.includes('-')) return json({ code: 400 }, 400);
     const inBucket = (e: Ev) => (asked.length === 8 ? easternDay(e.date) === asked : asked.length === 6 ? easternDay(e.date).startsWith(asked) : false);
     return json({ leagues: [{ season: opts.season ?? WC_SEASON }], events: events.filter(inBucket).map(event) });
-  }) as unknown as typeof fetch;
+  });
   return { adapter: new EspnAdapter({ competition, enrichGroups: false, fetchImpl }) as ProviderAdapter, urls };
 }
 /** The World Cup's opener (a real bundled id) and the next day's first match. */

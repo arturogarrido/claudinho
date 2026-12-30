@@ -8,8 +8,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_COOLDOWN_MS, EspnAdapter, ProviderError } from '../src/adapters/espn';
 import { getStandings, knockoutWindow, knockoutWindowOf } from '../src/live';
 import type { Match } from '../src/types';
+import { namedFeed } from './named-feed';
 
-type FetchImpl = typeof fetch;
 
 const STANDINGS = {
   children: [
@@ -79,7 +79,7 @@ const httpError = (status: number, statusText = 'err') =>
 describe('typed provider errors', () => {
   it('classifies 429/403 as throttled and records lastError', async () => {
     const adapter = new EspnAdapter({
-      fetchImpl: (async () => httpError(429, 'Too Many Requests')) as FetchImpl,
+      fetchImpl: namedFeed(async () => httpError(429, 'Too Many Requests')),
     });
     await expect(adapter.fetchStandings()).rejects.toBeInstanceOf(ProviderError);
     expect(adapter.lastError?.kind).toBe('http');
@@ -88,25 +88,25 @@ describe('typed provider errors', () => {
   });
 
   it('a plain 500 is http but NOT throttled', async () => {
-    const adapter = new EspnAdapter({ fetchImpl: (async () => httpError(500)) as FetchImpl });
+    const adapter = new EspnAdapter({ fetchImpl: namedFeed(async () => httpError(500)) });
     await expect(adapter.fetchStandings()).rejects.toMatchObject({ kind: 'http', status: 500 });
     expect(adapter.lastError?.throttled).toBe(false);
   });
 
   it('an aborted request classifies as a timeout', async () => {
-    const fetchImpl = ((_url: unknown, init?: RequestInit) =>
+    const fetchImpl = namedFeed((_url: unknown, init?: RequestInit) =>
       new Promise((_resolve, reject) => {
         init?.signal?.addEventListener('abort', () =>
           reject(Object.assign(new Error('aborted'), { name: 'AbortError' })),
         );
-      })) as FetchImpl;
+      }));
     const adapter = new EspnAdapter({ fetchImpl, timeoutMs: 10 });
     await expect(adapter.fetchStandings()).rejects.toMatchObject({ kind: 'timeout' });
   });
 
   it('an unparseable body classifies as parse', async () => {
     const adapter = new EspnAdapter({
-      fetchImpl: (async () =>
+      fetchImpl: namedFeed(async () =>
         ({
           ok: true,
           status: 200,
@@ -114,7 +114,7 @@ describe('typed provider errors', () => {
           json: async () => {
             throw new Error('bad json');
           },
-        }) as unknown as Response) as FetchImpl,
+        }) as unknown as Response),
     });
     await expect(adapter.fetchStandings()).rejects.toMatchObject({ kind: 'parse' });
   });
@@ -125,7 +125,7 @@ describe('typed provider errors', () => {
     // window; inside it the adapter answers the retained throttle by design.
     let now = Date.parse('2026-09-15T12:00:00Z');
     const adapter = new EspnAdapter({
-      fetchImpl: (async () => (fail ? httpError(429) : okJson(STANDINGS))) as FetchImpl,
+      fetchImpl: namedFeed(async () => (fail ? httpError(429) : okJson(STANDINGS))),
       now: () => now,
     });
     await expect(adapter.fetchStandings()).rejects.toBeInstanceOf(ProviderError);
@@ -140,10 +140,10 @@ describe('group map: never cache a transient failure (F5 ARCH-2)', () => {
   it('a failed standings fetch yields {} for THAT call, then recovers on the next', async () => {
     let calls = 0;
     const adapter = new EspnAdapter({
-      fetchImpl: (async () => {
+      fetchImpl: namedFeed(async () => {
         calls += 1;
         return calls === 1 ? httpError(500) : okJson(STANDINGS);
-      }) as FetchImpl,
+      }),
     });
     // First call: transient failure → empty map, but NOT pinned.
     expect(await adapter.fetchGroupMap()).toEqual({});
@@ -156,12 +156,12 @@ describe('group map: never cache a transient failure (F5 ARCH-2)', () => {
     const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
     let calls = 0;
     const adapter = new EspnAdapter({
-      fetchImpl: (async () => {
+      fetchImpl: namedFeed(async () => {
         calls += 1;
         return okJson({
           children: calls === 1 ? [...STANDINGS.children, BAD_GROUP_B] : [...STANDINGS.children, GROUP_B],
         });
-      }) as FetchImpl,
+      }),
     });
 
     try {
@@ -178,7 +178,7 @@ describe('group map: never cache a transient failure (F5 ARCH-2)', () => {
 describe('shared standings fetch (F5 PERF-4)', () => {
   it('fetchStandings + fetchGroupMap share ONE request within the TTL', async () => {
     const fetchImpl = vi.fn(async () => okJson(STANDINGS));
-    const adapter = new EspnAdapter({ fetchImpl: fetchImpl as unknown as FetchImpl });
+    const adapter = new EspnAdapter({ fetchImpl: namedFeed(fetchImpl) });
     await adapter.fetchStandings();
     await adapter.fetchGroupMap();
     expect(fetchImpl).toHaveBeenCalledTimes(1);
@@ -190,7 +190,7 @@ describe('shared standings fetch (F5 PERF-4)', () => {
       urls.push(String(url));
       return String(url).includes('/standings') ? okJson(STANDINGS) : okJson({ events: [] });
     });
-    const adapter = new EspnAdapter({ fetchImpl: fetchImpl as unknown as FetchImpl });
+    const adapter = new EspnAdapter({ fetchImpl: namedFeed(fetchImpl) });
     await adapter.fetchByDate('2026-07-04');
     expect(urls.filter((u) => u.includes('/standings'))).toHaveLength(1);
     expect(urls.filter((u) => u.includes('/scoreboard'))).toHaveLength(1);
@@ -202,10 +202,10 @@ describe('shared standings fetch (F5 PERF-4)', () => {
   it('a REJECTED shared fetch is not cached — the next caller retries', async () => {
     let calls = 0;
     const adapter = new EspnAdapter({
-      fetchImpl: (async () => {
+      fetchImpl: namedFeed(async () => {
         calls += 1;
         return calls === 1 ? httpError(500) : okJson(STANDINGS);
-      }) as FetchImpl,
+      }),
     });
     await expect(adapter.fetchStandings()).rejects.toBeInstanceOf(ProviderError);
     expect(await adapter.fetchStandings()).toHaveLength(1);
@@ -215,12 +215,12 @@ describe('shared standings fetch (F5 PERF-4)', () => {
   it('a stable partial parse is shared instead of refetched forever', async () => {
     let calls = 0;
     const adapter = new EspnAdapter({
-      fetchImpl: (async () => {
+      fetchImpl: namedFeed(async () => {
         calls += 1;
         return okJson({
           children: [...STANDINGS.children, BAD_GROUP_B],
         });
-      }) as FetchImpl,
+      }),
     });
     expect(await adapter.fetchStandings()).toHaveLength(1);
     expect(await adapter.fetchGroupMap()).toEqual({ MEX: 'A' });
@@ -230,7 +230,7 @@ describe('shared standings fetch (F5 PERF-4)', () => {
 
   it('rejects standings bytes that contain no usable row', async () => {
     const adapter = new EspnAdapter({
-      fetchImpl: (async () =>
+      fetchImpl: namedFeed(async () =>
         okJson({
           children: [
             {
@@ -245,7 +245,7 @@ describe('shared standings fetch (F5 PERF-4)', () => {
               },
             },
           ],
-        })) as FetchImpl,
+        })),
     });
     await expect(adapter.fetchStandings()).rejects.toMatchObject({ kind: 'parse' });
   });
@@ -283,9 +283,9 @@ describe('standings scope and fallback compatibility', () => {
     const custom = new EspnAdapter({
       baseUrl: 'https://example.test/custom-competition',
       expectedStandingsGroups: ['A'],
-      fetchImpl: (async () => {
+      fetchImpl: namedFeed(async () => {
         throw new Error('down');
-      }) as FetchImpl,
+      }),
     });
 
     await expect(getStandings(custom, 'A')).resolves.toEqual({ tables: [], degraded: true });
@@ -296,10 +296,10 @@ describe('request shape', () => {
   it('sends a versioned claudinho User-Agent', async () => {
     let ua: string | undefined;
     const adapter = new EspnAdapter({
-      fetchImpl: (async (_url: unknown, init?: RequestInit) => {
+      fetchImpl: namedFeed(async (_url: unknown, init?: RequestInit) => {
         ua = (init?.headers as Record<string, string>)?.['User-Agent'];
         return okJson(STANDINGS);
-      }) as FetchImpl,
+      }),
     });
     await adapter.fetchStandings();
     // Built artifacts inline the real version via tsup define; unbuilt runs fall

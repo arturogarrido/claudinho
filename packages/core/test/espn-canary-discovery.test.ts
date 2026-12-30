@@ -9,6 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import { runCanary } from '../../../scripts/espn-canary.mjs';
 import * as core from '../src';
+import { namedFeed } from './named-feed';
 
 const SEASON = { year: 2026, startDate: '2026-06-01T04:00Z', endDate: '2027-06-01T03:59Z', displayName: '2026-27 English Premier League' };
 function event(id: string, over: Record<string, unknown> = {}) {
@@ -47,17 +48,17 @@ const filed = <T extends { date: string }>(url: string, events: T[]) => {
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 /** A healthy feed but for the months `month` answers (undefined: healthy). */
-const feedWith = (month: (dates: string) => Response | undefined) => async (input: unknown) => {
+const feedWith = (month: (dates: string) => Response | undefined) => namedFeed(async (input: unknown) => {
   const url = String(input);
   if (url.includes('/standings')) return json(standings);
   if (new URL(url).pathname.endsWith('/teams')) return json({ sports: [{ slug: 'soccer', leagues: [{ slug: 'eng.1', teams: [] }] }] });
   return month(asked(url)) ?? json({ leagues: [{ season: SEASON }], events: filed(url, [event('401878761')]) });
-};
+});
 /** Oct 25: the span (Oct 24 to Nov 8) touches two months. */
 const TWO = new Date('2026-10-25T12:00:00Z');
 const ONE = new Date('2026-10-10T12:00:00Z');
-const discoveryRow = async (fetchImpl: (input: unknown) => Promise<Response>, now: Date) => {
-  const r = await runCanary({ core, competitions: ['eng.1'], fetchImpl: fetchImpl as typeof fetch, now, pauseMs: 0 });
+const discoveryRow = async (fetchImpl: typeof fetch, now: Date) => {
+  const r = await runCanary({ core, competitions: ['eng.1'], fetchImpl, now, pauseMs: 0 });
   return { row: r.rows.find((x) => x.request === 'discovery'), red: r.red };
 };
 const REFUSED_RECORD = { status: { type: { name: 'STATUS_NEW', state: 'limbo' } } };

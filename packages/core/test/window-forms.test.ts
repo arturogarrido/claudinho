@@ -25,6 +25,7 @@ import {
   getNextFixtureForTeam,
   marketFixtureForTeam,
 } from '../src/live';
+import { namedFeed } from './named-feed';
 
 const SEASON = { year: 2026, startDate: '2026-06-01T04:00Z', endDate: '2027-06-01T03:59Z', displayName: '2026-27 Liga MX' };
 
@@ -56,7 +57,7 @@ const easternDay = (iso: string) => eastern.format(new Date(iso)).replace(/-/g, 
 function feed(events: Ev[], opts: { season?: (dates: string) => typeof SEASON | undefined; fail?: (dates: string) => Response | undefined } = {}) {
   const urls: string[] = [];
   const dates: string[] = [];
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     const url = String(input);
     urls.push(url);
     if (url.includes('/standings')) return json({});
@@ -69,7 +70,7 @@ function feed(events: Ev[], opts: { season?: (dates: string) => typeof SEASON | 
     const inBucket = (e: Ev) =>
       asked.length === 8 ? easternDay(e.date) === asked : asked.length === 6 ? easternDay(e.date).startsWith(asked) : false;
     return json({ leagues: season ? [{ season }] : [{}], events: events.filter(inBucket).map(event) });
-  }) as unknown as typeof fetch;
+  });
   return { fetchImpl, urls, dates };
 }
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -231,11 +232,11 @@ describe('one window, one account', () => {
     // Cannot happen while the provider files a fixture under one day; if it
     // ever does, it is the parser's own rule for a duplicate, across parts.
     const f = feed([]);
-    const twice = (async (input: unknown) => {
+    const twice = namedFeed(async (input: unknown) => {
       const url = String(input);
       f.urls.push(url);
       return json({ leagues: [{ season: SEASON }], events: [event(SUN)] });
-    }) as unknown as typeof fetch;
+    });
     const got = await new EspnAdapter({ competition: 'mex.1', enrichGroups: false, fetchImpl: twice }).fetchWindow('2026-10-10', '2026-10-11');
     expect(ids(got)).toEqual(['3']);
     expect(fetchMeta(got)?.complete).toBe(false);
@@ -326,10 +327,10 @@ describe('what a window counts as left out (0.11 2.1b)', () => {
     expect(fetchMeta(refused)).toMatchObject({ complete: false, omitted: 1 });
     // Two parts holding one fixture: the first copy counts, the second is left out.
     const f = feed([]);
-    const twice = (async (input: unknown) => {
+    const twice = namedFeed(async (input: unknown) => {
       f.urls.push(String(input));
       return json({ leagues: [{ season: SEASON }], events: [event(SUN)] });
-    }) as unknown as typeof fetch;
+    });
     const got = await new EspnAdapter({ competition: 'mex.1', enrichGroups: false, fetchImpl: twice }).fetchWindow('2026-10-10', '2026-10-11');
     expect(ids(got)).toEqual(['3']);
     expect(fetchMeta(got)).toMatchObject({ complete: false, omitted: 1 });
@@ -381,10 +382,10 @@ describe('one fixture under two parts, when a month is narrowed to the window', 
   // compared, so a second copy of a fixture that fell outside it (the same id,
   // another kickoff) left the window calling itself complete.
   const months = (june: Ev[], july: Ev[]) =>
-    (async (input: unknown) => {
+    namedFeed(async (input: unknown) => {
       const asked = new URL(String(input)).searchParams.get('dates') ?? '';
       return json({ leagues: [{ season: SEASON }], events: (asked === '202606' ? june : asked === '202607' ? july : []).map(event) });
-    }) as unknown as typeof fetch;
+    });
   const on = (fetchImpl: typeof fetch) => new EspnAdapter({ competition: 'mex.1', enrichGroups: false, fetchImpl });
 
   it('the second copy is outside the window: the first is kept, and the window is not complete', async () => {
@@ -515,12 +516,12 @@ describe('what a response cannot be trusted to hold', () => {
     // 300 fixtures early in October and one on the 30th: a month's response cut
     // at the limit would hold only the first 300, and every one of them parses.
     const early: Ev[] = Array.from({ length: 300 }, (_, i) => ({ id: String(1000 + i), date: '2026-10-02T18:00Z' }));
-    const cut = (async (input: unknown) => {
+    const cut = namedFeed(async (input: unknown) => {
       const url = String(input);
       return new URL(url).searchParams.get('dates') === '202610'
         ? json({ leagues: [{ season: SEASON }], events: early.map(event) })
         : json({ leagues: [{ season: SEASON }], events: [] });
-    }) as unknown as typeof fetch;
+    });
     const a = new EspnAdapter({ competition: 'mex.1', enrichGroups: false, fetchImpl: cut });
     await expect(a.fetchWindow('2026-10-25', '2026-10-31')).rejects.toThrow(/filled its limit/);
     // The same for a day part of a short window.
@@ -552,7 +553,7 @@ describe('the reads that were degraded, with the provider refusing every range',
       wcEvent(OPENER, ['203', 'MEX', 'Mexico'], ['467', 'RSA', 'South Africa'], 'group-stage'),
       wcEvent({ id: '760517', date: '2026-07-19T19:00Z' }, ['164', 'ESP', 'Spain'], ['202', 'ARG', 'Argentina'], 'final'),
     ];
-    const fetchImpl = (async (input: unknown) => {
+    const fetchImpl = namedFeed(async (input: unknown) => {
       const url = String(input);
       urls.push(url);
       if (url.includes('/standings')) return json({});
@@ -562,7 +563,7 @@ describe('the reads that were degraded, with the provider refusing every range',
       const hit = (e: { date: string }) =>
         asked.length === 8 ? easternDay(e.date) === asked : easternDay(e.date).startsWith(asked);
       return json({ leagues: [{ season: season(asked) }], events: events.filter(hit) });
-    }) as unknown as typeof fetch;
+    });
     return { fetchImpl, urls, dates };
   }
   const wcAdapter = (f: { fetchImpl: typeof fetch }, enrichGroups = false) =>
@@ -630,10 +631,10 @@ describe('the reads that were degraded, with the provider refusing every range',
     // When that second read failed, the answer fell back to the BUNDLED
     // fixture, which for a knockout tie is a placeholder.
     const f = wcFeed();
-    const daysDown = (async (input: unknown) => {
+    const daysDown = namedFeed(async (input: unknown) => {
       const dates = new URL(String(input)).searchParams.get('dates') ?? '';
       return dates.length === 8 ? json({}, 503) : f.fetchImpl(input as string);
-    }) as unknown as typeof fetch;
+    });
     const adapter = new EspnAdapter({ competition: 'fifa.world', enrichGroups: false, fetchImpl: daysDown });
     const r = await marketFixtureForTeam(adapter, 'ESP', new Date('2026-07-19T19:30Z'));
     expect(r.degraded).toBe(true);
@@ -647,7 +648,7 @@ describe('the reads that were degraded, with the provider refusing every range',
     // there) the day either side of "now" is what holds it.
     const late: Ev = { id: '760415', date: '2026-06-12T03:30Z', state: 'in' };
     const urls: string[] = [];
-    const fetchImpl = (async (input: unknown) => {
+    const fetchImpl = namedFeed(async (input: unknown) => {
       const url = String(input);
       urls.push(url);
       const asked = new URL(url).searchParams.get('dates') ?? '';
@@ -656,7 +657,7 @@ describe('the reads that were degraded, with the provider refusing every range',
         leagues: [{ season: WC_SEASON }],
         events: easternDay(late.date) === asked ? [wcEvent(late, ['203', 'MEX', 'Mexico'], ['467', 'RSA', 'South Africa'], 'group-stage')] : [],
       });
-    }) as unknown as typeof fetch;
+    });
     const r = await getLiveMatches(wcAdapter({ fetchImpl }), new Date('2026-06-12T08:30Z'));
     expect(r.degraded).toBe(false);
     expect(r.matches.map((m) => m.id)).toEqual(['760415']);
@@ -683,12 +684,12 @@ describe('the reads that were degraded, with the provider refusing every range',
     const count = async (run: (a: EspnAdapter) => Promise<unknown>, standingsStatus: number) => {
       const f = wcFeed();
       const urls: string[] = [];
-      const fetchImpl = (async (input: unknown) => {
+      const fetchImpl = namedFeed(async (input: unknown) => {
         const url = String(input);
         urls.push(url);
         if (url.includes('/standings')) return standingsStatus === 200 ? json(TABLES) : json({}, standingsStatus);
         return f.fetchImpl(input as string);
-      }) as unknown as typeof fetch;
+      });
       await run(new EspnAdapter({ competition: 'fifa.world', enrichGroups: true, fetchImpl }));
       const standings = urls.filter((u) => u.includes('/standings')).length;
       return { scoreboard: urls.length - standings, standings };
@@ -710,7 +711,7 @@ describe('the reads that were degraded, with the provider refusing every range',
     // set aside (postponed, cancelled, played, no longer resolved) looked
     // unmentioned, and its old scheduled copy was put back.
     const f = wcFeed();
-    const july = (async (input: unknown) => {
+    const july = namedFeed(async (input: unknown) => {
       const res = await f.fetchImpl(input as string);
       if (!String(input).includes('dates=202607')) return res;
       const body = (await res.json()) as { events: unknown[] };
@@ -719,7 +720,7 @@ describe('the reads that were degraded, with the provider refusing every range',
         event({ id: '760514', date: '2026-07-14T19:00Z', raw: { status: { type: { name: 'STATUS_NEW', state: 'limbo' } } } }),
       );
       return json(body);
-    }) as unknown as typeof fetch;
+    });
     const r = await getKnockoutFixtures(new EspnAdapter({ competition: 'fifa.world', enrichGroups: false, fetchImpl: july }), new Date('2026-07-14T12:00Z'));
     expect(r.complete).toBe(false);
     expect(r.fixtures.map((m) => m.id)).toEqual(['760517']);
@@ -729,7 +730,7 @@ describe('the reads that were degraded, with the provider refusing every range',
     expect([...(r.mentioned ?? [])].sort()).toEqual(['760415', '760516', '760517']);
     // A tie the provider moved OUT of the span was read too (July's response
     // holds it): it is not in the fixtures, and it is in what was read.
-    const movedOut = (async (input: unknown) => {
+    const movedOut = namedFeed(async (input: unknown) => {
       const res = await f.fetchImpl(input as string);
       if (!String(input).includes('dates=202607')) return res;
       const body = (await res.json()) as { events: unknown[] };
@@ -738,7 +739,7 @@ describe('the reads that were degraded, with the provider refusing every range',
         event({ id: '760514', date: '2026-07-14T19:00Z', raw: { status: { type: { name: 'STATUS_NEW', state: 'limbo' } } } }),
       );
       return json(body);
-    }) as unknown as typeof fetch;
+    });
     const out = await getKnockoutFixtures(new EspnAdapter({ competition: 'fifa.world', enrichGroups: false, fetchImpl: movedOut }), new Date('2026-07-14T12:00Z'));
     expect(out.fixtures.map((m) => m.id)).toEqual(['760517']);
     expect(out.mentioned).toContain('760516');
@@ -749,7 +750,7 @@ describe('the reads that were degraded, with the provider refusing every range',
 
   it('an answer that left a record out says so, so a caller does not take an absence for a fact', async () => {
     const f = wcFeed();
-    const withBroken = (async (input: unknown) => {
+    const withBroken = namedFeed(async (input: unknown) => {
       const res = await f.fetchImpl(input as string);
       const url = String(input);
       if (!url.includes('dates=202607')) return res;
@@ -757,7 +758,7 @@ describe('the reads that were degraded, with the provider refusing every range',
       // Two teams, and a status the parser does not know: refused, not "not a fixture".
       body.events.push(event({ id: '760516', date: '2026-07-18T19:00Z', raw: { status: { type: { name: 'STATUS_NEW', state: 'limbo' } } } }));
       return json(body);
-    }) as unknown as typeof fetch;
+    });
     const r = await getKnockoutFixtures(new EspnAdapter({ competition: 'fifa.world', enrichGroups: false, fetchImpl: withBroken }), new Date('2026-07-14T12:00Z'));
     expect(r.degraded).toBe(false);
     expect(r.fixtures.map((m) => m.id)).toEqual(['760517']);
@@ -772,7 +773,7 @@ describe('the reads that were degraded, with the provider refusing every range',
     // refused record often has no readable date), and the surfaces say the
     // data MAY be incomplete. The count bounds what the span may be missing.
     const f = wcFeed();
-    const juneBroken = (async (input: unknown) => {
+    const juneBroken = namedFeed(async (input: unknown) => {
       const url = String(input);
       if (url.includes('/standings') || !url.includes('dates=202606')) return f.fetchImpl(input as string);
       return json({
@@ -782,7 +783,7 @@ describe('the reads that were degraded, with the provider refusing every range',
           wcEvent({ id: '760421', date: '2026-06-16T19:00Z' }, ['203', 'MEX', 'Mexico'], ['467', 'RSA', 'South Africa'], 'group-stage'),
         ],
       });
-    }) as unknown as typeof fetch;
+    });
     const adapter = new EspnAdapter({ competition: 'fifa.world', enrichGroups: false, fetchImpl: juneBroken });
     const r = await getKnockoutFixtures(adapter, new Date('2026-07-14T12:00Z'));
     expect(r.degraded).toBe(false);

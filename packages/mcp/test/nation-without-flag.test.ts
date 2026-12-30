@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod/v3';
 import { OUTPUT_SCHEMAS } from '../src/server';
 import { toolGetLive, toolGetMatch, toolGetToday } from '../src/tools';
+import { namedFeed } from '../../core/test/named-feed';
 
 /**
  * MCP half of the flagless-nation rendering (see the CLI's
@@ -31,14 +32,14 @@ function event(state: 'pre' | 'in') {
 }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 function feed(state: 'pre' | 'in'): ProviderAdapter {
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     const url = String(input);
     if (url.includes('/standings')) return json({ code: 404 }, 404);
     const asked = new URL(url).searchParams.get('dates') ?? '';
     if (asked.includes('-')) return json({ code: 400 }, 400);
     const hit = asked === '20261117' || asked === '202611';
     return json({ leagues: [{ season: SEASON }], events: hit ? [event(state)] : [] });
-  }) as unknown as typeof fetch;
+  });
   return new EspnAdapter({ competition: 'uefa.nations', fetchImpl, now: () => NOW.getTime() }) as ProviderAdapter;
 }
 

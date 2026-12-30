@@ -5,6 +5,7 @@ import { cmdLive, cmdMatch, cmdToday } from '../src/commands';
 import type { CliConfig } from '../src/config';
 import { makeT } from '../src/i18n';
 import { described } from './config-of';
+import { namedFeed } from '../../core/test/named-feed';
 
 /**
  * The LIVE path, end to end, on the CLI: a poisoned provider event (ANSI in a
@@ -40,14 +41,14 @@ function event(state: 'pre' | 'in') {
 }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 function feed(state: 'pre' | 'in'): ProviderAdapter {
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     const url = String(input);
     if (url.includes('/standings')) return json({ code: 404 }, 404);
     const asked = new URL(url).searchParams.get('dates') ?? '';
     if (asked.includes('-')) return json({ code: 400 }, 400);
     const hit = asked === '20261117' || asked === '202611';
     return json({ leagues: [{ season: SEASON }], events: hit ? [event(state)] : [] });
-  }) as unknown as typeof fetch;
+  });
   return new EspnAdapter({ competition: 'uefa.nations', fetchImpl, now: () => NOW.getTime() }) as ProviderAdapter;
 }
 function cfg(over: Partial<CliConfig> = {}): CliConfig {

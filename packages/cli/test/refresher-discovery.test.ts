@@ -52,6 +52,7 @@ import { cachePath, type CacheState, readState, type ScheduleSlice, writeBackoff
 import { refreshWanted, runRefresh } from '../src/refresh';
 import { renderHook } from '../src/hook';
 import { renderPrompt } from '../src/statusline';
+import { namedFeed } from '../../core/test/named-feed';
 
 const SOURCE = 'espn';
 const MEX = 'mex.1';
@@ -149,7 +150,7 @@ beforeEach(() => {
   throwPublishAt = 0;
   publishes = 0;
   onClaim = undefined;
-  vi.stubGlobal('fetch', async (input: unknown) => {
+  vi.stubGlobal('fetch', namedFeed(async (input: unknown) => {
     const url = String(input);
     const dates = new URL(url).searchParams.get('dates') ?? '';
     asked.push(dates);
@@ -160,7 +161,7 @@ beforeEach(() => {
     const s = season(dates);
     const inBucket = (e: Ev) => (dates.length === 8 ? easternDay(e.at) === dates : easternDay(e.at).startsWith(dates));
     return json({ leagues: s ? [{ season: s }] : [{}], events: [...events.filter(inBucket).map(event), ...extra(dates)] });
-  });
+  }));
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -784,10 +785,10 @@ describe('rules the first mutation pass could not see (found by a reviewer’s o
     events = [{ id: '1', at: NOW - 10 * MIN, state: 'in' }];
     seed(NOW, fresh(NOW, [entry('1', NOW - 10 * MIN)], {}, 61 * MIN), { backoffUntil: iso(NOW + 30 * MIN + 50) });
     const real = globalThis.fetch;
-    vi.stubGlobal('fetch', async (input: unknown) => {
+    vi.stubGlobal('fetch', namedFeed(async (input: unknown) => {
       await new Promise((resolve) => setTimeout(resolve, 200));
       return real(input as never);
-    });
+    }));
     await refresh(NOW);
     expect(months()).toEqual(['202610']);
     expect(days()).toEqual([]);
@@ -796,10 +797,10 @@ describe('rules the first mutation pass could not see (found by a reviewer’s o
   it('the live stamp is the moment the read was admitted, after a discovery that took a while', async () => {
     events = [{ id: '1', at: NOW - 10 * MIN, state: 'in' }];
     const real = globalThis.fetch;
-    vi.stubGlobal('fetch', async (input: unknown) => {
+    vi.stubGlobal('fetch', namedFeed(async (input: unknown) => {
       if (/dates=\d{6}(&|$)/.test(String(input))) await new Promise((resolve) => setTimeout(resolve, 200));
       return real(input as never);
-    });
+    }));
     await refresh(NOW); // no cache: discovers (200 ms), then reads live
     expect(days()).toHaveLength(3);
     // A lower bound only: at least the discovery's wait after the cycle began.

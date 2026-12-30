@@ -25,6 +25,7 @@ import { cmdAmbient, cmdFollow, cmdHook, cmdNext, cmdPrompt, cmdVibe, InputError
 import { resolveConfig } from '../src/config';
 import { makeT } from '../src/i18n';
 import { buildProgram } from '../src/program';
+import { namedFeed } from '../../core/test/named-feed';
 
 const NOW = new Date('2026-10-10T15:00:00.000Z');
 const ARS = { id: 'espn:359', code: 'ARS', name: 'Arsenal' };
@@ -48,7 +49,7 @@ function feed(competition: string, name: string, during?: () => void) {
     { id: '7001', abbreviation: 'CAR', displayName: 'Carabobo' },
     { id: '7002', abbreviation: 'CAR', displayName: 'Always Ready' },
   ];
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     const url = String(input);
     urls.push(url);
     during?.();
@@ -59,7 +60,7 @@ function feed(competition: string, name: string, during?: () => void) {
       return json({ children: [{ name, standings: { entries: sides.map((team, i) => ({ team, stats: STATS.map((s) => ({ name: s, value: s === 'rank' ? i + 1 : 0 })) })) } }] });
     }
     return json({ leagues: [{ season: { year: 2026, displayName: name, startDate: '2026-08-01T04:00Z', endDate: '2027-06-30T03:59Z' } }], events: [] });
-  }) as unknown as typeof fetch;
+  });
   return { adapter: new EspnAdapter({ competition, fetchImpl, now: () => NOW.getTime() }) as ProviderAdapter, urls };
 }
 const champions = () => feed('uefa.champions', '2026-27 UEFA Champions League');

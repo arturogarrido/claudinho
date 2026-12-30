@@ -13,6 +13,7 @@ import type { Match, ProviderAdapter } from '@claudinho/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildServer } from '../src/server';
 import { resolveAdapter, toolGetNextFixture, toolGetToday } from '../src/tools';
+import { namedFeed } from '../../core/test/named-feed';
 
 const saved = process.env.CLAUDINHO_COMPETITION;
 beforeEach(() => {
@@ -57,10 +58,10 @@ describe('selection — the server resolves the competition once per request', (
   it('an explicit selection wins over the environment for every request it makes', async () => {
     process.env.CLAUDINHO_COMPETITION = 'esp.1';
     const urls: string[] = [];
-    vi.stubGlobal('fetch', async (url: unknown) => {
+    vi.stubGlobal('fetch', namedFeed(async (url: unknown) => {
       urls.push(String(url));
       return response({ leagues: [], events: [] });
-    });
+    }));
     await toolGetToday({ date: '2026-10-10', competition: 'eng.1' });
     expect(urls.length).toBeGreaterThan(0);
     for (const u of urls) expect(u).toContain('/soccer/eng.1/');
