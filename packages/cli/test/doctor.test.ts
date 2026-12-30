@@ -18,8 +18,8 @@ const rpc = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock('../src/codex/rpc', async (original) => ({ ...(await original<typeof import('../src/codex/rpc')>()), openCodexRpc: rpc.open }));
 const setup = vi.hoisted(() => ({ registration: vi.fn() }));
 vi.mock('../src/codex/setup', async (original) => ({ ...(await original<typeof import('../src/codex/setup')>()), codexRegistration: setup.registration }));
-const installed = vi.hoisted(() => ({ ask: vi.fn() }));
-vi.mock('../src/installed', async (original) => ({ ...(await original<typeof import('../src/installed')>()), askVersion: installed.ask }));
+const installed = vi.hoisted(() => ({ ask: vi.fn(), registration: vi.fn() }));
+vi.mock('../src/installed', async (original) => ({ ...(await original<typeof import('../src/installed')>()), askVersion: installed.ask, askRegistration: installed.registration }));
 vi.mock('node:child_process', async (original) => {
   const real = await original<typeof import('node:child_process')>();
   return { ...real, spawn: vi.fn(() => ({ unref: vi.fn(), on: vi.fn() })) };
@@ -151,6 +151,9 @@ beforeEach(() => {
   vi.mocked(spawn).mockClear();
   installed.ask.mockReset();
   installed.ask.mockResolvedValue({ version: '0.19.0' });
+  // The installed one is this very one, unless a test says otherwise.
+  installed.registration.mockReset();
+  installed.registration.mockImplementation(async () => { const { command, args } = setup.registration(); return { command, args }; });
   rpc.open.mockReset();
   rpc.open.mockRejectedValue(new Error('Could not start Codex.'));
   setup.registration.mockImplementation(registered);
@@ -1099,11 +1102,8 @@ describe('Claude Code', () => {
     expect((await rows()).codex?.fix).toMatch(/^if it is not yours to keep, delete .*, then run: npm i -g @claudinho\/cli@latest \(then: claudinho init codex\)$/);
     rmSync(join(bin, 'node_modules'), { recursive: true });
     if (WIN) return;
-    // The installed one's own, where that does not start: installed again, both are whole. Another's goes first.
+    // Where the installed one does not start either, that one comes first, and nothing is deleted for it.
     answers('failed', 'failed');
-    expect((await rows()).codex?.fix).toMatch(/^install .* with what installed it; delete the claudinho-footer entry in /);
-    rmSync(join(bin, 'claudinho'));
-    symlinkSync(runnable(put(beside, '')), join(bin, 'claudinho'));
     expect((await rows()).codex).toMatchObject({ status: 'fail', fix: 'install @claudinho/cli@latest again with what installed it' });
     // Through a link, Node runs what is beside the file itself.
     answers({ version: '0.19.0' });
@@ -1406,20 +1406,6 @@ describe('Cursor CLI', () => {
   });
 });
 
-/** The installed `claudinho` is this very one, as npm leaves it: a link to it, or on Windows a script beside its package. */
-function installedHere(): void {
-  const { args: [script = ''] } = registered();
-  if (WIN) {
-    const folder = join(bin, 'node_modules', '@claudinho', 'cli', 'dist');
-    ours(dirname(folder));
-    setup.registration.mockImplementation(() => ({ ...registered(), args: [once(join(folder, 'codex-footer.js'))] }));
-    program('claudinho');
-    return;
-  }
-  rmSync(join(bin, 'claudinho'), { force: true });
-  symlinkSync(runnable(once(join(dirname(script), 'index.js'))), join(bin, 'claudinho'));
-}
-
 describe('Codex CLI', () => {
   beforeEach(() => {
     follow(LIGA);
@@ -1526,38 +1512,62 @@ describe('Codex CLI', () => {
       }
       return fixes;
     };
-    // Run through npx, this doctor's entry is not one the installed `claudinho` changes: it goes first.
+    expect(await off()).toEqual(Array(3).fill('claudinho init codex'));
+    expect(installed.registration.mock.lastCall).toEqual([join(bin, WIN ? 'claudinho.cmd' : 'claudinho'), [bin]]);
+    // The installed `claudinho` would write another entry (doctor run through npx, or with another Node): this one goes first.
     const goes = 'delete the claudinho-footer entry in ~/.codex/config.toml, then run: '.replaceAll('/', sep);
-    expect(await off()).toEqual(Array(3).fill(`${goes}claudinho init codex`));
+    const { command, args } = registered();
+    for (const its of [{ command: join(root, 'other', 'node'), args }, { command, args: [join(root, 'other', 'codex-footer.js')] }, { command, args: [...args, 'x'] }, undefined]) {
+      installed.registration.mockResolvedValue(its);
+      expect(await off(), JSON.stringify(its)).toEqual(Array(3).fill(`${goes}claudinho init codex`));
+    }
+    // One that did not say its version is not asked for more.
+    installed.registration.mockClear();
+    installed.ask.mockImplementation(async (at: string) => (at.startsWith(bin) ? 'unknown' : { version: '0.19.0' }));
+    expect((await off()).every((fix) => fix?.includes('delete the claudinho-footer entry'))).toBe(true);
     rmSync(join(bin, WIN ? 'claudinho.cmd' : 'claudinho'));
     expect(await off()).toEqual(Array(3).fill(`${goes}npm i -g @claudinho/cli (then: claudinho init codex)`));
-    installedHere();
-    expect(await off()).toEqual(Array(3).fill('claudinho init codex'));
-    if (WIN) return;
-    // A script beside its package, as npm leaves it on Windows, in a folder the PATH names by a link.
-    rmSync(join(bin, 'claudinho'));
-    program('claudinho');
-    const folder = join(bin, 'node_modules', '@claudinho', 'cli');
-    ours(folder);
-    put(join(folder, 'dist', 'index.js'), '');
-    setup.registration.mockImplementation(() => ({ ...registered(), args: [once(join(folder, 'dist', 'codex-footer.js'))] }));
-    symlinkSync(bin, join(root, 'linked'));
-    process.env.PATH = join(root, 'linked');
-    expect(await off()).toEqual(Array(3).fill('claudinho init codex'));
+    expect(installed.registration).not.toHaveBeenCalled();
+  });
+  it('an entry the installed `claudinho` would complete is not one to delete, whoever asks', async () => {
+    const theirs = { ...registered(), args: [once(join(root, 'global', 'dist', 'codex-footer.js'))] };
+    ours(join(root, 'global'));
+    installed.registration.mockResolvedValue({ command: theirs.command, args: theirs.args });
+    codex({ ...theirs, enabled: false });
+    expect((await rows()).codex).toMatchObject({ status: 'warn', fix: 'claudinho init codex' });
+    installed.registration.mockClear();
+    codex(theirs);
+    expect((await rows()).codex?.status).toBe('ok');
+    expect(installed.registration, 'only where something is to be completed').not.toHaveBeenCalled();
+  });
+  it('what the user added to an entry is not lost without a word: its names, never its values', async () => {
+    installed.registration.mockResolvedValue(undefined);
+    const note = 'delete the claudinho-footer entry in ~/.codex/config.toml (note first what you added to it), then run: '.replaceAll('/', sep);
+    for (const own of [{ env: { CLAUDINHO_TEAM: 's3cret' } }, { env_vars: [...registered().env_vars, 'HTTPS_PROXY'] }, { env_vars: [{ name: 'TZ', source: 'local' }] }, { startup_timeout_sec: 30 }]) {
+      codex({ ...registered(), ...own, enabled: false });
+      expect((await rows()).codex?.fix, JSON.stringify(own)).toBe(`${note}claudinho init codex`);
+      codex({ ...registered(), ...own, args: [join(root, 'gone', 'codex-footer.js')] });
+      expect((await rows()).codex?.fix).toBe(`${note}claudinho init codex`);
+      codex({ ...registered(), ...own, command: runnable(put(join(home, 'other', 'node'), '')), enabled: false });
+      expect((await rows()).codex?.fix).toBe(`if it is not yours to keep, ${note}claudinho init codex`);
+    }
+    for (const own of [{ env: {} }, { env_vars: ['TZ'] }, { env_vars: undefined }]) {
+      codex({ ...registered(), ...own, enabled: false });
+      expect((await rows()).codex?.fix, JSON.stringify(own)).not.toContain('note first');
+    }
   });
   it('one a Codex setting, another layer or an old Codex keeps from working is `!`; `init codex` says which, and nothing of the settings is printed; so where nothing is registered yet', async () => {
     const blocked = { id: 'codex', status: 'warn', message: "one of Codex's settings, or its version, keeps the footer from working", fix: 'claudinho init codex', note: 'it changes nothing, and says what stops it' };
-    installedHere();
-    codex({ ...setup.registration(), disabled_tools: ['football_footer', 's3cret'] });
-    // It sets nothing up, so nothing is installed for it.
-    installed.ask.mockResolvedValue('unknown');
-    expect((await rows()).codex?.fix).toBe('npx -y @claudinho/cli@latest init codex');
-    installed.ask.mockResolvedValue({ version: '0.19.0' });
+    codex({ ...registered(), disabled_tools: ['football_footer', 's3cret'] });
     expect((await rows()).codex).toEqual(blocked);
     codex(registered(), { userAgent: 'codex/0.170.0' });
     expect((await rows()).codex).toEqual(blocked);
     codex(undefined, { userAgent: 'codex/0.170.0' });
     expect((await rows()).codex).toEqual(blocked);
+    // It sets nothing up, so nothing is installed for it.
+    installed.ask.mockResolvedValue('unknown');
+    expect((await rows()).codex?.fix).toBe('npx -y @claudinho/cli@latest init codex');
+    installed.ask.mockResolvedValue({ version: '0.19.0' });
     codex(undefined, { project: { mcp_servers: { 'claudinho-footer': registered() } } });
     expect((await rows()).codex).toEqual(blocked);
   });
@@ -1587,7 +1597,6 @@ describe('Codex CLI', () => {
     codex({ ...registered(), command: runnable(put(join(home, 'other', 'node'), '')), disabled_tools: ['football_footer'] });
     expect((await rows()).codex?.fix).toMatch(/^if it is not yours to keep, delete the claudinho-footer entry/);
     // The installed one's provider too: it would write its own Node.
-    installedHere();
     codex({ ...setup.registration(), command: runnable(put(join(home, 'other', 'node'), '')), enabled: false });
     expect((await rows()).codex?.fix).toMatch(/^if it is not yours to keep, delete the claudinho-footer entry/);
     codex({ ...registered(), command: runnable(put(join(home, 'other', 'node'), '')) });

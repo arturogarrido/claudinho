@@ -2,9 +2,9 @@
  * The question `claudinho doctor` asks the installed Claudinho: its version. A real program is started each time,
  * as each installer leaves one, in folders of any name: what it says decides, and nothing it does keeps doctor waiting.
  */
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join } from 'node:path';
+import { delimiter, dirname, join, sep } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('node:child_process', async (original) => {
@@ -13,7 +13,8 @@ vi.mock('node:child_process', async (original) => {
 });
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { askVersion } from '../src/installed';
+import { codexSnippet } from '../src/codex/setup';
+import { askRegistration, askVersion } from '../src/installed';
 
 const WIN = process.platform === 'win32';
 const PATHS = [...(process.env.PATH ?? '').split(delimiter), dirname(process.execPath)];
@@ -62,6 +63,17 @@ describe('askVersion', () => {
     expect(await askVersion(script, PATHS, { node, env: { ...env, CLAUDINHO_TEAM: 'own' } })).toEqual({ version: '0.19.0' });
     vi.unstubAllEnvs();
     expect(await askVersion(join(folder, 'gone.js'), PATHS, { node })).toBe('failed');
+  });
+  it('measured by its shell, it writes no file: Node hands that variable on to what it starts, given or not', async () => {
+    const script = join(root, 'index.cjs');
+    writeFileSync(script, "console.log('0.19.0')");
+    const folder = join(root, 'coverage');
+    vi.stubEnv('NODE_V8_COVERAGE', folder);
+    const { NODE_V8_COVERAGE: _, ...env } = process.env;
+    for (const given of [undefined, env]) expect(await askVersion(script, PATHS, { node: process.execPath, env: given })).toEqual({ version: '0.19.0' });
+    expect(await ask(installed("console.log('0.19.0')"))).toEqual({ version: '0.19.0' });
+    vi.unstubAllEnvs();
+    expect(existsSync(folder)).toBe(false);
   });
   it('one that ends without a version has failed: its package is gone, or it is another program', async () => {
     for (const script of ["require('./gone.cjs')", 'process.exit(1)', '', "console.log('hello')", "console.log('version 1')", "console.log('node 22.1.0')", "console.error('0.19.0')", "console.log('0.19.0'); process.exitCode = 3"]) expect(await ask(installed(script)), script).toBe('failed');
@@ -146,5 +158,21 @@ describe('askVersion', () => {
       throw new Error('spawn UNKNOWN');
     });
     expect(await askVersion('/x/claudinho', [])).toBe('unknown');
+  });
+});
+
+describe('askRegistration', () => {
+  const its = { command: join(sep, "a b'", 'node'), args: [join(sep, 'c "d"', 'codex-footer.js')] };
+  const said = codexSnippet({ ...its, env_vars: ['TZ'], enabled: true });
+  const prints = (text: string, more = '') => installed(`if (process.argv.slice(2).join(' ') === 'init codex --print') console.log(${JSON.stringify(text)});${more}`, 'a b');
+  const askIt = (path: string) => askRegistration(path, [dirname(path), ...PATHS]);
+
+  it('is the Node and the file `init codex` would write there, as its preview prints them', async () => {
+    expect(await askIt(prints(said))).toEqual(its);
+  });
+  it('is not known of one that ends badly, or prints anything else', async () => {
+    for (const path of [() => prints(said, 'process.exitCode = 1'), () => prints(''), () => prints(said.replace('args', 'argv')), () => prints(said.replace(/command = .*/, 'command = {')), () => prints(said.replace(/command = .*/, 'command = 7')), () => prints(said.replace(/args = .*/, 'args = "x"')), () => prints(said.replace(/args = .*/, 'args = [7]')), () => join(root, 'gone', 'claudinho')]) {
+      expect(await askIt(path())).toBeUndefined();
+    }
   });
 });
