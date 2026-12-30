@@ -1490,12 +1490,33 @@ describe('Codex CLI', () => {
     installed.footer.mockResolvedValue('unknown');
     expect((await rows()).codex).toMatchObject({ status: 'warn', message: 'the Claudinho the footer runs did not say its version, so it was not checked' });
     // This one's own: `init codex` would refuse it, so it is installed again first. Another copy's is left for this one.
-    installed.footer.mockResolvedValue('failed');
+    const broken = (...paths: unknown[]) => installed.footer.mockImplementation(async (_node: string, at: string) => (paths.includes(at) ? 'failed' : { version: '0.19.0' }));
+    broken(entry.args[0]);
     program('claudinho', join(root, 'lib', 'node_modules', '@claudinho', 'cli'));
     process.env.PATH = [join(root, 'lib', 'node_modules', '@claudinho', 'cli'), bin].join(delimiter);
     expect((await rows()).codex?.fix).toBe('npm i -g @claudinho/cli@latest (then: claudinho init codex)');
     ours(join(root, 'global'));
-    codex({ ...entry, args: [once(join(root, 'global', 'dist', 'codex-footer.js'))] });
+    const other = once(join(root, 'global', 'dist', 'codex-footer.js'));
+    codex({ ...entry, args: [other] });
+    broken(other);
+    expect((await rows()).codex?.fix).toBe('claudinho init codex');
+    broken(other, entry.args[0]);
+    expect((await rows()).codex?.fix).toBe('npm i -g @claudinho/cli@latest (then: claudinho init codex)');
+    // Nor is a first setup sent to a command that would refuse.
+    broken(entry.args[0]);
+    codex();
+    expect((await rows()).codex).toMatchObject({ status: 'off', fix: 'npm i -g @claudinho/cli@latest (then: claudinho init codex)' });
+  });
+  it.runIf(!WIN)('what is typed runs the copy the terminal has: its own footer file decides, not the one of the copy that runs doctor', async () => {
+    const entry = registered();
+    const at = join(root, 'npm', 'lib', 'node_modules', '@claudinho', 'cli');
+    ours(at);
+    symlinkSync(runnable(once(join(at, 'dist', 'index.js'))), join(root, 'npm', 'claudinho'));
+    process.env.PATH = [join(root, 'npm'), bin].join(delimiter);
+    codex({ ...entry, enabled: false });
+    expect((await rows()).codex?.fix).toBe('npm i -g @claudinho/cli@latest (then: claudinho init codex)');
+    once(join(at, 'dist', 'codex-footer.js'));
+    installed.footer.mockImplementation(async (_node: string, path: string) => (path === entry.args[0] ? 'failed' : { version: '0.19.0' }));
     expect((await rows()).codex?.fix).toBe('claudinho init codex');
   });
   it('a config whose form would have `init codex` refuse is said before anybody types it', async () => {
