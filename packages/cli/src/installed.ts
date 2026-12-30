@@ -5,9 +5,12 @@
  * of them.
  */
 import { type ChildProcessByStdio, spawn } from 'node:child_process';
-import { delimiter, dirname, join } from 'node:path';
-import type { Readable } from 'node:stream';
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, delimiter, dirname, join, sep } from 'node:path';
+import type { Readable, Writable } from 'node:stream';
 import { stopProgram } from './codex/rpc';
+import { real } from './home';
 import { readSmallFile } from './paths';
 
 /** The name of the package this program is. */
@@ -26,6 +29,47 @@ export function packageName(folder: string): string | undefined {
 }
 
 /**
+ * The name of the package a file is in, there or not: the nearest folder that says one, by where a link leads, up to
+ * the folder of packages it is installed in, which is as far as Node looks.
+ */
+export function packageOf(file: string): string | undefined {
+  let folder = dirname(real(file) ?? file);
+  for (;;) {
+    folder = real(folder) ?? folder;
+    if (basename(folder) === 'node_modules') return undefined;
+    const name = packageName(folder);
+    const up = dirname(folder);
+    if (name !== undefined || up === folder) return name;
+    folder = up;
+  }
+}
+
+/** What an installer names its own folders, below the home folder or anywhere: the one that left a program there. */
+const INSTALLERS: ReadonlyArray<readonly [RegExp, string]> = [
+  // First: npm's own folder can be in another's (a Node that pnpm or Volta installed).
+  [/[\\/]lib[\\/]node_modules[\\/]@claudinho[\\/]|[\\/]Roaming[\\/]npm[\\/]/i, 'npm i -g'],
+  [/[\\/]\.?volta[\\/]/i, 'volta install'],
+  [/[\\/]\.bun[\\/]/i, 'bun add -g'],
+  [/[\\/]pnpm[\\/]/i, 'pnpm add -g'],
+  [/[\\/]\.?yarn[\\/]/i, 'yarn global add'],
+];
+
+/**
+ * The command that installs again what is at this path, by the installer whose folder it is linked into, or is in, since
+ * another's copy would come after it on the PATH; undefined where the folder names none.
+ */
+export function installAgain(path: string): string | undefined {
+  const home = `${real(homedir()) ?? homedir()}${sep}`;
+  // The person's own name is no installer's.
+  const below = (at: string): string => (at.startsWith(home) ? at.slice(home.length - 1) : at);
+  // npm on Windows leaves the package beside what it leaves on the PATH.
+  const npm = existsSync(join(dirname(path), 'node_modules', '@claudinho', 'cli'));
+  const byFolder = (at: string): string | undefined => INSTALLERS.find(([where]) => where.test(below(at)))?.[1];
+  const by = npm ? 'npm i -g' : (byFolder(real(path) ?? path) ?? byFolder(path));
+  return by && `${by} ${CLI_PACKAGE}@latest`;
+}
+
+/**
  * Whether a path is in the folder where npx, pnpm's `dlx` (one named by a hash), Yarn's (by a process, in one named by
  * a number) or bunx (by a user) puts a package to run it once: it may be gone afterwards.
  */
@@ -41,6 +85,25 @@ const MAX_BYTES = 64 * 1024;
 /** After it ended, for what it printed to arrive: something it left running can hold its output open. */
 const LAST_WORDS_MS = 200;
 const VERSION_LINE = /^\d{1,6}\.\d{1,6}\.\d{1,6}(?:-[\w.-]{1,32})?$/;
+
+/** What a Codex client says first; the footer's server answers with its name and version. */
+const HELLO = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claudinho-setup', version: '1' } } });
+
+/** The version in the lines one printed: the last that is one alone. */
+const versionLine = (lines: string[]): string | undefined => lines.filter((line) => VERSION_LINE.test(line)).at(-1);
+
+/** The version the footer's server gave, where it is the footer's. */
+function footerVersion(lines: string[]): string | undefined {
+  for (const line of lines) {
+    try {
+      const { name, version } = (JSON.parse(line) as { result: { serverInfo: { name?: unknown; version?: unknown } } }).result.serverInfo;
+      if (name === 'claudinho-footer' && typeof version === 'string' && VERSION_LINE.test(version)) return version;
+    } catch {
+      // Not its answer.
+    }
+  }
+  return undefined;
+}
 
 interface How {
   /** The Node to run it with, for a script that is not run by its own first line. */
@@ -62,10 +125,34 @@ export function askVersion(path: string, folders: readonly string[], { node, env
   // folder it hands on to every child, which would write in it, unless it is named here as none.
   const env: NodeJS.ProcessEnv = { ...given, PATH: (shell ? [dirname(path), ...folders] : folders).join(delimiter), NODE_V8_COVERAGE: undefined, ...(shell ? { NoDefaultCurrentDirectoryInExePath: '1' } : {}) };
   const [command, args] = node === undefined ? [shell ? 'claudinho' : path, ['--version']] : [node, [path, '--version']];
+  return ask(command, args, { env, shell, timeout, version: versionLine });
+}
+
+/**
+ * The version of a footer's own file, asked as Codex starts it: with its Node, none of this environment's settings for a
+ * Node, and the first words of a client, which read no setting and start nothing. It ends once its input does.
+ */
+export const askFooter = (node: string, script: string, folders: readonly string[], timeout = TIMEOUT_MS): Promise<Answer> =>
+  ask(node, [script], { env: { ...nodeless(), PATH: folders.join(delimiter), NODE_V8_COVERAGE: undefined }, shell: false, timeout, input: `${HELLO}\n`, version: footerVersion });
+
+/** This environment with none of its settings for a Node: as Codex hands it to the footer. */
+export const nodeless = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^NODE_/i.test(name)));
+
+interface Question {
+  readonly env: NodeJS.ProcessEnv;
+  readonly shell: boolean;
+  readonly timeout: number;
+  /** What it is told, on its standard input. */
+  readonly input?: string;
+  /** The version in the lines it printed. */
+  readonly version: (lines: string[]) => string | undefined;
+}
+
+function ask(command: string, args: readonly string[], { env, shell, timeout, input, version: read }: Question): Promise<Answer> {
   return new Promise((resolve) => {
-    let child: ChildProcessByStdio<null, Readable, null>;
+    let child: ChildProcessByStdio<Writable | null, Readable, null>;
     try {
-      child = spawn(command, args, { env, shell, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+      child = spawn(command, args, { env, shell, windowsHide: true, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'ignore'] }) as typeof child;
     } catch {
       // The system would not start it now, or not in this form: that says nothing of the program.
       resolve('unknown');
@@ -92,13 +179,16 @@ export function askVersion(path: string, folders: readonly string[], { node, env
       settle('unknown');
       return;
     }
+    // One that ended before it read this has said what there is to know.
+    child.stdin?.on('error', () => {});
+    child.stdin?.end(input);
     child.stdout.on('data', (chunk: Buffer) => {
       said.push(chunk);
       bytes += chunk.length;
       if (bytes > MAX_BYTES) stop('failed');
     });
     const judge = (code: number | null): void => {
-      const version = code === 0 ? Buffer.concat(said).toString('utf8').split(/\r?\n/).filter((line) => VERSION_LINE.test(line)).at(-1) : undefined;
+      const version = code === 0 ? read(Buffer.concat(said).toString('utf8').split(/\r?\n/)) : undefined;
       settle(version === undefined ? 'failed' : { version });
       child.stdout.destroy();
     };

@@ -29,8 +29,8 @@ the first read starts the first refresh, and after a failure the next starts a m
 Setup enables `features.tui_extensions_statusline` and registers the separate `claudinho-footer` MCP provider.
 It uses Codex’s native `config/read` and atomic, version-checked `config/batchWrite` APIs, preserving unrelated
 settings and comments, then reads the config back and calls the result uncertain unless a second setup would find
-nothing to change (a setup that lands after that read is not seen; the next run refuses the collision). It
-refuses an entry Claudinho did not write, a copy of Claudinho whose own provider is missing, a `mcp_servers` or `features` key that is not a table, and another
+nothing to change (a setup that lands after that read is not seen: the footer runs the copy that wrote last). It
+refuses an entry Claudinho did not write, a copy of Claudinho whose own provider is missing or does not start, a `mcp_servers` or `features` key that is not a table, and another
 config layer Codex reads from the directory you run setup in (a trusted project’s `.codex/config.toml`) that defines
 the footer or, for install, turns the custom statusline off. Install also refuses when the footer's own
 `disabled_tools` lists `football_footer` or its `enabled_tools` leaves it out (the picker lists providers from the
