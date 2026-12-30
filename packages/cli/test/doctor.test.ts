@@ -1017,8 +1017,7 @@ describe('Claude Code', () => {
     cursorSettings({ statusLine: { type: 'command', command: 'claudinho prompt --lang es' } });
     expect((await rows()).cursor?.status).toBe('off');
     follow('{');
-    expect((await rows()).following?.fix).toContain('claudinho follow premier-league');
-    expect((await rows()).following?.fix).not.toContain('npx');
+    expect((await rows()).following?.fix).toBe('npx -y @claudinho/cli@latest follow premier-league');
   });
   it.skipIf(WIN)('the plugin runs it with the folders it adds itself, so one whose Node is only there works for it', async () => {
     const path = program('claudinho');
@@ -1062,11 +1061,11 @@ describe('Claude Code', () => {
     }
     expect((await rows()).codex).toMatchObject({ message: 'the footer runs a Claudinho that is gone or does not start', fix: expect.stringMatching(/^delete .*claudinho-footer.*claudinho init codex$/) });
     answers('unknown');
-    expect((await rows()).codex).toMatchObject({ message: 'the Claudinho the footer runs did not say its version, so it was not checked', fix: 'npx -y @claudinho/cli@latest doctor' });
+    expect((await rows()).codex).toMatchObject({ message: 'the Claudinho the footer runs did not say its version, so it was not checked', fix: 'claudinho doctor' });
     // With what Codex gives it: its registration's own settings, and of this shell's for Node, those it forwards.
     vi.stubEnv('NODE_OPTIONS', '--no-warnings');
     vi.stubEnv('NODE_PATH', '/x');
-    const asked = () => installed.ask.mock.calls.findLast(([at]) => at === beside) as unknown as [string, string[], { node: string; cwd?: string; env: Record<string, string> }];
+    const asked = () => [...installed.ask.mock.calls].reverse().find(([at]: unknown[]) => at === beside) as unknown as [string, string[], { node: string; cwd?: string; env: Record<string, string> }];
     await rows();
     expect(asked()).toMatchObject([beside, [bin], { node: entry.command }]);
     expect(asked()[2].env).toMatchObject({ HOME: home });

@@ -54,7 +54,7 @@ describe('askVersion', () => {
     const folder = join(root, "a %b' &c");
     mkdirSync(folder);
     const script = join(folder, 'index.cjs');
-    writeFileSync(script, "console.log(process.argv[2] === '--version' && process.env.CLAUDINHO_TEAM === 'own' && !process.env.NODE_OPTIONS ? `${process.cwd().endsWith('&c') ? 1 : 0}.19.0` : '9.9.9')");
+    writeFileSync(script, "console.log(process.argv[2] === '--version' && process.env.CLAUDINHO_TEAM === 'own' && !process.env.NODE_OPTIONS ? (process.cwd().endsWith('&c') ? '1.19.0' : '0.19.0') : '9.9.9')");
     vi.stubEnv('NODE_OPTIONS', '--no-warnings');
     const node = process.execPath;
     expect(await askVersion(script, PATHS, { node })).toEqual({ version: '9.9.9' });
