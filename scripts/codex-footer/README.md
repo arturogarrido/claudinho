@@ -41,8 +41,9 @@ footer's entry, or a table in it, is taken out and written again in one edit, an
 `features` itself is written so (where you would first delete an entry of your own, when either is inline at all). When install has to write, it refuses, writing nothing, if the config Codex returns leaves less than
 256 KiB under setup's 2 MiB read limit, so that the read-back fits (a config already as setup leaves it needs no write).
 Codex's own edit can still grow a config past it (for example when it rewrites
-stored hook approvals): setup then says the config is too large to read back, and prints the steps by
-hand. A `--profile` chosen when Codex starts is not a layer setup sees.
+stored hook approvals): setup then says the config is too large to read back, and how to see the entry with
+Codex itself. A `--remove` that meets one of these limits prints the steps by hand; an install prints none, since setup
+could not see what is there. A `--profile` chosen when Codex starts is not a layer setup sees.
 It does not alter the nine football MCP tools, register that server, or change the selected status line.
 `claudinho init codex --print` prints TOML to review and merge manually, without starting Codex or writing files;
 `--print --remove` first says to run the same command without `--print` (it checks ownership), then prints the owned command and its

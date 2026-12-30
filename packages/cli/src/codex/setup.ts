@@ -7,7 +7,7 @@ import { askFooter, CLI_PACKAGE, installAgain, isTemporary, ownVersion, packageO
 import { lookAtSmallFile, usable } from '../paths';
 import { inlineTables } from './form';
 import { CodexRejected, openCodexRpc, REPLY_BYTES, REPLY_LIMIT, ReplyTooLarge, type CodexRequest } from './rpc';
-import { AGAIN, ByHand, inspectCommand, sameHome } from './typed';
+import { AGAIN, ByHand, inspectCommand, SMALLER, sameHome } from './typed';
 
 export const CODEX_ENV = [
   'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'APPDATA', 'LOCALAPPDATA', 'USERPROFILE',
@@ -47,7 +47,7 @@ const MIN_CODEX: readonly [number, number, number] = [0, 171, 0];
 export const WRITE_HEADROOM = 256 * 1024;
 /** The install refusal: the rule it applied, from the reply's counted bytes (rounded up to KiB) and the two bounds. */
 const tooLarge = (bytes: number): string =>
-  `Nothing was changed: the config Codex returned is ${Math.ceil(bytes / 1024)} KiB, and setup keeps ${WRITE_HEADROOM / 1024} KiB free under its ${REPLY_LIMIT / 1024 / 1024} MiB read limit so it can read its own write back.`;
+  `Nothing was changed: the config Codex returned is ${Math.ceil(bytes / 1024)} KiB, and setup keeps ${WRITE_HEADROOM / 1024} KiB free under its ${REPLY_LIMIT / 1024 / 1024} MiB read limit so it can read its own write back. ${SMALLER}`;
 /** The refusal of a copy, or a Node, that is gone, or may be, once npx or the like has run it: the entry it would take over outlives it. */
 const temporary = (): string => `Nothing was changed: the Codex footer is registered to another copy of Claudinho, and this one is temporary (npx, or the like, runs it once). Install it first, npm i -g ${CLI_PACKAGE}, then run: claudinho init codex${sameHome()}`;
 /** The refusal of a Node that is: the copy is installed, and installing it again would change nothing. */
@@ -61,7 +61,7 @@ const notWhole = (script: string): string => {
 /** The refusal where they said nothing in the time they have: an entry that works is not changed for one nobody saw start. */
 const UNANSWERED = `Nothing was changed: the footer of this copy of Claudinho did not answer in time, so setup does not know that it starts. To try once more, ${AGAIN}.`;
 /** The refusal of a file that cannot be looked at (`./form`): what Codex's editor would do to it is not known. */
-const UNSEEN = `Nothing was changed: setup could not look at the whole Codex config file (it reads up to ${REPLY_LIMIT / 1024 / 1024} MiB).`;
+const UNSEEN = `Nothing was changed: setup could not look at the whole Codex config file (it reads up to ${REPLY_LIMIT / 1024 / 1024} MiB). Where it is larger: ${SMALLER.charAt(0).toLowerCase()}${SMALLER.slice(1)}`;
 /** The refusal where Codex's editor would leave the file unreadable (`./form`), for a table that holds others beside ours. */
 const inlineTable = (key: string): string =>
   `Nothing was changed: ${key} in the Codex config is an inline table, and with a comment or an empty line above one Codex's own editor leaves the file unreadable. Write it as a [${key}] table, then run it again.`;
@@ -70,14 +70,14 @@ const CUSTOM = 'What you set in its entry makes it start another way (a cwd, or 
 const uncertain = (): string => `Codex accepted the change, but the configuration read back does not confirm it: another setup may have run at the same time. Inspect it with ${inspectCommand()}, then ${AGAIN}.`;
 const READ_BACK_REFUSED = `Codex accepted the change, but can no longer read its config. Open Codex: it says where the file is wrong. Correct that by hand, then ${AGAIN}.`;
 const READ_BACK_TOO_LARGE = 'Codex accepted the change, but its config is now too large for setup to read back within its limit, so setup cannot confirm it.';
+/** An install's end there: the write was accepted, so nothing is to be written again. */
+const unconfirmed = (): string => `${READ_BACK_TOO_LARGE} See that the entry is there with ${inspectCommand()}. ${steps}`;
 
 export function codexRegistration(): Registration {
   // tsup emits the setup code beside both entrypoints, including shared chunks.
   return { command: process.execPath, args: [fileURLToPath(new URL('./codex-footer.js', import.meta.url))], env_vars: [...CODEX_ENV], enabled: true };
 }
 
-/** Above the entry where a refusal gives it to write by hand. */
-const MERGE = '# In $CODEX_HOME/config.toml (by default ~/.codex/config.toml). Where one of these tables is there already, change\n# that one: a file that holds a table twice is one Codex cannot read.';
 /** Printed configuration is for review/manual merging; normal setup uses Codex's TOML editor. */
 export function codexSnippet(registration: Registration): string {
   return ['[features]', 'tui_extensions_statusline = true', '', '[mcp_servers.claudinho-footer]',
@@ -283,7 +283,7 @@ export function planCodexSetup(reply: unknown, registration: Registration, remov
     if (!isDeepStrictEqual(existing, next)) edits.push({ keyPath: PROVIDER_KEY, value: next, mergeStrategy: 'replace' });
     if (obj(config.features).tui_extensions_statusline !== true) edits.push({ keyPath: FEATURE_KEY, value: true, mergeStrategy: 'replace' });
     // An install grows the reply; one planned from a reply without the headroom could not read its own write back.
-    if (edits.length && replyBytes(reply) > REPLY_LIMIT - WRITE_HEADROOM) throw new ByHand(tooLarge(replyBytes(reply)));
+    if (edits.length && replyBytes(reply) > REPLY_LIMIT - WRITE_HEADROOM) throw new Error(tooLarge(replyBytes(reply)));
   }
   return { filePath, expectedVersion: user.version, edits: safeEdits(edits, filePath, deleted), takesOver: raw !== undefined && !isOurs(raw, registration), custom: raw !== undefined && !startsAsWritten(existing) };
 }
@@ -372,7 +372,7 @@ export async function configureCodex(opts: CodexSetupOptions, registration: Regi
     let back: unknown;
     // A read-back over the limit, or one Codex refuses, cannot confirm the change; it is no sign of another setup.
     try { back = await request('config/read', params); } catch (error) {
-      if (error instanceof ReplyTooLarge) throw new ByHand(READ_BACK_TOO_LARGE);
+      if (error instanceof ReplyTooLarge) throw remove ? new ByHand(READ_BACK_TOO_LARGE) : new Error(unconfirmed());
       throw new Error(error instanceof CodexRejected ? READ_BACK_REFUSED : uncertain());
     }
     if (!(remove ? removalShown(back, registration) : installShown(back, registration))) throw new Error(uncertain());
@@ -416,8 +416,8 @@ export async function initCodex(opts: CodexSetupOptions, registration = codexReg
   try {
     return await throughCodex(opts, registration);
   } catch (error) {
-    if (!(error instanceof ByHand)) throw error;
-    throw new Error(`${error.message} The steps by hand:\n\n${opts.remove ? codexRemovalSteps(registration) : `${MERGE}\n${codexSnippet(registration)}`}`);
+    if (!opts.remove || !(error instanceof ByHand)) throw error;
+    throw new Error(`${error.message} The steps by hand:\n\n${codexRemovalSteps(registration)}`);
   }
 }
 

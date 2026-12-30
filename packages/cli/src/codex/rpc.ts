@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { AGAIN, ByHand, inspectCommand } from './typed';
+import { AGAIN, ByHand, inspectCommand, SMALLER } from './typed';
 
 export type CodexRequest = (method: string, params: Record<string, unknown>) => Promise<unknown>;
 /** The bytes of one reply line (its newline excluded): each reply is bounded, never the session. */
@@ -18,7 +18,7 @@ export class CodexRejected extends Error {}
 /** A reply line over `REPLY_LIMIT`: the session stops, and nothing further is requested. */
 export class ReplyTooLarge extends ByHand {
   constructor() {
-    super('Codex config response exceeded the setup limit. No further changes were requested.');
+    super(`Codex config response exceeded the setup limit. No further changes were requested. ${SMALLER}`);
     this.name = 'ReplyTooLarge';
   }
 }
