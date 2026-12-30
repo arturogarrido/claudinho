@@ -9,6 +9,7 @@ vi.mock('../src/paths', async (original) => { const real = await original<typeof
 import { lookAtSmallFile } from '../src/paths';
 import { CODEX_ENV, planCodexSetup, configureCodex, codexSnippet, initCodex, lookAtFooter, WRITE_HEADROOM } from '../src/codex/setup';
 import { CodexRejected, REPLY_BYTES, REPLY_LIMIT, ReplyTooLarge } from '../src/codex/rpc';
+import { ByHand } from '../src/codex/typed';
 import { createFooterRpc } from '../src/codex/server';
 import { inlineTables } from '../src/codex/form';
 
@@ -57,8 +58,9 @@ describe('Codex setup ownership and atomic edit plan', () => {
   });
   it('writes nothing in a config file that grew while it was read, nor removes: what is above an entry was not seen', () => {
     for (const [remove, config] of [[false, {}], [true, { mcp_servers: { 'claudinho-footer': registration } }]] as const) {
-      vi.mocked(lookAtSmallFile).mockReturnValueOnce({ kind: 'grown', mtimeMs: 0 });
-      expect(() => planCodexSetup(read(config), registration, remove)).toThrow(/^Nothing was changed: setup could not look at the whole Codex config file/);
+      const planned = () => { vi.mocked(lookAtSmallFile).mockReturnValueOnce({ kind: 'grown', mtimeMs: 0 }); return planCodexSetup(read(config), registration, remove); };
+      expect(planned).toThrow(/^Nothing was changed: setup could not look at the whole Codex config file/);
+      expect(planned, 'its steps are printed').toThrow(ByHand);
     }
   });
   it.each([
@@ -366,13 +368,7 @@ describe("an entry another copy of Claudinho wrote (an update that moved it, ano
     afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
     const NPX = passing[0] as string;
     const said = (request: Parameters<typeof configureCodex>[2], as: Partial<typeof registration> = {}) => configureCodex({}, { ...registration, ...as }, request).then(() => 'no refusal', (e: Error) => e.message);
-    const large = () => Object.defineProperty(holds(old), REPLY_BYTES, { value: REPLY_LIMIT - WRITE_HEADROOM + 1 });
-    const PRINT = 'The same command, as you ran it, with --print added, prints ';
     const THEIRS: [string, () => Promise<string>][] = [
-      [PRINT, () => said(vi.fn().mockResolvedValueOnce(large()))],
-      [PRINT, async () => new ReplyTooLarge().message],
-      [PRINT, () => said(vi.fn().mockResolvedValueOnce(read()).mockResolvedValueOnce(ok).mockRejectedValueOnce(new ReplyTooLarge()))],
-      [PRINT, () => { vi.mocked(lookAtSmallFile).mockReturnValueOnce({ kind: 'grown', mtimeMs: 0 }); return said(vi.fn().mockResolvedValueOnce(read())); }],
       ['run the same command, as you ran it, without --print.', async () => (await configureCodex({ print: true, remove: true }, registration, vi.fn())).message.split('\n')[0] as string],
       ['run the same command again, as you ran it.', () => said(vi.fn().mockResolvedValueOnce(read()).mockResolvedValueOnce(ok).mockRejectedValueOnce(new CodexRejected('config/read')))],
       ['run the same command again, as you ran it.', () => said(vi.fn().mockResolvedValueOnce(read()).mockResolvedValueOnce(ok).mockResolvedValueOnce(read()))],
@@ -390,16 +386,6 @@ describe("an entry another copy of Claudinho wrote (an update that moved it, ano
         expect(text).not.toMatch(/claudinho init|npx/);
       }
     });
-    it('npm exec keeps --print for itself, and setup would write: there the -- it needs is said', async () => {
-      const printing = THEIRS.filter(([names]) => names === PRINT);
-      expect(printing).toHaveLength(4);
-      for (const [, message] of printing) {
-        vi.stubEnv('npm_command', 'exec');
-        expect(await message()).toContain('with --print added (and, with npm exec, -- before the package: npm exec -- @claudinho/cli …), prints ');
-        vi.stubEnv('npm_command', 'run-script');
-        expect(await message()).toContain(PRINT);
-      }
-    });
     it('another says to give it the CODEX_HOME this one had', async () => {
       for (const [names, message] of OTHERS) {
         vi.stubEnv('CODEX_HOME', '/s3cret/profile');
@@ -413,7 +399,7 @@ describe("an entry another copy of Claudinho wrote (an update that moved it, ano
     it('no other message spells one', () => {
       for (const name of ['setup', 'rpc']) {
         const code = readFileSync(new URL(`../src/codex/${name}.ts`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, '');
-        expect(code, name).not.toMatch(/init codex --|codex mcp get|npx -y/);
+        expect(code, name).not.toMatch(/init codex --|codex mcp get|npx -y|with --print/);
         expect(code, name).not.toMatch(/run: claudinho init codex(?!\$\{sameHome\(\)\})/);
       }
     });
@@ -546,7 +532,7 @@ describe("a file Codex's own editor would leave unreadable: a table written inli
   });
   it('a file that cannot be looked at whole is not edited: what the editor would do to it is not known', async () => {
     const long = `# ${'x'.repeat(REPLY_LIMIT)}\nmcp_servers = { other = { command = "x" } }\n`;
-    const refusal = /^Error: Nothing was changed: .*config file.*2 MiB.*--print/;
+    const refusal = /^Error: Nothing was changed: .*config file.*2 MiB/;
     for (const opts of [{}, { remove: true }]) expect(await sent(long, held, opts)).toMatch(refusal);
     const done = { layers: [{ name: { type: 'user', file, profile: null }, version: 'v', config: { ...on, mcp_servers: { 'claudinho-footer': registration } } }] };
     expect(planCodexSetup(done, registration).edits, 'with nothing to write it is not asked').toEqual([]);
@@ -752,7 +738,6 @@ const statesTheRule = (error: unknown, bytes: number) => {
   expect(message).toMatch(/^Nothing was changed: /);
   expect(message).toContain(`the config Codex returned is ${Math.ceil(bytes / 1024)} KiB`);
   expect(message).toContain(`setup keeps ${WRITE_HEADROOM / 1024} KiB free under its ${REPLY_LIMIT / 1024 / 1024} MiB read limit`);
-  expect(message).toContain('with --print added, prints the entry to write by hand');
   expect(message).not.toMatch(/too large/);
 };
 
@@ -785,7 +770,7 @@ describe('the reply bound holds after a write: install writes only with headroom
     const reply = sized(threshold() + step, unit);
     expect(JSON.stringify(reply).length).toBeLessThan(unit === 'x' ? Infinity : threshold());
     const request = vi.fn().mockResolvedValueOnce(reply);
-    await expect(configureCodex({}, registration, request)).rejects.toThrow(/with --print added, prints/);
+    await expect(configureCodex({}, registration, request)).rejects.toBeInstanceOf(ByHand);
     expect(request).toHaveBeenCalledTimes(1);
   });
   it('refuses with its own message: nothing was changed, never the uncertain or the transport error', async () => {
@@ -828,7 +813,7 @@ describe('the reply bound, measured as Codex sent it, and what a write that cros
   const wire = <T extends object>(result: T, bytes: number): T => Object.defineProperty(result, REPLY_BYTES, { value: bytes, enumerable: false });
   it('refuses before writing when the line Codex sent is over the threshold, however small its re-encoding (0.0 becomes 0)', async () => {
     const request = vi.fn().mockResolvedValueOnce(wire(read(), threshold() + 1));
-    await expect(configureCodex({}, registration, request)).rejects.toThrow(/with --print added, prints/);
+    await expect(configureCodex({}, registration, request)).rejects.toBeInstanceOf(ByHand);
     expect(request).toHaveBeenCalledTimes(1);
   });
   it('states the size of the line Codex sent, as the transport counted it, never a re-encoding of the result', async () => {
@@ -854,7 +839,7 @@ describe('the reply bound, measured as Codex sent it, and what a write that cros
     const request = vi.fn().mockResolvedValueOnce(first()).mockResolvedValueOnce(ok).mockRejectedValueOnce(new ReplyTooLarge());
     const error = await configureCodex(opts, registration, request).catch((e: Error) => e);
     expect(String(error)).toMatch(/too large/);
-    expect(String(error)).toMatch(/with --print added, prints the manual steps/);
+    expect(error).toBeInstanceOf(ByHand);
     expect(String(error)).not.toMatch(/another setup may have run/);
   });
 });
@@ -938,6 +923,26 @@ describe('initCodex: the Codex it talks to, and when it talks to none', () => {
     } finally { vi.useRealTimers(); }
     expect(rpc.open).not.toHaveBeenCalled();
   }, SLOW);
+  it.each([[{}], [{ remove: true }]])('a refusal with steps to do by hand prints them: no word is to be added to a command, which npm can keep for itself (%j)', async (opts) => {
+    const steps = (await initCodex({ ...opts, print: true }, here)).message.split('\n').filter((line) => !line.includes('without --print')).join('\n');
+    const entry = { mcp_servers: { 'claudinho-footer': here } };
+    const cases: [string, () => void][] = [
+      ['exceeded the setup limit', () => rpc.open.mockRejectedValue(new ReplyTooLarge())],
+      ['exceeded the setup limit', () => { const s = session('codex_cli_rs/0.174.0'); s.request.mockRejectedValue(new ReplyTooLarge()); rpc.open.mockResolvedValue(s); }],
+      ['too large for setup to read back', () => { const s = session('codex_cli_rs/0.174.0'); s.request.mockResolvedValueOnce(read('remove' in opts ? entry : {})).mockResolvedValueOnce({ status: 'ok' }).mockRejectedValueOnce(new ReplyTooLarge()); rpc.open.mockResolvedValue(s); }],
+    ];
+    for (const [says, given] of cases) {
+      given();
+      const message = await initCodex(opts, here).then(() => 'no refusal', (e: Error) => e.message);
+      expect(message).toContain(says);
+      expect(message).toContain(' The steps by hand:\n\n# ');
+      expect(message.endsWith(steps)).toBe(true);
+      expect(message).not.toMatch(/--print|--remove/);
+    }
+    // Any other has none.
+    rpc.open.mockRejectedValue(new Error('no codex on PATH'));
+    await expect(initCodex(opts, here)).rejects.toThrow(/^no codex on PATH$/);
+  });
   it('print never opens Codex', async () => {
     rpc.open.mockImplementation(async () => { throw new Error('no codex on PATH'); });
     for (const remove of [false, true]) expect(await initCodex({ print: true, remove }, here)).toMatchObject({ action: 'printed' });
