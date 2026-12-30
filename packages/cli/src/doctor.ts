@@ -817,8 +817,9 @@ async function codex({ t }: DoctorInput, cli: Cli | undefined): Promise<DoctorRo
 }
 
 /**
- * Every row: the four read here, once the installed Claudinho said its version (five seconds at most, twice where the
- * plugin finds one this terminal cannot run), and Codex's, which waits for Codex (at most its session's 15 seconds).
+ * Every row: the four read here, once the installed Claudinho said its version (five seconds at most, and as long again
+ * for a row that runs it another way), and Codex's, which waits for Codex (at most its session's 15 seconds) and then
+ * for the footer's own (five at most).
  */
 export async function doctorChecks(input: DoctorInput): Promise<{ here: DoctorRow[]; codex: () => Promise<DoctorRow> }> {
   const path = findProgram('claudinho', installFolders());

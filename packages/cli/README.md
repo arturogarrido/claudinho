@@ -317,8 +317,8 @@ it reads now.
 
 It exits 1 when there is a `✗` (or, as every command, when an option is one it does not know). It writes nothing itself
 and asks no score provider for anything. It runs `claudinho --version`, to see that the one an editor would find starts and
-is not too old for the plugin, and asks the Claudinho your Codex footer runs the same. For the Codex row, with `codex` on your PATH, it starts Codex's own
-`codex app-server` and asks it for its settings; Codex may write in its own folder and contact its own servers, as it
+is not too old for the plugin, and the same of the Claudinho your Codex footer runs. For the Codex row, with `codex` on
+your PATH, it starts Codex's own `codex app-server` and asks it for its settings; Codex may write in its own folder and contact its own servers, as it
 does whenever it starts. It never runs a statusline command or a
 hook of your own (one that `init` wrote and you added to is yours too), so it never says that one works: that is `-`, or `✗` when the statusline runs a file that is gone or
 cannot be run. It prints nothing of what your settings run, and your home folder prints as `~` (a path that

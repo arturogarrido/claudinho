@@ -33,6 +33,7 @@ binary's exits, by `packages/cli/test/doctor.test.ts`.
   plainly names is gone or cannot be run.
 - An installed Claudinho is asked for its version by running it (`packages/cli/src/installed.ts`,
   `packages/cli/test/installed.test.ts`), never by reading the launcher an installer left: pnpm changes that text.
+  It is asked as what runs it does: the plugin's folders, the Node of Cursor's full nvm command, the Codex footer's own Node and program.
 - npx puts its own `claudinho` on the PATH for the one command it runs: a `node_modules/.bin` folder is not an install.
 - It prints nothing of what an editor's settings run, a path included, and no home folder: the answer is meant to be pasted in an issue.
   A path typed to any command is repeated the same way (`packages/cli/src/home.ts`, `packages/cli/test/typed-home.test.ts`).

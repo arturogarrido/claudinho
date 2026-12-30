@@ -76,7 +76,6 @@ export function askVersion(path: string, folders: readonly string[], { node, nod
       if (bytes > MAX_BYTES && !settled) stop('failed');
     });
     const judge = (code: number | null): void => {
-      if (settled) return;
       const version = said.split(/\r?\n/).filter((line) => VERSION_LINE.test(line)).at(-1);
       settle(code === 0 && version !== undefined ? { version } : 'failed');
       child.stdout.destroy();
