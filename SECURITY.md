@@ -197,8 +197,8 @@ Each property names the negative control that should make it fail. A property te
 been made to fail is pinning nothing, so every one of them was verified to go red with its rule
 reverted.
 
-**Subprocesses.** Four kinds, each started from an argument array; Claudinho writes no shell
-command line but the one in (4). (1) The statusline spawns a detached background refresher via
+**Subprocesses.** Five kinds, each started from an argument array; Claudinho writes no shell
+command line but the constant ones in (4) and (5), on Windows. (1) The statusline spawns a detached background refresher via
 `spawn(process.execPath, [entry, '_refresh', '--source', source])` (`packages/cli/src/refresh.ts`),
 never with `shell: true`; with extra teams followed, `--beside` and the other followed competitions'
 slugs come after it. (2) The Claude Code plugin (`packages/plugin/hooks/register.tsx`) runs the installed
@@ -216,9 +216,18 @@ one of the folders above an attacker already controls, `claudinho`
 could resolve to their binary, though such an attacker can generally run code anyway.
 (3) The Codex footer, once selected in Codex, runs `claudinho --no-color ambient --json` with its own Node executable
 and the CLI's own entry file (`packages/cli/src/codex/footer.ts`): one at a time, killed after 700 ms, its output read
-up to 1 MiB, with the environment Codex hands its MCP servers and `CLAUDINHO_AMBIENT_ALSO=1`. (4) `claudinho init codex` runs `codex app-server`
-(`packages/cli/src/codex/rpc.ts`) for at most 15 seconds, its replies read up to 2 MiB; on Windows it starts it
-through the shell, with the constant text `codex app-server` (npm installs Codex as `codex.cmd`).
+up to 1 MiB, with the environment Codex hands its MCP servers and `CLAUDINHO_AMBIENT_ALSO=1`. (4) `claudinho init codex` and `claudinho doctor` run `codex app-server`
+(`packages/cli/src/codex/rpc.ts`) for at most 15 seconds, its replies read up to 2 MiB; on Windows they start it
+through the shell, with the constant text `codex app-server` (npm installs Codex as `codex.cmd`). `doctor` starts
+the session and asks `config/read`, never an edit. (5) `claudinho doctor` runs `claudinho --version`, the first `claudinho`
+on the `PATH` or, for the plugin, in the folders of (2), to know that it starts and which one it is
+(`packages/cli/src/installed.ts`): once, and once more for each editor that would run it another way (the plugin's folders,
+a folder off the `PATH`, the Node its full command names, and Codex's footer: the Node it is registered with and the program
+beside its provider, only where the entry starts them as `init codex` writes it and that package is `@claudinho/cli`). The provider itself
+is started beside that program (`askFooter`), there and by `init codex` for its own before it registers it: with that
+Node, no `NODE_*` variable, and one MCP `initialize` on its standard input, which reads no setting and starts no program.
+Each is stopped after 5 seconds, its output read up to 64 KiB, and only a version taken from it. On Windows `claudinho` goes through the shell, with that
+constant text and never a path.
 
 ### Things genuinely worth reporting
 

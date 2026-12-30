@@ -29,23 +29,26 @@ the first read starts the first refresh, and after a failure the next starts a m
 Setup enables `features.tui_extensions_statusline` and registers the separate `claudinho-footer` MCP provider.
 It uses Codex’s native `config/read` and atomic, version-checked `config/batchWrite` APIs, preserving unrelated
 settings and comments, then reads the config back and calls the result uncertain unless a second setup would find
-nothing to change (a setup that lands after that read is not seen; the next run refuses the collision). It
-refuses an entry with a different executable, a `mcp_servers` or `features` key that is not a table, and another
+nothing to change (a setup that lands after that read is not seen: the footer runs the copy that wrote last). It
+refuses an entry Claudinho did not write, a copy of Claudinho whose own provider is missing, does not start or is another version's, a `mcp_servers` or `features` key that is not a table, and another
 config layer Codex reads from the directory you run setup in (a trusted project’s `.codex/config.toml`) that defines
 the footer or, for install, turns the custom statusline off. Install also refuses when the footer's own
 `disabled_tools` lists `football_footer` or its `enabled_tools` leaves it out (the picker lists providers from the
 allowed tools), leaving that setting as written. Entries you added to its `env_vars` are kept; when setup repairs its
 entry, Codex's editor rewrites it and drops comments inside its lists (`--remove` also drops a comment directly above
-the entry). When install has to write, it refuses, writing nothing, if the config Codex returns leaves less than
+the entry). An inline table with a comment or an empty line above it is one Codex's editor would leave unreadable: the
+footer's entry, or a table in it, is taken out and written again in one edit, and setup refuses when `mcp_servers` or
+`features` itself is written so (where you would first delete an entry of your own, when either is inline at all). When install has to write, it refuses, writing nothing, if the config Codex returns leaves less than
 256 KiB under setup's 2 MiB read limit, so that the read-back fits (a config already as setup leaves it needs no write).
 Codex's own edit can still grow a config past it (for example when it rewrites
-stored hook approvals): setup then says the config is too large to read back and names `--print` and
-`--print --remove`. A `--profile` chosen when Codex starts is not a layer setup sees.
+stored hook approvals): setup then says the config is too large to read back, and how to see the entry with
+Codex itself. A `--remove` that meets one of these limits prints the steps by hand; an install prints none, since setup
+could not see what is there. A `--profile` chosen when Codex starts is not a layer setup sees.
 It does not alter the nine football MCP tools, register that server, or change the selected status line.
 `claudinho init codex --print` prints TOML to review and merge manually, without starting Codex or writing files;
-`--print --remove` names `claudinho init codex --remove` (it checks ownership), then prints the owned command and its
+`--print --remove` first says to run the same command without `--print` (it checks ownership), then prints the owned command and its
 args as a list, and the steps to remove it by hand: compare them with the `claudinho-footer` entry under `mcp_servers`
-in `$CODEX_HOME/config.toml` (by default `~/.codex/config.toml`; Codex may write a string in single quotes), then
+(another copy of Claudinho writes a Node and the `codex-footer.js` of its own `@claudinho/cli`, with no `cwd`, and in `env` and `env_vars` nothing that starts it another way) in `$CODEX_HOME/config.toml` (by default `~/.codex/config.toml`; Codex may write a string in single quotes), then
 delete that entry alone, whichever TOML form it has. The steps run no Codex command: on Codex 0.171.0 to 0.173.x,
 `codex mcp remove` rewrites every MCP server and drops an empty `enabled_tools` list (`codex mcp get` shows the merged
 entry, which a trusted project can supply).
@@ -57,8 +60,9 @@ claudinho init codex --remove
 ```
 
 Removal leaves the shared experimental feature setting as it was, for other providers. The registration uses absolute Node
-and CLI paths: if an upgrade moves either installation, check the `claudinho-footer` entry under `mcp_servers` in `$CODEX_HOME/config.toml`, then delete
-it by hand if you intend to replace that old registration, and rerun setup.
+and CLI paths: if an upgrade moves either installation, rerun setup: it updates an entry another copy of Claudinho wrote and keeps what
+you set in it. An entry Claudinho did not write is refused; delete it by hand if you intend to replace it, then rerun
+setup.
 If setup reports a config/version error, fix the configuration in Codex and retry. A write timeout is uncertain:
 inspect the registration and rerun setup to confirm. Setup never retries a conflicting write automatically.
 

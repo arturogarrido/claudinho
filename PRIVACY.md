@@ -147,10 +147,17 @@ contents anywhere.
 machine and asks it to add one entry, `mcp_servers.claudinho-footer`, to Codex's user config and
 to turn on Codex's custom-statusline setting. Codex writes the file and keeps no Claudinho backup.
 Setup reads Codex's configuration on your machine to plan that edit (the config layers for the
-directory you run it in, its own entry and the custom-statusline setting) and reads it again to
-confirm the edit; `--remove` removes the entry. No model is called and nothing leaves your machine. Once you select the footer in Codex, it
+directory you run it in, the entry Claudinho wrote, this copy or another, and the custom-statusline setting), looks in
+the config file (`doctor` too) for tables Codex's editor would leave unreadable, and reads the configuration again to confirm the edit; `--remove` removes the entry. No model is called, and Claudinho sends nothing about you anywhere;
+`codex app-server` is Codex's own program, and may write in its own folder and contact its own servers when it starts.
+Once you select the footer in Codex, it
 runs `claudinho ambient --json` on your machine and hands Codex that command's one line; it writes
 no file of its own.
+
+`claudinho doctor` changes none of this: it reads the same Claude Code and Cursor CLI settings files, and asks
+`codex app-server` for Codex's settings when `codex` is on your PATH (starting it as `init codex` does), to say what is
+set up. It also runs the installed `claudinho --version` (and the footer's own, when one is registered, with its file started, as Codex does); these write nothing and contact nobody. Of those settings it prints only where the files are, and nothing of what they run; your home folder
+prints as `~`, and a path that names you in another way as its last part alone. Claudinho writes nothing and sends nothing.
 
 ## Data sharing and retention
 

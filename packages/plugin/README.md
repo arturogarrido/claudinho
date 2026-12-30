@@ -51,8 +51,9 @@ also loads in the desktop app's Code tab, which cannot run `/plugin install` its
 `claudinho init plugin` removes, from `~/.claude/settings.json`, the statusline whose command is
 `claudinho prompt` and the prompt hook whose command is `claudinho hook` (the commands `init claude`,
 `init-statusline` and `init-hook` write by default), so the score does not show twice. It keeps every
-other setting. Any other command stays (a wrapper, an `npx` form, a `--command` one), and
-`init plugin` names it when it mentions `claudinho`.
+other setting; whatever you added to those two entries (a `timeout`, a `padding`) goes with them. Any
+other command stays (a wrapper, an `npx` form, a `--command` one, a hook of another type or with
+`args`), and `init plugin` names it when it mentions `claudinho`.
 
 **To get new versions on their own:** Claude Code leaves auto-update off by default for this
 marketplace. Turn it on once: run `/plugin` in a terminal, open the **Marketplaces** tab, select

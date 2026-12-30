@@ -149,8 +149,9 @@ run table "$GROUP"
 run table
 
 # ── 4. Statusline (reads the local micro-cache; may be quiet off-match) ───────
-banner "STATUSLINE (prompt)"
+banner "STATUSLINE (prompt) / DOCTOR (reads this machine's editors)"
 run prompt
+run doctor
 
 # ── 4b. The club render (see the header): after the bundle pass, unless the
 # environment chose the competition. Decided from the same question the header

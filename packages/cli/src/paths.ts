@@ -12,7 +12,9 @@
  */
 import { randomBytes } from 'node:crypto';
 import {
+  accessSync,
   closeSync,
+  constants,
   fchmodSync,
   lstatSync,
   mkdirSync,
@@ -67,6 +69,9 @@ export interface AtomicWriteOptions {
   followSymlinks?: boolean;
 }
 
+/** The file an atomic write makes beside its target first: a name longer than the target's. */
+export const tempOf = (target: string): string => `${target}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+
 /**
  * Atomically write `data` to `path` (utf8), creating parent dirs as needed.
  *
@@ -100,7 +105,7 @@ export function writeFileAtomic(path: string, data: string, opts: AtomicWriteOpt
     existingMode = entry.mode & 0o777;
   }
   const enforced = opts.enforceMode === true && opts.mode !== undefined ? opts.mode : undefined;
-  const tmp = `${target}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+  const tmp = tempOf(target);
   const fd = openSync(tmp, 'wx', enforced ?? existingMode ?? opts.mode ?? 0o666);
   try {
     // The open mode is masked by the umask; the exact bits are set on the
@@ -121,5 +126,16 @@ export function writeFileAtomic(path: string, data: string, opts: AtomicWriteOpt
   } catch (e) {
     rmSync(tmp, { force: true });
     throw e;
+  }
+}
+
+/** A file, not a folder, that may be read or run (`mode`); false for one that cannot be looked at. */
+export function usable(path: string, mode: number): boolean {
+  try {
+    if (!statSync(path).isFile()) return false;
+    accessSync(path, process.platform === 'win32' ? constants.F_OK : mode);
+    return true;
+  } catch {
+    return false;
   }
 }

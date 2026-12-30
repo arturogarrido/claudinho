@@ -34,7 +34,7 @@ try {
   ok('--remove'); assert.equal(readFileSync(path, 'utf8'), removed);
   const collision = `${initial}\n[mcp_servers.claudinho-footer]\ncommand = "somebody-else"\nargs = []\n`;
   writeFileSync(path, collision);
-  for (const args of [[], ['--remove']]) { const res = run(...args); assert.equal(res.status, 1); assert.match(res.stderr, /different command/); assert.equal(readFileSync(path, 'utf8'), collision); }
+  for (const args of [[], ['--remove']]) { const res = run(...args); assert.equal(res.status, 1); assert.match(res.stderr, /did not write/); assert.equal(readFileSync(path, 'utf8'), collision); }
   writeFileSync(path, 'not valid = [');
   assert.equal(run().status, 1); assert.equal(readFileSync(path, 'utf8'), 'not valid = [');
   // A missing file is a normal first-time install, not an unsupported layer response.
@@ -45,6 +45,36 @@ try {
   const kept = readFileSync(path, 'utf8');
   for (const text of ['OTHER_SETTING', 'USER_SETTING', 'local', 'CLAUDINHO_COMPETITION']) assert.ok(kept.includes(text), `env_vars lost ${text}`);
   ok('--remove');
+  // An entry another copy of Claudinho wrote (pnpm removed its folder at an update; another Node): this one takes it over,
+  // with what the user set in it, and removes it.
+  const moved = `${initial}\n[mcp_servers.claudinho-footer]\ncommand = "/gone/v22/bin/node"\nargs = ["/gone/cli/dist/codex-footer.js"]\nstartup_timeout_sec = 30\nenv_vars = ["OTHER_SETTING"]\n\n[mcp_servers.claudinho-footer.env]\nCLAUDINHO_TEAM = "ARS"\n`;
+  writeFileSync(path, moved);
+  assert.match(ok(), /ran another copy of Claudinho/);
+  const taken = JSON.parse(execFileSync('codex', ['mcp', 'get', 'claudinho-footer', '--json'], { cwd: dir, env, encoding: 'utf8' }));
+  assert.equal(taken.transport.command, process.execPath); assert.deepEqual(taken.transport.args, [provider]);
+  assert.deepEqual(taken.transport.env, { CLAUDINHO_TEAM: 'ARS' }); assert.equal(taken.startup_timeout_sec, 30);
+  for (const text of ['OTHER_SETTING', 'CLAUDINHO_COMPETITION', '# keep this comment', 'keep-this-command']) assert.ok(readFileSync(path, 'utf8').includes(text), text);
+  const settled = readFileSync(path, 'utf8'); assert.match(ok(), /already configured/); assert.equal(readFileSync(path, 'utf8'), settled);
+  writeFileSync(path, moved); ok('--remove'); assert.ok(!readFileSync(path, 'utf8').includes('claudinho-footer'));
+  // Codex's editor writes a table that was inline with a header, and what stood above it inside the header's brackets:
+  // nobody can read that file. An entry so written, or its variables, is taken out and written again.
+  const theirsInline = '{ command = "/gone/bin/node", args = ["/gone/cli/dist/codex-footer.js"], env = { TZ = "UTC" } }';
+  for (const text of [
+    `[mcp_servers]\nother = { command = "keep-this-command" }\n# the footer\nclaudinho-footer = ${theirsInline}\n`,
+    `developer_instructions = """\n[IMPORTANT] keep-this-command\n"""\n\nmcp_servers.claudinho-footer = ${theirsInline}\n`,
+    `[mcp_servers.other]\ncommand = "keep-this-command"\n\n[mcp_servers.claudinho-footer]\ncommand = "/gone/bin/node"\nargs = ["/gone/cli/dist/codex-footer.js"]\n# mine\nenv = { TZ = "UTC" }\n`,
+  ]) {
+    writeFileSync(path, text); assert.match(ok(), /ran another copy/);
+    const inline = JSON.parse(execFileSync('codex', ['mcp', 'get', 'claudinho-footer', '--json'], { cwd: dir, env, encoding: 'utf8' }));
+    assert.equal(inline.transport.command, process.execPath); assert.deepEqual(inline.transport.env, { TZ: 'UTC' });
+    assert.ok(readFileSync(path, 'utf8').includes('keep-this-command')); assert.match(ok(), /already configured/);
+    writeFileSync(path, text); ok('--remove'); execFileSync('codex', ['mcp', 'list'], { cwd: dir, env });
+  }
+  for (const [key, text] of [['mcp_servers', '# mine\nmcp_servers = { other = { command = "keep" } }\n'], ['features', 'model = "x"\n\nfeatures = { a = true }\n']]) {
+    writeFileSync(path, text); const res = run(); assert.equal(res.status, 1); assert.ok(res.stderr.includes(`[${key}]`), res.stderr); assert.equal(readFileSync(path, 'utf8'), text);
+  }
+  const allInline = `# mine\nmcp_servers = { claudinho-footer = ${theirsInline}, other = { command = "keep" } }\n`;
+  writeFileSync(path, allInline); assert.equal(run('--remove').status, 1); assert.equal(readFileSync(path, 'utf8'), allInline);
   // A trusted project that defines claudinho-footer: setup run from it refuses and writes nothing.
   const project = realpathSync(mkdtempSync(join(dir, 'project-')));
   mkdirSync(join(project, '.codex'));
@@ -81,5 +111,5 @@ try {
   writeFileSync(join(probe, 'codex', 'config.toml'), `[mcp_servers.claudinho-footer]\n${lines.join('\n')}\n`);
   const got = JSON.parse(execFileSync('codex', ['mcp', 'get', 'claudinho-footer', '--json'], { cwd: probe, env: { ...env, CODEX_HOME: join(probe, 'codex') }, encoding: 'utf8' }));
   assert.equal(got.transport.command, process.execPath); assert.deepEqual(got.transport.args, [provider]);
-  console.log('ok print, native atomic setup, Codex Desktop version, comments/unrelated settings, idempotence, removal, ownership refusal, malformed config, first-time install, env_vars objects kept, trusted project layer refused, print --remove (no Codex command, values read back by Codex)');
+  console.log('ok print, native atomic setup, Codex Desktop version, comments/unrelated settings, idempotence, removal, ownership refusal, malformed config, first-time install, env_vars objects kept, the entry of another copy taken over and removed, inline tables kept readable, trusted project layer refused, print --remove (no Codex command, values read back by Codex)');
 } finally { rmSync(dir, { recursive: true, force: true }); }

@@ -4,7 +4,7 @@ import { resolveConfig, type RawGlobalOpts } from './config';
 import { readCursorPayloadBounded } from './cursorPayload';
 import { rootHelp } from './help';
 import { makeT } from './i18n';
-import { followWords, type FollowWords, givenValue, joinWords, positiveInteger } from './options';
+import { followWords, type FollowWords, givenValue, joinWords, parserError, positiveInteger } from './options';
 import { TAGLINE } from './tagline';
 import {
   cmdAmbient,
@@ -25,6 +25,7 @@ import {
   cmdTable,
   cmdTeam,
   cmdBracket,
+  cmdDoctor,
   cmdFollow,
   cmdStar,
   cmdToday,
@@ -80,6 +81,9 @@ export function buildProgram(): Command {
     .option('--source <name>', 'live data provider (advanced)', givenValue)
     .option('--flavor <level>', 'commentary flair: off, subtle, full (default: full)', givenValue)
     .option('--no-markets', 'hide prediction-market signals (informational only)');
+
+  // Before any command is added: each takes the root's settings as it is.
+  program.configureOutput({ outputError: (message, write) => write(parserError(message)) });
 
   // The root's help is grouped (`help.ts`); a command's own help stays commander's.
   program.configureHelp({
@@ -232,7 +236,7 @@ export function buildProgram(): Command {
     .command('codex')
     .description('set up the opt-in Codex CLI football footer (experimental Codex statusline API)')
     .option('--print', 'print TOML for manual merging without changing configuration')
-    .option('--remove', 'remove this installation’s footer registration; keep the shared feature flag')
+    .option('--remove', 'remove the footer registration Claudinho wrote, this copy or another; keep the shared feature flag')
     .action(async (opts, cmd) => {
       try { await cmdInitCodex(opts, ctxFrom(cmd)); }
       catch (e) { fail(e); }
@@ -327,6 +331,18 @@ export function buildProgram(): Command {
     });
 
   program
+    .command('doctor')
+    .description('check the setup on this machine, and say what to type to fix it (changes no setting)')
+    .action(async (_opts, cmd) => {
+      try {
+        // Of its rows, only something set up and broken makes it nonzero. Set, never `exit`: stdout may be a pipe still draining.
+        if (!(await cmdDoctor(ctxFrom(cmd)))) process.exitCode = 1;
+      } catch (e) {
+        fail(e);
+      }
+    });
+
+  program
     .command('star')
     .description('how to support Claudinho: star the repo ⭐')
     .action((_opts, cmd) => {
@@ -335,6 +351,7 @@ export function buildProgram(): Command {
 
   // Internal: cold-path cache refresher, spawned detached by `prompt`.
   const refreshCmd = new Command('_refresh')
+    .copyInheritedSettings(program)
     .description('(internal) refresh the statusline cache')
     .option('--beside <slugs>', 'the other followed competitions, comma-separated: they take turns, and a throttle met for one holds this one')
     .action(async (opts, cmd) => {

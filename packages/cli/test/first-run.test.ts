@@ -7,7 +7,7 @@
  * sentence on stderr; the statusline prints `⚽ claudinho follow` with no
  * cache read and no refresher; the hook prints nothing and spawns nothing;
  * `vibe` prints its line with no live segment; `team`, `follow`, `init`,
- * `star` and `--version` need none. The finished World Cup is no longer a
+ * `doctor`, `star` and `--version` need none. The finished World Cup is no longer a
  * default anyone falls into without choosing.
  */
 import { mkdtempSync, rmSync } from 'node:fs';

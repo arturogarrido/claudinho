@@ -101,6 +101,7 @@ claudinho init-cursor-statusline  # just the Cursor CLI statusline
 claudinho hook              # the live-score block for a Claude Code hook (silent off-match)
 claudinho ambient --json    # the statusline and the hook as one JSON object, for a program
 claudinho vibe              # a matchday-coder one-liner
+claudinho doctor            # check the setup on this machine, and what to type to fix it (--json too)
 claudinho star              # how to support the project
 ```
 
@@ -114,20 +115,28 @@ A cold start shows `⚽ —` until its first refresh, which the first read start
 the next refresh starts a minute later and recovers without reselection.
 
 Setup uses Codex’s native versioned config editor to add `mcp_servers.claudinho-footer` and enable
-`features.tui_extensions_statusline`, then reads the config back. Other settings remain in place; an existing entry
-with a different command is refused, and so is another config Codex reads from the directory you run setup in
-(a trusted project’s `.codex/config.toml`) that defines the footer or turns the custom statusline off. Install also
+`features.tui_extensions_statusline`, then reads the config back. Other settings remain in place. When
+another copy of Claudinho wrote the footer's entry (before an update moved it, or with another Node), setup makes it run
+this copy and keeps what you set in it. Setup refuses an entry Claudinho did not write, and another copy's entry that was
+changed to start another way: with a `cwd`, with an `env` variable other than those setup forwards, or with a `NODE_*` or
+remote name in `env_vars`. Run through `npx` or the like, setup does not take over another copy's entry, because its own
+files are temporary. A copy whose own footer is missing, does not start or is another version's registers nothing: it asks you to install it again. Where what you set in this copy's own entry makes it start another way, setup keeps it and says that it did not check it. It also refuses when another config Codex reads from the directory you run setup in (a trusted
+project’s `.codex/config.toml`) defines the footer or turns the custom statusline off. Install also
 refuses when the footer's own `disabled_tools` lists `football_footer` or its `enabled_tools` leaves it out (the
 picker lists providers from the allowed tools); setup leaves that setting as you wrote it. Entries you added to its
 `env_vars` are kept. When setup repairs its entry (a name appended, the entry re-enabled), Codex's editor rewrites the
 whole entry in its own style (each list on one line, without the comments inside it), and `--remove` also drops a
-comment written directly above the entry. When install has to write, it refuses, writing nothing, if the config Codex
+comment written directly above the entry. An entry written inline (`claudinho-footer = { … }`, or its `env`) under a
+comment or an empty line is written again as a table, without the comments in it or above it, and setup refuses when
+`mcp_servers` or `features` itself is written so (inline at all, where you would first delete an entry of your own): Codex's editor would leave that file unreadable. It refuses a config
+file over 2 MiB too, since it cannot look at the whole of it. When install has to write, it refuses, writing nothing, if the config Codex
 returns leaves less than 256 KiB under setup's 2 MiB read limit, so that its read-back fits (a config already as setup
-leaves it needs no write); `--print` then gives the entry to add by hand.
+leaves it needs no write). Make the config smaller, then run it again.
 Codex's own edit can still grow a config past that limit (for example when it rewrites stored hook approvals): setup
-then says the config is too large to read back, and `--print` or `--print --remove` gives the manual steps.
-`--print` prints TOML without starting Codex or editing files. `--remove` removes only this installation’s
-provider, leaving the shared feature setting as it was. First choose **Default status line** in Codex to restore the stock footer.
+then says the config is too large to read back, and how to see the entry with Codex itself. A `--remove` that meets one
+of these limits prints the steps to remove the entry by hand.
+`--print` prints TOML without starting Codex or editing files. `--remove` removes only an entry
+Claudinho wrote, this copy or another, leaving the shared feature setting as it was. First choose **Default status line** in Codex to restore the stock footer.
 Setup respects `CODEX_HOME` for an isolated profile.
 
 Codex reads the footer about once a second. During a match (live, finished in the last ten minutes, syncing, or
@@ -137,8 +146,7 @@ too.
 
 This is separate from the nine football MCP tools in `@claudinho/mcp`. Codex’s custom statusline API is
 experimental; setup needs Codex **0.171.0** or later and was verified on **0.174.0**. If Node or the CLI installation moves,
-check the `claudinho-footer` entry under `mcp_servers` in `$CODEX_HOME/config.toml` (by default `~/.codex/config.toml`);
-if you intend to replace that old registration, delete the entry by hand, then rerun setup.
+run `claudinho init codex` again.
 [Repeatable offline demo and troubleshooting](https://github.com/arturogarrido/claudinho/tree/main/scripts/codex-footer)
 use a temporary cache and disposable Codex profile.
 
@@ -301,6 +309,31 @@ choice; delete the cache folder yourself after `npm rm -g @claudinho/cli`.
 
 `CLAUDINHO_NO_STAR=1` turns off the occasional "star the repo" line under the interactive commands. `CLAUDINHO_DEBUG=1` prints the data provider's failures to stderr.
 
+## Is it set up right? `claudinho doctor`
+
+`claudinho doctor` checks what is set up on this machine and says what to type where something is not right: what
+you follow, the saved scores, Claude Code, Cursor CLI and Codex CLI, then, once you follow something, the statusline as
+it reads now.
+
+| Mark | Meaning |
+|---|---|
+| `✓` | it is set up, and `doctor` sees nothing wrong with it |
+| `!` | look at it: part of it does not work, or `doctor` cannot tell |
+| `✗` | it was set up and is broken: the fix is under it |
+| `-` | not set up, or not checked, which is not a problem |
+
+It exits 1 when there is a `✗` (or, as every command, when an option is one it does not know). It writes nothing itself
+and asks no score provider for anything. It runs `claudinho --version`, to see that the one an editor would find starts and
+is not too old for the plugin, and the same of the Claudinho your Codex footer runs. For the Codex row, with `codex` on
+your PATH, it starts Codex's own `codex app-server` and asks it for its settings; Codex may write in its own folder and contact its own servers, as it
+does whenever it starts. It never runs a statusline command or a
+hook of your own (one that `init` wrote and you added to is yours too), so it never says that one works: that is `-`, or `✗` when the statusline runs a file that is gone or
+cannot be run. It prints nothing of what your settings run, and your home folder prints as `~` (a path that
+names you in another way, as its last part alone: `…/config.json`), so the answer can go in a bug report. Every command
+repeats a path you typed the same way (but in `--json`, and where `init` and `follow` name the file they write). `--json` gives `doctor`'s answer to a
+program: `ok`, the versions, `checks` (each with `id`, `status`: `ok`, `warn`, `fail` or `off`, `message` and, when there
+is one, `fix`, with a remark on it as `note`) and `line`, the statusline (null while nothing is followed), and `disclaimer`.
+
 ## Options
 
 | Flag | Description |
@@ -387,7 +420,8 @@ activate it.
 score to your prompts itself. Run `claudinho init plugin` first: it removes the statusline whose
 command is `claudinho prompt` and the hook whose command is `claudinho hook` (the commands
 `init claude`, `init-statusline` and `init-hook` write by default), and keeps every other setting.
-Any other command stays (a wrapper, an `npx` form, a `--command` one); `init plugin` names it when
+Whatever you added to those two entries (a `timeout`, a `padding`) goes with them. Any other command stays (a wrapper, an
+`npx` form, a `--command` one, a hook of another type or with `args`); `init plugin` names it when
 it mentions `claudinho`. Then see the
 [plugin's README](https://github.com/arturogarrido/claudinho/tree/main/packages/plugin#readme).
 

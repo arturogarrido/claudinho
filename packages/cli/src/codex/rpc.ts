@@ -1,4 +1,5 @@
-import { spawn } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
+import { AGAIN, ByHand, inspectCommand, SMALLER } from './typed';
 
 export type CodexRequest = (method: string, params: Record<string, unknown>) => Promise<unknown>;
 /** The bytes of one reply line (its newline excluded): each reply is bounded, never the session. */
@@ -9,13 +10,28 @@ export const REPLY_LIMIT = 2 * 1024 * 1024;
  */
 export const REPLY_BYTES = Symbol('claudinho.codex.replyBytes');
 const TIMEOUT = 15_000;
+const NOT_STARTED = 'Could not start Codex. Install/update Codex CLI and ensure codex is on PATH, then retry.';
+
+/** Codex answered a request with an error: its configuration cannot be read, usually. */
+export class CodexRejected extends Error {}
 
 /** A reply line over `REPLY_LIMIT`: the session stops, and nothing further is requested. */
-export class ReplyTooLarge extends Error {
+export class ReplyTooLarge extends ByHand {
   constructor() {
-    super('Codex config response exceeded the setup limit. No further changes were requested. To set up or remove the footer by hand, claudinho init codex --print (or --print --remove) prints the steps without starting Codex.');
+    super(`Codex config response exceeded the setup limit. No further changes were requested. ${SMALLER}`);
     this.name = 'ReplyTooLarge';
   }
+}
+
+/** Stop a program doctor or `init codex` started, on Windows with what its shell started. */
+export function stopProgram(child: ChildProcess): void {
+  if (process.platform === 'win32' && child.pid) {
+    const killer = spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' });
+    killer.on('error', () => { child.kill('SIGKILL'); });
+  } else child.kill('SIGKILL');
+  // An installer's shim runs the real program, which can outlive it and hold our pipes: let go of them.
+  child.stdin?.destroy();
+  child.stdout?.destroy();
 }
 
 /** Bounded local config session. No thread is started and no model is called. */
@@ -29,12 +45,7 @@ export async function openCodexRpc() {
   let stopped = false;
   let writing = false;
   let pending: { id: number; method: string; resolve(value: unknown): void; reject(error: Error): void } | undefined;
-  const kill = () => {
-    if (windows && child.pid) {
-      const killer = spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' });
-      killer.on('error', () => { child.kill('SIGKILL'); });
-    } else child.kill('SIGKILL');
-  };
+  const kill = () => stopProgram(child);
   // Once stopped (failed, closed or exited), nothing more is read, rejected or killed: one kill, however many chunks.
   const fail = (reason: string | Error) => {
     if (stopped) return;
@@ -44,9 +55,11 @@ export async function openCodexRpc() {
     kill();
   };
   const timer = setTimeout(() => fail(writing
-    ? 'Codex setup timed out during a config write; it may have completed. Inspect codex mcp get claudinho-footer and rerun setup to confirm.'
+    ? `Codex setup timed out during a config write; it may have completed. Inspect it with ${inspectCommand()}, then ${AGAIN}, to confirm.`
     : 'Codex setup timed out. Check that codex app-server starts normally, then retry.'), TIMEOUT);
-  child.on('error', () => fail('Could not start Codex. Install/update Codex CLI and ensure codex is on PATH, then retry.'));
+  child.on('error', () => fail(NOT_STARTED));
+  // Node gives a child without pipes where the system had no file left to open.
+  if (!child.stdin || !child.stdout) { stopped = true; clearTimeout(timer); throw new Error(NOT_STARTED); }
   child.stdin.on('error', () => fail('Codex closed the setup connection. Update Codex and retry; inspect its config if a write was in progress.'));
   child.on('close', () => { clearTimeout(timer); stopped = true; pending?.reject(new Error('Codex exited before confirming setup. Check Codex configuration and retry.')); pending = undefined; });
   child.stdout.setEncoding('utf8');
@@ -58,7 +71,7 @@ export async function openCodexRpc() {
     catch { fail('Codex returned an unreadable setup response. Update Codex and retry.'); return false; }
     if (pending && msg?.id === pending.id) {
       const current = pending; pending = undefined;
-      if (msg.error || !Object.hasOwn(msg, 'result')) current.reject(new Error(`Codex rejected ${current.method}. Configuration may be invalid, managed, or changed since it was read. Inspect it in Codex and retry.`));
+      if (msg.error || !Object.hasOwn(msg, 'result')) current.reject(new CodexRejected(`Codex rejected ${current.method}. Configuration may be invalid, managed, or changed since it was read. Inspect it in Codex and retry.`));
       else {
         // The count the limit checked, beside the result: a re-encoding of it is not what Codex sent (`0.0` becomes `0`).
         if (msg.result !== null && typeof msg.result === 'object') Object.defineProperty(msg.result, REPLY_BYTES, { value: size, enumerable: false });

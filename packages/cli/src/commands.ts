@@ -131,6 +131,7 @@ import {
   statusWord,
   tableTeamCell,
 } from './format';
+import { tilde } from './home';
 import {
   getLiveMatches,
   getMatchesForDate,
@@ -415,7 +416,8 @@ export class InputError extends Error {}
  * names. Empty for a competition.
  */
 function refusalLines(selection: CompetitionSelection, lang: string, columns: number | undefined, indent = ''): string[] {
-  const said = selectionRefusal(selection, lang);
+  // Before core bounds it: a cut can fall inside the home folder's name.
+  const said = selectionRefusal(selection.kind === 'refused' ? { ...selection, value: tilde(selection.value) } : selection, lang);
   if (said === undefined) return [];
   return selection.kind === 'refused' ? wrapLines(said, columns, indent) : [`${indent}${said}`];
 }
@@ -424,6 +426,16 @@ function refusalLines(selection: CompetitionSelection, lang: string, columns: nu
 function refusalError(selection: CompetitionSelection, lang: string): InputError | undefined {
   const lines = refusalLines(selection, lang, process.stderr.columns);
   return lines.length > 0 ? new InputError(lines.join('\n')) : undefined;
+}
+
+/** An explicit `--lang` or a zone nobody knows: said on stderr, never fatal (English, or the system's zone, stands in). */
+function warnInputs(cfg: CliConfig, t: Translator): void {
+  if (cfg.langRequestedUnsupported) {
+    process.stderr.write(t('warn.lang', { lang: tilde(cfg.langRequestedUnsupported) }) + '\n');
+  }
+  if (cfg.tz && !isValidTimeZone(cfg.tz)) {
+    process.stderr.write(t('warn.tz', { tz: tilde(cfg.tz) }) + '\n');
+  }
 }
 
 /**
@@ -448,12 +460,7 @@ function precheck(
   date?: string,
   { competition = true }: { competition?: boolean } = {},
 ): void {
-  if (cfg.langRequestedUnsupported) {
-    process.stderr.write(t('warn.lang', { lang: cfg.langRequestedUnsupported }) + '\n');
-  }
-  if (cfg.tz && !isValidTimeZone(cfg.tz)) {
-    process.stderr.write(t('warn.tz', { tz: cfg.tz }) + '\n');
-  }
+  warnInputs(cfg, t);
   // A value core's grammar names no competition by (from `--competition` or
   // CLAUDINHO_COMPETITION) is refused with the nearest aliases and the list,
   // wrapped at stderr's width, before any request:
@@ -473,11 +480,11 @@ function precheck(
   // defense in depth; this gives the localized, prefix-free message).
   if (!isKnownSource(cfg.source)) {
     throw new InputError(
-      t('err.source', { source: cfg.source, sources: KNOWN_SOURCES.join(', ') }),
+      t('err.source', { source: tilde(cfg.source), sources: KNOWN_SOURCES.join(', ') }),
     );
   }
   if (date !== undefined && !parseDayArg(date)) {
-    throw new InputError(t('err.date', { date }));
+    throw new InputError(t('err.date', { date: tilde(date) }));
   }
 }
 
@@ -491,7 +498,7 @@ function askedDay(arg: string | undefined, now: Date, tz: string | undefined, t:
   const today = localDate(now.toISOString(), tz);
   if (arg === undefined) return { date: today, today };
   const parsed = parseDayArg(arg);
-  if (!parsed) throw new InputError(t('err.date', { date: arg }));
+  if (!parsed) throw new InputError(t('err.date', { date: tilde(arg) }));
   return { date: resolveDayArg(parsed, now, tz), today };
 }
 
@@ -587,13 +594,13 @@ function resolveTeamArg(raw: string, usage: string, t: Translator, competition: 
   if (hit) return hit.code;
   if (matches.length > 1) throw new InputError(ambiguousTeams(t, raw, matches));
   if (/^[A-Za-z]{3}$/.test(raw)) return raw.toUpperCase();
-  throw new InputError(t('team.none', { query: raw }));
+  throw new InputError(t('team.none', { query: tilde(raw) }));
 }
 
 /** "X is ambiguous. Did you mean: A (AAA), B (BBB)", localized via the keys cmdTeam renders. */
 function ambiguousTeams(t: Translator, query: string, teams: ReadonlyArray<{ name: string; code: string }>): string {
   // team.ambiguous ends in ":".
-  return `${t('team.ambiguous', { query })} ${teams.map((m) => `${m.name} (${m.code})`).join(', ')}`;
+  return `${t('team.ambiguous', { query: tilde(query) })} ${teams.map((m) => `${m.name} (${m.code})`).join(', ')}`;
 }
 
 /**
@@ -618,14 +625,19 @@ function teamQuery(raw: string, usage: string, t: Translator, competition: strin
 interface NextAnswer {
   /** The invocation's config for the competition the answer is for (its selection, its pin). */
   readonly cfg: CliConfig;
-  /** The team as it was asked: a nation's code on the World Cup; elsewhere the query, or the pin's name. */
+  /** The team as a sentence repeats it: a nation's code on the World Cup; elsewhere the query ({@link askedAs}), or the pin's name. */
   readonly code: string;
+  /** A query as `--json` repeats it, where a sentence repeats it another way: as it was typed. */
+  readonly query?: string;
   readonly next: NextFixtureResult;
 }
 
-/** Who an answer says it is about: the club resolved, else the query, else the team as it was asked. */
+/** A query off the World Cup as an answer repeats it: without the home folder, before it is cut to what a label holds. */
+const askedAs = (query: string): string => humanLabel(tilde(query), 40);
+
+/** Who an answer says it is about: the club resolved, else the team as it was asked. */
 function nextLabel({ code, next }: NextAnswer): string {
-  return next.team?.name ?? next.query ?? code;
+  return next.team?.name ?? code;
 }
 
 /** A saved team's answer in `cfg`'s competition (core `nextFixtureForPin`: the pin is never resolved again). */
@@ -658,7 +670,8 @@ async function nextAsked(ctx: Ctx, team: string | undefined, usage: string): Pro
   const code = teamQuery(asked.query, usage, t, cfg.competition);
   const adapter = adapterFor(ctx);
   const now = requestClock(adapter, ctx.now);
-  return { answer: { cfg, code, next: await getNextFixtureForTeam(adapter, code, now) }, now };
+  const next = await getNextFixtureForTeam(adapter, code, now);
+  return { answer: bundleApplies(cfg.competition) ? { cfg, code, next } : { cfg, code: askedAs(asked.query), query: code, next }, now };
 }
 
 /**
@@ -669,10 +682,12 @@ async function nextAsked(ctx: Ctx, team: string | undefined, usage: string): Pro
  * --team` refuses a team with the same sentence.
  */
 function nextEmptySentence(next: NextFixtureResult, code: string, label: string, cfg: CliConfig, t: Translator): string {
+  // Core's sentences name the query it was given; here each names it as this answer does.
+  const said = next.query === undefined ? next : { ...next, query: code };
   return (
-    verdictNotice(next, cfg.lang) ??
-    nextHorizonSentence(next, code, cfg.lang) ??
-    nextNoneReadSentence(next, code, cfg.lang) ??
+    verdictNotice(said, cfg.lang) ??
+    nextHorizonSentence(said, code, cfg.lang) ??
+    nextNoneReadSentence(said, code, cfg.lang) ??
     (next.degraded ? t('live.degraded') : t('next.none', { team: label }))
   );
 }
@@ -1005,9 +1020,9 @@ export async function cmdLive(ctx: Ctx): Promise<void> {
 
 /** An answer of `next` as `--json` says it: the same keys, whichever form gives it. */
 function nextData(answer: NextAnswer) {
-  const { cfg, code, next } = answer;
+  const { cfg, code, query, next } = answer;
   return {
-    team: next.team ?? code,
+    team: next.team ?? query ?? code,
     fixture: next.fixture ?? null,
     degraded: next.degraded,
     source: next.source ?? null,
@@ -1249,10 +1264,10 @@ export function cmdTeam(query: string | undefined, ctx: Ctx): void {
   } else if (team) {
     out(label(team));
   } else if (matches.length > 0) {
-    out('  ' + c.dim(t('team.ambiguous', { query: q })));
+    out('  ' + c.dim(t('team.ambiguous', { query: tilde(q) })));
     for (const m of matches) out(label(m));
   } else {
-    out('  ' + c.dim(t('team.none', { query: q })));
+    out('  ' + c.dim(t('team.none', { query: tilde(q) })));
   }
   out();
   out(disclaimer(t, c));
@@ -1366,7 +1381,7 @@ export async function cmdTable(group: string | undefined, ctx: Ctx): Promise<voi
 function tableKeyOrThrow(raw: string | undefined, t: Ctx['t']): string | undefined {
   if (raw === undefined) return undefined;
   const key = tableKeyArg(raw);
-  if (!key) throw new InputError(t('table.badKey', { key: humanLabel(raw, 24) }));
+  if (!key) throw new InputError(t('table.badKey', { key: humanLabel(tilde(raw), 24) }));
   return key;
 }
 
@@ -1456,6 +1471,26 @@ export async function cmdBracket(
   maybeStarNudge(ctx);
 }
 
+/** The status line of a selected competition from the snapshots handed in: what `prompt` prints and `doctor` shows. Reads no file. */
+function statusLineOf(cfg: CliConfig, state: CacheState | undefined, also: readonly AlsoTeam[], now: Date | undefined): string {
+  const { compact, max } = promptLineEnv();
+  return renderPrompt(state, {
+    // CLAUDINHO_TEAM by code (offline lookup — hot-path safe), else the saved pin.
+    pick: ambientPick(cfg),
+    also,
+    compact,
+    max,
+    flags: flagsEnabled(),
+    // The bundled schedule describes the bundled competition only — see the
+    // sign-off gate in renderPrompt.
+    defaultCompetition: bundleApplies(cfg.competition),
+    // The competition's written kind: a nation's flag is generated, a club has none.
+    teamKind: teamKind(cfg.competition),
+    // The command's clock (a test's; the system's in production).
+    now,
+  });
+}
+
 /**
  * `claudinho prompt` — the HOT PATH. Reads the cache, prints one line, and (if
  * warranted) fires a detached refresher. Synchronous, no network, never throws.
@@ -1484,25 +1519,10 @@ export function cmdPrompt(
       out(renderPromptOutput('⚽ —', payload));
       return;
     }
-    const { compact, max } = promptLineEnv();
     // Only trust a snapshot fetched for this invocation's source + competition.
     const state = readCurrentState(cfg.source, cfg.competition);
     const also = ambientAlso(cfg);
-    const scoreLine = renderPrompt(state, {
-      // CLAUDINHO_TEAM by code (offline lookup — hot-path safe), else the saved pin.
-      pick: ambientPick(cfg),
-      also,
-      compact,
-      max,
-      flags: flagsEnabled(),
-      // The bundled schedule describes the bundled competition only — see the
-      // sign-off gate in renderPrompt.
-      defaultCompetition: bundleApplies(cfg.competition),
-      // The competition's written kind: a nation's flag is generated, a club has none.
-      teamKind: teamKind(cfg.competition),
-      // The command's clock (a test's; the system's in production).
-      now,
-    });
+    const scoreLine = statusLineOf(cfg, state, also, now);
     out(renderPromptOutput(scoreLine, payload));
     // Spawn a background refresh for live scores OR stale knockout fixtures (the
     // latter keeps the next-match countdown live outside live windows), of the
@@ -1965,9 +1985,9 @@ function matchAnswerRows(
         (degraded
           ? t('live.degraded')
           : (verdictNotice(found, cfg.lang) ??
-            matchWindowSentence(found, id, cfg.lang) ??
-            matchNoneReadSentence(found, id, cfg.lang) ??
-            t('match.none', { id }))),
+            matchWindowSentence(found, tilde(id), cfg.lang) ??
+            matchNoneReadSentence(found, tilde(id), cfg.lang) ??
+            t('match.none', { id: tilde(id) }))),
       style: 'dim',
     });
     blank('text');
@@ -2207,7 +2227,7 @@ export async function cmdMarkets(
     // it), apart from the market's own completeness.
     for (const q of verdictQualifiers(found, cfg.lang)) out(c.dim('  ' + q));
     if (!match) {
-      out(c.dim('  ' + (verdictNotice(found, cfg.lang) ?? t('match.none', { id: target }))));
+      out(c.dim('  ' + (verdictNotice(found, cfg.lang) ?? t('match.none', { id: tilde(target) }))));
     } else {
       out(header(marketHeaderLine(match, cfg), c));
       modeOut(cfg, c);
@@ -2428,10 +2448,10 @@ async function pinFor(ctx: Ctx, competition: string, query: string): Promise<Pin
     const { team, matches } = lookupTeam(query);
     if (team) return { code: team.code, name: team.name };
     if (matches.length > 1) throw new InputError(ambiguousTeams(t, query, matches));
-    throw new InputError(t('team.none', { query: label }));
+    throw new InputError(t('team.none', { query: askedAs(query) }));
   }
   if (!isKnownSource(cfg.source)) {
-    throw new InputError(t('err.source', { source: cfg.source, sources: KNOWN_SOURCES.join(', ') }));
+    throw new InputError(t('err.source', { source: tilde(cfg.source), sources: KNOWN_SOURCES.join(', ') }));
   }
   const adapter = adapterServing(ctx, competition);
   // The request's clock (the one given, else the adapter's read clock): the
@@ -2441,8 +2461,8 @@ async function pinFor(ctx: Ctx, competition: string, query: string): Promise<Pin
     const { id, code, name } = next.team;
     return id !== undefined ? { id, code, name } : { code, name };
   }
-  if (next.candidates && next.candidates.length > 0) throw new InputError(ambiguousTeams(t, label, next.candidates));
-  throw new InputError(nextEmptySentence(next, label, next.query ?? label, cfg, t));
+  if (next.candidates && next.candidates.length > 0) throw new InputError(ambiguousTeams(t, askedAs(query), next.candidates));
+  throw new InputError(nextEmptySentence(next, askedAs(query), askedAs(query), cfg, t));
 }
 
 /**
@@ -2543,7 +2563,7 @@ export async function cmdFollow(
   // the words left can name another competition: nothing is written.
   if (cfg.unknownOption && (target !== undefined || team !== undefined || also !== undefined || drop !== undefined)) {
     const { option, value } = cfg.unknownOption;
-    throw new InputError(t('follow.unknownOption', { option, value: humanLabel(value, 40) }));
+    throw new InputError(t('follow.unknownOption', { option, value: humanLabel(tilde(value), 40) }));
   }
   if (target === 'off') return followOff(ctx, saved);
   if (also !== undefined) return followAlso(ctx, config, also, team);
@@ -3047,6 +3067,54 @@ function followList(ctx: Ctx, path: string, config: UserConfig | undefined): voi
     out(`  ${mark} ${slug.padEnd(width)}${modeLine(selectedCompetition(slug, 'saved'), cfg.lang).slice(slug.length)}`);
   }
   out();
+}
+
+/**
+ * `claudinho doctor` — is Claudinho set up right here, and what to type when it
+ * is not (`doctor.ts` holds the checks). It writes nothing: no request, no
+ * refresher (the status line is rendered as `prompt` renders it, without its
+ * trigger), no file changed. Needs no competition chosen. Returns whether
+ * nothing that was set up is broken, which the program turns into the exit.
+ */
+export async function cmdDoctor({ cfg, t, now }: Ctx): Promise<boolean> {
+  // Loaded only here: `prompt` never pays for it.
+  const { doctorAbout, doctorChecks, doctorJson, doctorLines, doctorOk, doctorSummary, platformName } = await import('./doctor');
+  warnInputs(cfg, t);
+  // A refused flag is this command's own input; the environment's refusal is what doctor is for.
+  const refusal = cfg.selection.kind === 'refused' && cfg.selection.chosenBy === 'flag' ? refusalError(cfg.selection, cfg.lang) : undefined;
+  if (refusal) throw refusal;
+  const at = now ?? new Date();
+  const team = teamEnvOf().kind;
+  const line = cfg.selection.kind === 'selected' ? statusLineOf(cfg, readCurrentState(cfg.source, cfg.competition), ambientAlso(cfg), at) : null;
+  const asked = () => doctorChecks({ cfg, t, now: at, teamEnv: team, also: alsoInEffect(cfg), read: (cfg.userConfig ?? readSavedChoice()) });
+  if (cfg.json) {
+    const checks = await asked();
+    const rows = [...checks.here, await checks.codex()];
+    const ok = doctorOk(rows);
+    emitJson({ ok, ...doctorAbout(), checks: rows.map((row) => doctorJson(row)), line, disclaimer: DISCLAIMER });
+    return ok;
+  }
+  const print = (lines: readonly string[]): void => out(lines.join('\n'));
+  const c = painterFor(cfg);
+  const { version, node, platform } = doctorAbout();
+  out();
+  out(`  Claudinho ${version} · Node ${node} · ${platformName(platform)}`);
+  out();
+  // Codex answers in its own time: what is known is printed before it is asked.
+  const checks = await asked();
+  for (const row of checks.here) print(doctorLines(row, t, c, process.stdout.columns));
+  const codex = await checks.codex();
+  print(doctorLines(codex, t, c, process.stdout.columns));
+  const rows = [...checks.here, codex];
+  out();
+  if (line !== null) {
+    out(`  ${t('doctor.line')}: ${line}`);
+    out();
+  }
+  out(`  ${doctorSummary(rows, cfg.selection.kind === 'none', t)}`);
+  out();
+  out(disclaimer(t, c));
+  return doctorOk(rows);
 }
 
 /**

@@ -57,8 +57,10 @@ export interface InitOpts {
   path?: string;
 }
 
-const DEFAULT_PROMPT_COMMAND = 'claudinho prompt';
-const HOOK_COMMAND = 'claudinho hook';
+/** The statusline command `init` writes. */
+export const DEFAULT_PROMPT_COMMAND = 'claudinho prompt';
+/** The hook command `init claude` writes. */
+export const HOOK_COMMAND = 'claudinho hook';
 
 /** Cursor-specific tuning: scores don't need 300ms polling; stay under timeout. */
 const CURSOR_STATUSLINE_DEFAULTS = {
@@ -106,30 +108,58 @@ function readSettings(path: string, snippet: string): InitResult | Record<string
   return readSettingsOr(path, (why) => manual(path, snippet, why));
 }
 
-/** {@link readSettings} with the caller's own answer to a file it will not touch (`why` names the reason). */
-function readSettingsOr(
-  path: string,
-  refuse: (why: string) => InitResult,
-): InitResult | Record<string, unknown> {
+/** What one look at an editor's settings file found: its object (`there`: false when no file is), or why it is not one. */
+export type EditorSettings =
+  | { readonly kind: 'read'; readonly there: boolean; readonly settings: Record<string, unknown> }
+  | { readonly kind: 'link' | 'unreached' | 'unread' | 'unparsed' | 'shape' };
+
+/** Read an editor's settings file as an object; never throws, writes nothing. `init` and `doctor` ask it alike. */
+export function lookAtSettings(path: string): EditorSettings {
   // An existing symlink whose target is gone is not "absent": replacing it
   // with a regular file would silently detach a dotfiles setup (review P3).
   let entry: ReturnType<typeof lstatSync> | undefined;
   try {
     entry = lstatSync(path);
-  } catch {
-    return {}; // nothing there: a fresh settings file
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    // Nothing there: a fresh settings file. Any other error (a folder with no permission) says nothing of the file.
+    return code === 'ENOENT' || code === 'ENOTDIR' ? { kind: 'read', there: false, settings: {} } : { kind: 'unreached' };
   }
-  if (entry.isSymbolicLink() && !existsSync(path)) {
-    return refuse('Settings path is a symlink to a missing file:');
+  if (entry.isSymbolicLink() && !existsSync(path)) return { kind: 'link' };
+  let text: string;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    // A permission; anything else (a folder at that path) is a file nobody can parse.
+    return { kind: code === 'EACCES' || code === 'EPERM' ? 'unread' : 'unparsed' };
   }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(path, 'utf8'));
+    parsed = JSON.parse(text);
   } catch {
-    return refuse('Could not parse');
+    return { kind: 'unparsed' };
   }
-  if (!isSettingsObject(parsed)) return refuse('Not a JSON settings object:');
-  return parsed;
+  return isSettingsObject(parsed) ? { kind: 'read', there: true, settings: parsed } : { kind: 'shape' };
+}
+
+/** What `init` says of a settings file it will not touch. */
+const SETTINGS_REFUSED = {
+  link: 'Settings path is a symlink to a missing file:',
+  unread: 'Could not parse',
+  unparsed: 'Could not parse',
+  shape: 'Not a JSON settings object:',
+} as const;
+
+/** {@link readSettings} with the caller's own answer to a file it will not touch (`why` names the reason). */
+function readSettingsOr(
+  path: string,
+  refuse: (why: string) => InitResult,
+): InitResult | Record<string, unknown> {
+  const read = lookAtSettings(path);
+  if (read.kind === 'read') return read.settings;
+  // A file nobody could look at is taken as a fresh one: the write then fails, with the system's own reason.
+  return read.kind === 'unreached' ? {} : refuse(SETTINGS_REFUSED[read.kind]);
 }
 
 function isInitResult(v: InitResult | Record<string, unknown>): v is InitResult {
@@ -179,7 +209,7 @@ export function initStatuslineFor(
   const settings = parsed;
 
   const existing = settings.statusLine as StatusLineConfig | undefined;
-  if (isSameCommand(existing?.command, command)) {
+  if (existing?.type === 'command' && isSameCommand(existing.command, command)) {
     const label = target === 'cursor' ? 'Cursor CLI statusline' : 'Statusline';
     return { action: 'already', path, message: `${label} already configured (${path}).` };
   }
@@ -221,14 +251,28 @@ interface ClaudeHookMatcher {
 
 const CLAUDE_HOOK_EVENT = 'UserPromptSubmit';
 
+/** Whether an entry's `command` is a line a shell runs. */
+const runsLine = (hook: Record<string, unknown>): boolean => hook.type === 'command' && hook.args === undefined;
+
+/** The command lines a prompt runs: an entry of another type runs none, and one with `args` runs a file. */
 function claudeHookCommands(settings: Record<string, unknown>): string[] {
   const hooks = settings.hooks as Record<string, ClaudeHookMatcher[]> | undefined;
   const matchers = hooks?.[CLAUDE_HOOK_EVENT] ?? [];
   return matchers.flatMap((m) =>
     (m.hooks ?? [])
+      .filter(runsLine)
       .map((h) => h.command)
       .filter((c): c is string => typeof c === 'string'),
   );
+}
+
+/** Claude Code's `UserPromptSubmit` hooks, as they are written, or undefined when `hooks` has a shape `init` would refuse. */
+export function promptHooks(settings: Record<string, unknown>): Record<string, unknown>[] | undefined {
+  if (settings.hooks === undefined) return [];
+  if (!isSettingsObject(settings.hooks)) return undefined;
+  const slot = settings.hooks[CLAUDE_HOOK_EVENT];
+  if (slot !== undefined && (!Array.isArray(slot) || !validHookMatchers(slot))) return undefined;
+  return ((slot ?? []) as ClaudeHookMatcher[]).flatMap((m) => m.hooks ?? []);
 }
 
 /**
@@ -297,13 +341,24 @@ const PLUGIN_NEXT = `Install the plugin (in Claude Code), and the MCP tools (in 
  * wrapper script, `npx -y @claudinho/cli hook`, an edited path): left in
  * place, and named so the user can remove it if the plugin replaces it.
  */
-const RUNS_CLAUDINHO = /claudinho/i;
+export const RUNS_CLAUDINHO = /claudinho/i;
+
+/** The words an entry of Claude Code's settings runs: its command, then its `args`. */
+export function wordsOf(entry: Record<string, unknown>): string[] {
+  return [entry.command, ...(Array.isArray(entry.args) ? entry.args : [])].filter((word): word is string => typeof word === 'string');
+}
+
+/** The `statusLine` `init` writes, whatever was added to it: `init plugin` removes it, and `doctor` knows it by the same rule. */
+export const isInitLine = (line: Record<string, unknown>): boolean => line.type === 'command' && line.command === DEFAULT_PROMPT_COMMAND;
+
+/** The hook `init claude` writes, whatever was added to it. */
+export const isInitHook = (hook: Record<string, unknown>): boolean => runsLine(hook) && hook.command === HOOK_COMMAND;
 
 /**
  * Remove what `claudinho init claude` wrote to Claude Code's settings, for the
  * Claude Code plugin (whose band and prompt context replace them): the
- * `statusLine` whose command is EXACTLY `claudinho prompt`, and every
- * `hooks.UserPromptSubmit` command that is exactly `claudinho hook`; a matcher
+ * `statusLine` whose command is EXACTLY `claudinho prompt` ({@link isInitLine}), and every
+ * `hooks.UserPromptSubmit` command that is exactly `claudinho hook` ({@link isInitHook}); a matcher
  * left with no command is dropped, then the event key left with no matcher,
  * then a `hooks` left empty. Everything else stays as it was. A command that
  * runs Claudinho otherwise (a wrapper, an edited command) stays, and the
@@ -337,7 +392,7 @@ export function initPlugin(opts: { path?: string } = {}): InitResult {
   const removed: string[] = [];
   const statusLine = settings.statusLine;
   if (isSettingsObject(statusLine) && typeof statusLine.command === 'string') {
-    if (statusLine.command === DEFAULT_PROMPT_COMMAND) {
+    if (isInitLine(statusLine)) {
       delete settings.statusLine;
       removed.push('the statusline');
     } else if (RUNS_CLAUDINHO.test(statusLine.command)) {
@@ -353,8 +408,9 @@ export function initPlugin(opts: { path?: string } = {}): InitResult {
         matchers.push(matcher);
         continue;
       }
-      const kept = commands.filter((h) => h.command !== HOOK_COMMAND);
-      for (const h of kept) if (typeof h.command === 'string' && RUNS_CLAUDINHO.test(h.command)) left.add(h.command);
+      const kept = commands.filter((h) => !isInitHook(h));
+      // Its `args` are the user's own, a token among them: that they are there is said, and not what they are.
+      for (const h of kept) if (typeof h.command === 'string' && RUNS_CLAUDINHO.test(wordsOf(h).join(' '))) left.add(`${h.command}${h.args === undefined ? '' : ' (with its args)'}`);
       dropped += commands.length - kept.length;
       // A matcher that held only ours goes with it; one that held others keeps them.
       if (kept.length === commands.length) matchers.push(matcher);
