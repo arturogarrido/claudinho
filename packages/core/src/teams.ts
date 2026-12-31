@@ -369,7 +369,7 @@ export function resolveClub(query: string, roster: Roster, schedule: readonly Ma
     .map((t) => (matched?.id !== undefined && t.id === matched.id ? matched : t));
   // Agreeing only without its digits or its other letters, a name may be another club's whole one, which the lists hold.
   if (!byExactName && byCode.length === 0 && roster.listsWhole !== true && hits.some((t) => !wholeName(t.name).includes(whole))) {
-    return { outcome: 'unresolved', idless: [], ...(hits.length === 1 && hits[0] ? { unproven: hits[0] } : {}) };
+    return { outcome: 'unresolved', idless: hits.filter((t) => t.id === undefined), ...(hits.length === 1 && hits[0] ? { unproven: hits[0] } : {}) };
   }
   if (hits.length > 1) return { outcome: 'ambiguous', candidates: hits };
   const hit = hits[0];

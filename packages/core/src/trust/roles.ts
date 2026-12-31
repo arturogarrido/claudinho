@@ -92,7 +92,11 @@ export function humanLabel(value: unknown, maxColumns = MAX_LABEL_COLUMNS): stri
   //
   // Converges immediately for real text (pass 2 is a no-op). If it has not
   // settled within a few passes the value is adversarial, so we fail closed.
-  return visible(runToFixedPoint(capped, maxColumns));
+  const label = visible(runToFixedPoint(capped, maxColumns));
+  // Cut above while what it dropped (spaces at its start, invisible characters)
+  // had left its columns unfilled, a label's end is unknown, and a part can be
+  // another name (`Van`): not a label.
+  return capped !== value && firstPassShort ? '' : label;
 }
 
 /**
@@ -140,6 +144,7 @@ function visible(label: string): string {
 
 function runToFixedPoint(capped: string, maxColumns: number): string {
   const first = sealLabelOnce(capped, maxColumns);
+  firstPassShort = lastPassDropped && !lastPassFilled;
   // Only filtering can change what composes, so a pass that dropped nothing has
   // already converged — which is every real name, and keeps the common path at
   // one pass. `dropped` is set by the pass itself rather than inferred from the
@@ -161,10 +166,15 @@ function runToFixedPoint(capped: string, maxColumns: number): string {
  * 150ms path; `humanLabel` is the only caller and reads it immediately.
  */
 let lastPassDropped = false;
+/** Did the last {@link sealLabelOnce} stop at its own bound, columns or code points? */
+let lastPassFilled = false;
+/** Did the first pass over a value drop something and reach the input's end inside its bounds? */
+let firstPassShort = false;
 
 /** One filtering pass. See {@link humanLabel}, which runs this to a fixed point. */
 function sealLabelOnce(value: string, maxColumns: number): string {
   lastPassDropped = false;
+  lastPassFilled = false;
   let normalized: string;
   try {
     normalized = value.normalize('NFC');
@@ -217,10 +227,16 @@ function sealLabelOnce(value: string, maxColumns: number): string {
       continue;
     }
     // Trimmed below, so it takes no column: it would push the label's own end out.
-    if (out === '' && piece.trim() === '') continue;
+    if (out === '' && piece.trim() === '') {
+      lastPassDropped = true;
+      continue;
+    }
     const w = displayWidth(piece);
     const cps = [...piece].length;
-    if (width + w > maxColumns || points + cps > maxCodePoints) break;
+    if (width + w > maxColumns || points + cps > maxCodePoints) {
+      lastPassFilled = true;
+      break;
+    }
     out += piece;
     width += w;
     points += cps;

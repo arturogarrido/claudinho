@@ -22,7 +22,7 @@ This guide holds the narration behind the `AGENTS.md` "Conventions" bullets "Off
 
 A team in a list is a team the provider names there: it may be out already, or listed by mistake (América in the Club World Cup), and its next match is then the horizon sentence. A cup whose default list is still the last edition's is known to have a new one only while a month of the span states the new season: before that, a team only the new list holds is not found.
 
-A team as it is typed (the argument, `--team`, `CLAUDINHO_TEAM`, an MCP argument) is bounded as a team's own name is (`MAX_LABEL_COLUMNS`), on every surface: cut shorter, a long name could be exactly another club's. The bound is in columns, and spaces before the name take none; the MCP input schemas state no length, since theirs would count something else.
+A team as it is typed (the argument, `--team`, `CLAUDINHO_TEAM`, an MCP argument) is bounded as a team's own name is (`MAX_LABEL_COLUMNS`), on every surface: cut shorter, a long name could be exactly another club's. The bound is in columns, and spaces before the name take none; the MCP input schemas state no maximum length, since theirs would count something else.
 
 An exact name agrees in its digits and in every letter; case, accents, spaces and punctuation are set aside (`resolveClub`, off the World Cup: its roster is written down, and no name in it holds a digit). A name that agrees only in its letters a to z (`Norte 1907` for a club called `Norte`) can be another club's full name: the lists are asked first, and it is that club only when they were read whole and no other name there fits (its own is an exact one).
 
