@@ -136,6 +136,13 @@ describe('get_next_fixture off the bundle (0.11 2.1c)', () => {
     // As long as a team's own name can be, and no longer.
     expect(clubArg.safeParse('x'.repeat(100)).success).toBe(true);
     expect(clubArg.safeParse('x'.repeat(101)).success).toBe(false);
+    // The bound is a name's own, in columns: not UTF-16 units, not spaces at the ends, not accents typed as marks.
+    for (const name of [`${'A'.repeat(98)}\u{10400}X`, ` ${'x'.repeat(100)}  `, 'e\u0301'.repeat(100), '\u6771'.repeat(50)]) {
+      expect(clubArg.safeParse(name).success, name).toBe(true);
+    }
+    for (const name of [`${'A'.repeat(99)}\u{10400}X`, 'e\u0301'.repeat(101), '\u6771'.repeat(51)]) {
+      expect(clubArg.safeParse(name).success, name).toBe(false);
+    }
     expect(clubArg.safeParse('').success).toBe(false);
     expect(clubArg.safeParse('Ars\u0007enal').success).toBe(false);
     expect(teamArg.safeParse('Arsenal').success).toBe(false);

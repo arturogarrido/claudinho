@@ -108,7 +108,8 @@ describe('the advertised input: a team-taking tool that resolves a club takes a 
       };
       for (const name of ['get_next_fixture']) {
         expect(team(name)?.pattern, name).toBeUndefined();
-        expect(team(name)?.maxLength, name).toBe(100);
+        // The bound is in columns, which a schema's `maxLength` (code points) cannot say: the server refuses what is longer.
+        expect(team(name)?.maxLength, name).toBeUndefined();
         expect(team(name)?.minLength, name).toBe(1);
       }
       expect(team('get_market_signal')?.pattern).toBe('^[A-Za-z]{3}$');

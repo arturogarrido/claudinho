@@ -258,6 +258,14 @@ describe('the pin', () => {
     process.env.CLAUDINHO_TEAM = NORTE.name;
     expect(await next([], [NORTE, PLAIN])).toMatchObject({ fixture: { id: '72' } });
     delete process.env.CLAUDINHO_TEAM;
+    // Spaces before it push nothing out, and a year in it is a part of the name: neither saves the shorter-named club.
+    for (const [first, second] of [[`${'A'.repeat(99)}B`, 'A'.repeat(99)], ['Universidad Norte 1907', 'Universidad Norte']] as const) {
+      const sides: Side[] = [{ id: '9101', abbr: 'ONE', name: first }, { id: '9102', abbr: 'TWO', name: second }];
+      await cmdFollow('concacaf-champions-cup', { team: ` ${first}` }, ctxOf(cup(sides)));
+      expect(read().team, first).toEqual({ id: 'espn:9101', code: 'ONE', name: first });
+      await cmdFollow('concacaf-champions-cup', { team: ` ${first}` }, ctxOf(cup([sides[1]!, sides[0]!])));
+      expect(read().team, `${first}, the other one ahead`).toEqual({ id: 'espn:9101', code: 'ONE', name: first });
+    }
     // A name nobody has is said back whole: cut, the sentence would deny a club that is there.
     await expect(cmdFollow('concacaf-champions-cup', { team: NORTE.name }, ctxOf(cup([PLAIN])))).rejects.toThrow(NORTE.name);
   });

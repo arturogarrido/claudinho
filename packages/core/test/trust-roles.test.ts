@@ -150,6 +150,16 @@ describe('property: a human label carries nothing invisible and no emoji', () =>
     for (const t of allTeams()) expect(humanLabel(t.name), t.code).toBe(t.name);
   });
 
+  it('spaces before a label take no column of it', () => {
+    const whole = `${'a'.repeat(99)}b`;
+    for (const lead of [' ', '   ', '\t', '\u200b ', ' \u200b ']) {
+      expect(humanLabel(`${lead}${whole}`), JSON.stringify(lead)).toBe(whole);
+      expect(humanLabel(`${lead}abc d`, 5), JSON.stringify(lead)).toBe('abc d');
+    }
+    expect(humanLabel(`${whole}  `)).toBe(whole);
+    expect(humanLabel('   ')).toBe('');
+  });
+
   it('is TOTAL and IDEMPOTENT over anything JSON can hold', () => {
     const hostile: unknown[] = [
       null, undefined, 0, -1, '', true, [], {}, { toString: null }, { valueOf: null },

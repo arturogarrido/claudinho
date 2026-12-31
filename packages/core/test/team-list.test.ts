@@ -381,8 +381,59 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
       return getNextFixtureForTeam(champions({ events: [{ id: '71', date: '2027-01-05T02:00Z', home: sides[0]!, away: HAITI }], lists: { '': both, 2027: both } }).adapter, query, NOW);
     };
     expect(await ask(NORTE.displayName, [NORTE, PLAIN])).toMatchObject({ query: NORTE.displayName, team: { id: 'espn:9001' }, fixture: { id: '71' } });
+    // Spaces before a name as long as a name can be do not push its end out: that would be the other club's.
+    const B: Side = { id: '8001', abbreviation: 'AAB', displayName: `${'A'.repeat(99)}B` };
+    const A: Side = { id: '8002', abbreviation: 'AAA', displayName: 'A'.repeat(99) };
+    expect(await ask(`  ${B.displayName} `, [B, A])).toMatchObject({ query: B.displayName, team: { id: 'espn:8001' }, fixture: { id: '71' } });
     // Not a club of the competition: the name said back is the one typed, not the cut one, which IS a club's.
     expect(await ask(NORTE.displayName, [PLAIN])).toMatchObject({ query: NORTE.displayName, horizon: { days: 14 } });
+  });
+
+  it('a name keeps its digits and its other letters: a club that agrees only without them is answered once the lists, read whole, hold no other', async () => {
+    const LONG: Side = { id: '9001', abbreviation: 'UNS', displayName: 'Universidad Norte 1907' };
+    const SHORT: Side = { id: '9002', abbreviation: 'UNO', displayName: 'Universidad Norte' };
+    const event = (home: Side) => [{ id: '73', date: '2027-01-05T02:00Z', home, away: HAITI }];
+    const cup = (home: Side, teams: unknown) => champions({ events: event(home), lists: { '': teams, 2027: teams } });
+    const both = list('concacaf.champions', [LONG, SHORT, HAITI]);
+    // Each full name is its own club, whichever of the two has the match ahead.
+    expect(await getNextFixtureForTeam(cup(SHORT, both).adapter, LONG.displayName, NOW)).toMatchObject({ team: { id: 'espn:9001' }, horizon: { days: 14 } });
+    expect(await getNextFixtureForTeam(cup(LONG, both).adapter, LONG.displayName, NOW)).toMatchObject({ team: { id: 'espn:9001' }, fixture: { id: '73' } });
+    expect(await getNextFixtureForTeam(cup(LONG, both).adapter, SHORT.displayName, NOW)).toMatchObject({ team: { id: 'espn:9002' }, horizon: { days: 14 } });
+    // The same beside a table read whole that holds the other one, with a third club the letters fit too.
+    const SOUTH: Side = { id: '9003', abbreviation: 'UNX', displayName: 'Universidad Norte Sur' };
+    for (const rows of [[SHORT, HAITI], [SHORT, SOUTH, HAITI]]) {
+      const teams = list('concacaf.nations.league', [LONG, ...rows]);
+      const f = nations({ standings: table(rows), lists: { '': teams, 2026: teams }, events: event(SHORT) });
+      expect(await getNextFixtureForTeam(f.adapter, LONG.displayName, NOW), String(rows.length)).toMatchObject({ team: { id: 'espn:9001' }, horizon: { days: 14 } });
+      expect(f.listed().length).toBeGreaterThan(0);
+    }
+    // No club has the digits: the one the letters fit, once the lists were read whole; not known when they were not.
+    const one = list('concacaf.champions', [SHORT, HAITI]);
+    expect(await getNextFixtureForTeam(cup(SHORT, one).adapter, LONG.displayName, NOW)).toMatchObject({ team: { id: 'espn:9002' }, fixture: { id: '73' } });
+    for (const f of [cup(SHORT, () => json({}, 503)), nations({ standings: table([SHORT, HAITI]), lists: { '': () => json({}, 503), 2026: () => json({}, 503) }, events: event(SHORT) })]) {
+      const r = await getNextFixtureForTeam(f.adapter, LONG.displayName, NOW);
+      expect(r).toMatchObject({ rosterIncomplete: true, degraded: false });
+      expect([r.team, r.fixture]).toEqual([undefined, undefined]);
+    }
+    // The club ahead stays under its match's name in the second look, whatever the lists call it.
+    const AMERICA: Side = { id: '227', abbreviation: 'CAM', displayName: 'Club Am\u00e9rica' };
+    const renamed = list('concacaf.champions', [{ ...AMERICA, displayName: 'Am\u00e9rica' }, HAITI]);
+    expect(await getNextFixtureForTeam(cup(AMERICA, renamed).adapter, 'Club Am\u00e9rica 1916', NOW)).toMatchObject({ team: { id: 'espn:227', name: 'Club Am\u00e9rica' }, fixture: { id: '73' } });
+    // Two clubs the letters fit, and lists that failed: not known, never those two as the only choices.
+    const pair = nations({ standings: table([SHORT, SOUTH, HAITI]), lists: { '': () => json({}, 503), 2026: () => json({}, 503) }, events: event(SHORT) });
+    const unread = await getNextFixtureForTeam(pair.adapter, LONG.displayName, NOW);
+    expect([unread.rosterIncomplete, unread.candidates]).toEqual([true, undefined]);
+    // The digits left out are a part of the name, as any other: `Schalke`, and a word between them.
+    const S04: Side = { id: '133', abbreviation: 'S04', displayName: 'Schalke 04 Verein' };
+    const listed = list('concacaf.champions', [S04, HAITI]);
+    for (const query of ['Schalke', 'schalke04verein', 'Schalke Verein', '04 Schalke Verein']) {
+      expect(await getNextFixtureForTeam(cup(S04, listed).adapter, query, NOW), query).toMatchObject({ team: { id: 'espn:133' }, fixture: { id: '73' } });
+    }
+    // Letters outside a to z are the name's too.
+    const TOKYO: Side = { id: '9010', abbreviation: 'FCT', displayName: 'FC \u6771\u4eac' };
+    const OSAKA: Side = { id: '9011', abbreviation: 'FCO', displayName: 'FC \u5927\u962a' };
+    const cjk = list('concacaf.champions', [TOKYO, OSAKA, HAITI]);
+    expect(await getNextFixtureForTeam(cup(OSAKA, cjk).adapter, TOKYO.displayName, NOW)).toMatchObject({ team: { id: 'espn:9010' }, horizon: { days: 14 } });
   });
 
   it('a table not read whole that spells the club a third way does not name it: the saved team keeps the name that was typed', async () => {

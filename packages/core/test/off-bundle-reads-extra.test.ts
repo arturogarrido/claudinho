@@ -191,6 +191,9 @@ describe('review round 1 (coder): the selection predicate, the World Cup name ar
     expect(nationArg('Mexico')).toEqual({ code: 'MEX' });
     const south = nationArg('South');
     expect('answer' in south && south.answer.candidates?.map((t) => t.code).sort()).toEqual(['KOR', 'RSA']);
+    // Said back whole, as long as a team's name can be.
+    const long = `Narnia ${'y'.repeat(93)}`;
+    expect(nationArg(long)).toEqual({ answer: { degraded: false, query: long, unknownTeam: true, rosterEvidence: 'bundle' } });
     expect(nationArg('Narnia')).toEqual({ answer: { degraded: false, query: 'Narnia', unknownTeam: true, rosterEvidence: 'bundle' } });
   });
 

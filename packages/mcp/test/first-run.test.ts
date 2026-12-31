@@ -69,12 +69,16 @@ const strict = (tool: keyof typeof OUTPUT_SCHEMAS, data: unknown) => {
 };
 const textOf = (r: CallResult) => r.content.map((c) => c.text ?? '').join('\n');
 
+/** Longer than 40 columns, and said back whole: a team's own name can be this long. */
+const LONG_TEAM = 'Club Deportivo Universidad de Costa Rica Norte';
+
 describe('a tool with nothing chosen', () => {
   const calls: Array<[keyof typeof OUTPUT_SCHEMAS, Rec, Rec]> = [
     ['get_today', { date: '2026-10-10' }, { date: '2026-10-10', degraded: false, source: null, count: 0, truncated: false, matches: [] }],
     ['get_live', {}, { degraded: false, source: null, count: 0, truncated: false, matches: [] }],
     ['get_match', { id: '760415' }, { match: null, source: null }],
     ['get_next_fixture', { team: 'Arsenal' }, { team: 'Arsenal', fixture: null, degraded: false, source: null }],
+    ['get_next_fixture', { team: LONG_TEAM }, { team: LONG_TEAM, fixture: null, degraded: false, source: null }],
     ['get_standings', {}, { degraded: false, source: null, tables: [] }],
     ['get_bracket', {}, { view: null }],
     ['get_market_signal', { date: '2026-10-10' }, { informationalOnly: true, signal: null }],

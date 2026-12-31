@@ -134,6 +134,12 @@ describe('club surface coverage — no World Cup leakage off the bundle', () => 
     expect(text()).not.toMatch(WC);
   });
 
+  it('`markets next --json` says a long team back whole', async () => {
+    const team = 'Club Deportivo Universidad de Costa Rica Norte';
+    await cmdMarkets('next', team, ctx({ json: true }));
+    expect(JSON.parse(text())).toMatchObject({ team, unsupported: true });
+  });
+
   it('`markets next --json` and `markets <World Cup id> --json` carry the marker', async () => {
     // Review P2 on #129: the text branches said "not available" while the JSON
     // branches emitted `complete:true, signal:null` — indistinguishable from a
