@@ -279,7 +279,12 @@ export async function teamLists(
 /** What a club query resolves to (see {@link resolveClub}). */
 export type ClubResolution =
   | { outcome: 'resolved'; team: Team }
-  | { outcome: 'ambiguous'; candidates: Team[] }
+  | {
+      outcome: 'ambiguous';
+      candidates: Team[];
+      /** The same teams, when another may fit too: found by a code or a part of a name, over a roster not known whole. */
+      unproven?: Team[];
+    }
   | { outcome: 'unknown' }
   | {
       outcome: 'unresolved';
@@ -289,11 +294,11 @@ export type ClubResolution =
        */
       idless: Team[];
       /**
-       * The one team the query matched, only by its code, a part of its name or
-       * its name without the digits, that is not known to be the only one. Absent when it matched
-       * nothing, or matched an exact name whose team has no id.
+       * What the query matched, only by its code, a part of its name or its
+       * name without the digits, with no proof that nothing else fits. Absent when it
+       * matched nothing, or matched an exact name whose team has no id.
        */
-      unproven?: Team;
+      unproven?: Team[];
     };
 
 /**
@@ -324,23 +329,23 @@ export type ClubResolution =
  * the roster can prove it (`complete`, with somebody in it), and
  * `unresolved` otherwise.
  *
- * `matched` is for a second look over a roster that holds more: the FIXTURE's
- * team the first look matched and could not prove (its `unproven`, when that is
- * not one of the table's). It stays a candidate
+ * `matched` is for a second look over a roster that holds more: the FIXTURES'
+ * teams the first look matched and could not prove (those of its `unproven`
+ * that are not the table's). Each stays a candidate
  * under the name it matched, whatever the roster calls its id: a roster that
- * spells the club another way would lose the hit, and the answer would be that
+ * spells a club another way would lose the hit, and the answer would be that
  * it has no match, or another club that matches. Its club is answered as this
  * copy, the fixtures' own code and name, which a fixture that names it with no
  * id is found by. It proves nothing itself (it is not somebody the roster
  * names).
  */
-export function resolveClub(query: string, roster: Roster, schedule: readonly Match[], matched?: Team): ClubResolution {
+export function resolveClub(query: string, roster: Roster, schedule: readonly Match[], matched: readonly Team[] = []): ClubResolution {
   const candidates: Team[] = [];
   const add = (team: Team) => {
     if (!candidates.some((c) => sameLabels(c, team))) candidates.push(team);
   };
   for (const team of roster.teams) add(team);
-  if (matched) add(matched);
+  for (const team of matched) add(team);
   // A fixture only adds a club: it never renames one whose id is known, since a side can carry the wrong club's id.
   for (const side of schedule.flatMap((m) => [m.home, m.away])) {
     if (side.id === undefined || !candidates.some((c) => c.id === side.id)) add(side);
@@ -366,13 +371,11 @@ export function resolveClub(query: string, roster: Roster, schedule: readonly Ma
   // One hit per club: the first of its copies that matched, or the first look's.
   hits = hits
     .filter((t, i) => t.id === undefined || hits.findIndex((o) => o.id === t.id) === i)
-    .map((t) => (matched?.id !== undefined && t.id === matched.id ? matched : t));
+    .map((t) => matched.find((m) => m.id !== undefined && m.id === t.id) ?? t);
   // Agreeing only without its digits or its other letters, a name may be another club's whole one, which the lists hold.
   if (!byExactName && byCode.length === 0 && roster.listsWhole !== true && hits.some((t) => !wholeName(t.name).includes(whole))) {
-    return { outcome: 'unresolved', idless: hits.filter((t) => t.id === undefined), ...(hits.length === 1 && hits[0] ? { unproven: hits[0] } : {}) };
+    return { outcome: 'unresolved', idless: hits.filter((t) => t.id === undefined), unproven: hits };
   }
-  if (hits.length > 1) return { outcome: 'ambiguous', candidates: hits };
-  const hit = hits[0];
   // A code is shared by real clubs (two Libertadores clubs are both `CAR`),
   // and a fuzzy name by clubs whose names share a word, so ONE hit by code or
   // by a fuzzy name proves it unique only against a roster that was read
@@ -389,8 +392,12 @@ export function resolveClub(query: string, roster: Roster, schedule: readonly Ma
   const complete = roster.complete && somebody;
   // (`complete` already asks the lists, when they were read: see `Roster`.)
   const unique = roster.tableAsked ? complete : roster.listsWhole === true && somebody;
-  if (hit && !byExactName && !unique) {
-    return { outcome: 'unresolved', idless: hit.id === undefined ? [hit] : [], unproven: hit };
+  const proven = byExactName || unique;
+  // Two or more are a question whatever is unread; a third club, or the one whose exact code it is, can be in the lists.
+  if (hits.length > 1) return { outcome: 'ambiguous', candidates: hits, ...(proven ? {} : { unproven: hits }) };
+  const hit = hits[0];
+  if (hit && !proven) {
+    return { outcome: 'unresolved', idless: hit.id === undefined ? [hit] : [], unproven: hits };
   }
   if (hit?.id !== undefined) return { outcome: 'resolved', team: hit };
   if (hit) return { outcome: 'unresolved', idless: [hit] };

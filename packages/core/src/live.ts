@@ -840,10 +840,11 @@ function canBeNext(m: Match, now: Date): boolean {
  *      fixture of ANY club still to be played means it is not;
  *   3. the roster (`rosterFor`, after discovery: the adapter's shared
  *      standings read serves both) and the resolution (`resolveClub`). Only
- *      when that is `unknown` or `unresolved`, the provider's team lists
+ *      when that is `unknown` or `unresolved`, or `ambiguous` over a roster not
+ *      known whole, the provider's team lists
  *      (`teamLists`: one or two requests) and the resolution ONCE more, over
- *      the table's teams, then the lists', then the fixtures' (the one the
- *      first look matched stays, under the name it matched): a team can be in
+ *      the table's teams, then the lists', then the fixtures' (those the
+ *      first look matched stay, under the names they matched): a team can be in
  *      the competition and in neither its table nor its fixtures ahead. Then:
  *      `ambiguous` is the candidates and no fixture; `unknown` is a
  *      replacement verdict; `unresolved` with a table asked for (the table or
@@ -878,10 +879,10 @@ async function nextOffBundle(adapter: ProviderAdapter, asked: string, now: Date)
   const roster = await rosterFor(adapter);
   let resolution = resolveClub(query, roster, discovery.fixtures);
   let listsWhole = true;
-  if (resolution.outcome === 'unknown' || resolution.outcome === 'unresolved') {
-    // The club a FIXTURE names, never a table's copy: a table not read whole may spell it a way no fixture does.
-    const unproven = resolution.outcome === 'unresolved' ? resolution.unproven : undefined;
-    const matched = unproven && !roster.teams.includes(unproven) ? unproven : undefined;
+  const unproven = 'unproven' in resolution ? (resolution.unproven ?? []) : [];
+  if (resolution.outcome === 'unknown' || resolution.outcome === 'unresolved' || unproven.length > 0) {
+    // The clubs a FIXTURE names, never a table's copy: a table not read whole may spell one a way no fixture does.
+    const matched = unproven.filter((team) => !roster.teams.includes(team));
     const lists = await teamLists(adapter, discovery);
     listsWhole = lists.complete;
     resolution = resolveClub(
