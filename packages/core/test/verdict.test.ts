@@ -150,15 +150,15 @@ describe('a verdict REPLACES the body or QUALIFIES it, and the module says which
     expect(verdictNotice({ unsupported: true, inapplicable: true }, 'en')).toBe('Not available for this competition yet.');
     expect(verdictNotice({ inapplicable: true, unknownTeam: true }, 'en')).toBe('This competition has no bracket.');
     expect(verdictNotice({ unknownTeam: true, ...between }, 'en')).toMatch(/^No team called/);
-    // A fifth replacement (review round 2): the roster could not be read whole, so the club could not be resolved.
-    expect(verdictNotice({ rosterIncomplete: true, query: 'ARS' } as never, 'en')).toMatch(/roster/i);
+    // A fifth replacement (review round 2): the roster is not known whole, so the club could not be resolved.
+    expect(verdictNotice({ rosterIncomplete: true, query: 'ARS' } as never, 'en')).toMatch(/roster is not known/i);
     expect(verdictNotice({ rosterIncomplete: true } as never, 'en')).not.toMatch(/reach the data provider/);
     expect(verdictExtras({ rosterIncomplete: true } as never)).toEqual({ rosterIncomplete: true });
     expect(verdictQualifiers({ rosterIncomplete: true, partial: {} } as never, 'en')).toEqual([]);
     expect(verdictNotice({ unknownTeam: true, rosterIncomplete: true } as never, 'en')).toMatch(/^No team called/);
     for (const lang of ['es', 'pt', 'fr']) {
-      expect(verdictNotice({ rosterIncomplete: true } as never, lang), lang).not.toMatch(/roster could not/i);
-      // The table or the team list was not read whole: the sentence names the teams, never one of the two reads.
+      expect(verdictNotice({ rosterIncomplete: true } as never, lang), lang).not.toMatch(/roster is not known/i);
+      // The table or the team list was not read whole, or holds nobody: the sentence names the teams, never one of the two reads.
       expect(verdictNotice({ rosterIncomplete: true, query: 'Barcelona' } as never, lang), lang).toMatch(/Barcelona/);
       expect(verdictNotice({ rosterIncomplete: true } as never, lang), lang).not.toMatch(/\blist[ae]\b/i);
       expect(verdictNotice({ inapplicable: true }, lang), lang).not.toBe('This competition has no bracket.');

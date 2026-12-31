@@ -236,6 +236,19 @@ describe('get_match off the bundle (0.11 2.1c)', () => {
     strict('get_next_fixture', r.data);
   });
 
+  it('with no table, a part of a name two clubs of the team list share is a question, though one of them alone has a match ahead', async () => {
+    const [home, away] = [{ id: '9727', abbr: 'VAN', name: 'Vancouver Whitecaps' }, { id: '223', abbr: 'TOL', name: 'Toluca' }];
+    const listed = [{ id: '9727', abbreviation: 'VAN', displayName: 'Vancouver Whitecaps' }, { id: '131583', abbreviation: 'VFC', displayName: 'Vancouver FC' }];
+    const ask = (team: string) =>
+      toolGetNextFixture({ team, now: NOW, competition: 'concacaf.champions', adapter: feed('concacaf.champions', { events: [{ id: '71', date: '2026-10-14T02:00:00Z', home, away }], standings: NO_TABLE, listed }).adapter });
+    const two = await ask('Vancouver');
+    expect((two.data as { candidates: Array<{ name: string }> }).candidates.map((c) => c.name).sort()).toEqual(['Vancouver FC', 'Vancouver Whitecaps']);
+    expect(two.data).toMatchObject({ fixture: null, degraded: false });
+    expect(two.text).toContain('Vancouver FC');
+    strict('get_next_fixture', two.data);
+    expect((await ask('VAN')).data).toMatchObject({ fixture: { id: '71' }, team: { id: 'espn:9727' } });
+  });
+
   it('the handlers never carry a raw argument into an answer: the query get_next_fixture names is the bounded label (review round 3)', async () => {
     // Below the schema (a direct call), a query with a trailing newline reaches the handler.
     const n = await toolGetNextFixture({ team: 'Everton\n\n', now: NOW, competition: 'eng.1', adapter: feed('eng.1', { events: upcoming }).adapter });

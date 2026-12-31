@@ -244,7 +244,7 @@ describe('the roster and the resolver (0.11 2.1c)', () => {
     expect(resolveClub('chel', two, []).outcome).toBe('ambiguous');
   });
 
-  it('a single code or fuzzy hit resolves only against a roster read whole (or a competition with no table); an exact name resolves anyway', () => {
+  it('a single code or fuzzy hit resolves only against a roster read whole that names somebody; an exact name resolves anyway', () => {
     // The other club may be the refused row: with the roster not whole, one hit by code or by a fuzzy name is not known to be unique.
     const partialRoster = { ...complete([T({ id: '21', abbr: 'UCH', name: 'Universidad de Chile' })]), complete: false };
     expect(resolveClub('universidad', partialRoster, []).outcome).toBe('unresolved');
@@ -252,7 +252,20 @@ describe('the roster and the resolver (0.11 2.1c)', () => {
     expect(resolveClub('Universidad de Chile', partialRoster, [])).toMatchObject({ outcome: 'resolved', team: { id: 'espn:21' } });
     const noTable = { teams: [], complete: false, tableAsked: false };
     const fixture = { id: '9', kickoff: '2026-10-12T19:00Z', home: T({ id: '21', abbr: 'UCH', name: 'Universidad de Chile' }), away: T(ARS) };
-    expect(resolveClub('universidad', noTable, [fixture as never])).toMatchObject({ outcome: 'resolved', team: { id: 'espn:21' } });
+    // No table, and no list read yet: the one club ahead is not known to be the only one.
+    for (const q of ['universidad', 'uch']) {
+      expect(resolveClub(q, noTable, [fixture as never]), q).toMatchObject({ outcome: 'unresolved', idless: [], unproven: { id: 'espn:21' } });
+    }
+    expect(resolveClub('Universidad de Chile', noTable, [fixture as never])).toMatchObject({ outcome: 'resolved', team: { id: 'espn:21' } });
+    // The lists prove it there: read whole, with somebody in them. One missing, or empty, proves nothing.
+    const listed = { ...noTable, teams: [T(ARS)], listsWhole: true };
+    expect(resolveClub('uch', listed, [fixture as never])).toMatchObject({ outcome: 'resolved', team: { id: 'espn:21' } });
+    expect(resolveClub('uch', { ...listed, listsWhole: false }, [fixture as never]).outcome).toBe('unresolved');
+    expect(resolveClub('uch', { ...listed, teams: [] }, [fixture as never])).toMatchObject({ outcome: 'unresolved', unproven: { id: 'espn:21' } });
+    // A miss matched nobody, and a roster of one team is a roster.
+    expect(resolveClub('Everton', noTable, [])).toEqual({ outcome: 'unresolved', idless: [] });
+    expect(resolveClub('ars', complete([T(ARS)]), []).outcome).toBe('resolved');
+    expect(resolveClub('Everton', complete([T(ARS)]), []).outcome).toBe('unknown');
   });
 
   it('"unknown" needs a complete roster; without one the miss is "unresolved"', () => {
@@ -361,7 +374,7 @@ describe('next <club> off the bundle (0.11 2.1c)', () => {
     expect(unknown.horizon).toBeUndefined();
     for (const standings of [() => json({}, 503), table('2026-27 English Premier League', [{ side: { abbr: 'ARS', name: 'Arsenal' }, rank: 1 }])]) {
       const r = await getNextFixtureForTeam(feed('eng.1', { events: upcoming, standings }).adapter, 'Everton', NOW);
-      // The provider was reached and answered; the roster could not be read whole. Not "couldn't reach the provider".
+      // The provider was reached and answered; the roster is not known whole. Not "couldn't reach the provider".
       expect(r.degraded).toBe(false);
       expect(r.rosterIncomplete).toBe(true);
       expect(r.unknownTeam).toBeUndefined();

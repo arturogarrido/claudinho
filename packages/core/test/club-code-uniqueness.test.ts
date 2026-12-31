@@ -4,8 +4,9 @@
  * a roster that was read whole. With a table asked for and not read whole, the
  * other club may be the refused row, or a club with no match in the span: the
  * answer is "not known" (`unresolved`, which `next` answers as degraded), never
- * a silent pick. A NAME still resolves on one hit, and a competition with no
- * table answers a code from the schedule, the only evidence it will ever have.
+ * a silent pick. A NAME still resolves on one hit. A competition with no table
+ * has its team lists for a roster: until they were read whole, a code the
+ * schedule holds once is not known to be one club's either.
  */
 import { describe, expect, it } from 'vitest';
 import { resolveClub, type Roster } from '../src/teams';
@@ -23,7 +24,7 @@ describe('a code resolves on one hit only against a roster read whole', () => {
 
   it('the table could not be read: `CAR` matched once in the span is not unique, so it is not answered', () => {
     const unread: Roster = { teams: [], complete: false, tableAsked: true };
-    expect(resolveClub('CAR', unread, schedule)).toEqual({ outcome: 'unresolved', idless: [] });
+    expect(resolveClub('CAR', unread, schedule)).toEqual({ outcome: 'unresolved', idless: [], unproven: ALWAYS_READY });
     // A name is specific: it still resolves from the schedule.
     expect(resolveClub('Always Ready', unread, schedule)).toMatchObject({ outcome: 'resolved', team: { id: 'espn:7002' } });
   });
@@ -38,8 +39,11 @@ describe('a code resolves on one hit only against a roster read whole', () => {
     expect(resolveClub('CAR', whole, []).outcome).toBe('resolved');
   });
 
-  it('a competition with no table: the schedule is all there is, and a code it holds once is answered', () => {
+  it('a competition with no table: the schedule alone proves nothing; the lists read whole do', () => {
     const none: Roster = { teams: [], complete: false, tableAsked: false };
-    expect(resolveClub('CAR', none, schedule)).toMatchObject({ outcome: 'resolved', team: { id: 'espn:7002' } });
+    expect(resolveClub('CAR', none, schedule)).toMatchObject({ outcome: 'unresolved', unproven: { id: 'espn:7002' } });
+    const listed = (teams: Team[]): Roster => ({ ...none, teams, listsWhole: true });
+    expect(resolveClub('CAR', listed([ALWAYS_READY, BOCA]), schedule)).toMatchObject({ outcome: 'resolved', team: { id: 'espn:7002' } });
+    expect(resolveClub('CAR', listed([CARABOBO, BOCA]), schedule).outcome).toBe('ambiguous');
   });
 });

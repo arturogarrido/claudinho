@@ -102,7 +102,7 @@ describe('the commands', () => {
     expect(ctx.cfg.selection).toMatchObject({ chosenBy: 'saved', slug: 'eng.1' });
     await cmdNext(undefined, ctx);
     expect(text()).toContain('Chelsea');
-    expect(text()).not.toMatch(/roster could not be read|Usage:/);
+    expect(text()).not.toMatch(/full roster is not known|Usage:/);
     writes = [];
     await cmdNext(undefined, ctxOf({ json: true }));
     const j = JSON.parse(text());
@@ -111,7 +111,7 @@ describe('the commands', () => {
     // The same query by ARGUMENT needs the roster this adapter does not serve: a different answer, so the pin was not re-resolved.
     writes = [];
     await cmdNext('ARS', ctxOf());
-    expect(text()).toContain('roster could not be read');
+    expect(text()).toContain('full roster is not known');
   });
 
   it('`markets next` with no argument takes the pin too', async () => {

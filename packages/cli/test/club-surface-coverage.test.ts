@@ -102,7 +102,7 @@ describe('club surface coverage — no World Cup leakage off the bundle', () => 
 
   it('`next` reads this competition, never the World Cup: with its roster unread, a code it cannot place says so, not "no fixture"', async () => {
     await cmdNext('ARS', ctx());
-    expect(text()).toContain('roster could not be read whole');
+    expect(text()).toContain('full roster is not known');
     expect(text()).not.toContain(NOTICE);
     expect(text()).not.toContain('No upcoming fixture');
     expect(text()).not.toMatch(WC);

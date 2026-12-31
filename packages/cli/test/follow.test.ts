@@ -175,6 +175,23 @@ describe('the pin', () => {
     expect(read()).toEqual({ version: 1, competition: 'concacaf.champions', team: { id: 'espn:227', code: 'AME', name: 'Club América' } });
   });
 
+  it('with no table, a part of a name two clubs share, or a code while the list is down, writes nothing; a code the list shows to be one club\'s is stored', async () => {
+    const WHITECAPS: Side = { id: '9727', abbr: 'VAN', name: 'Vancouver Whitecaps' };
+    const cup = (over: object) =>
+      feed('concacaf.champions', {
+        events: [{ id: '52', date: '2026-10-14T02:00:00Z', home: WHITECAPS, away: AMERICA }],
+        standings: NO_TABLE,
+        season: { year: 2026, displayName: '2026 Concacaf Champions Cup', startDate: '2026-02-01T05:00Z', endDate: '2026-12-31T04:59Z' },
+        listed: [{ id: '9727', abbreviation: 'VAN', displayName: 'Vancouver Whitecaps' }, { id: '131583', abbreviation: 'VFC', displayName: 'Vancouver FC' }],
+        ...over,
+      }).adapter;
+    await expect(cmdFollow('concacaf-champions-cup', { team: 'Vancouver' }, ctxOf(cup({})))).rejects.toThrow(/Vancouver Whitecaps.*Vancouver FC|Vancouver FC.*Vancouver Whitecaps/);
+    await expect(cmdFollow('concacaf-champions-cup', { team: 'VAN' }, ctxOf(cup({ listStatus: 503 })))).rejects.toThrow(/full roster is not known/);
+    expect(existsSync(configFile)).toBe(false);
+    await cmdFollow('concacaf-champions-cup', { team: 'VAN' }, ctxOf(cup({})));
+    expect(read()).toEqual({ version: 1, competition: 'concacaf.champions', team: { id: 'espn:9727', code: 'VAN', name: 'Vancouver Whitecaps' } });
+  });
+
   it('a club in the fixtures but not in the complete table is stored, as `next` resolves an exact name', async () => {
     const { adapter } = feed('eng.1', { events: [{ id: '43', date: '2026-10-13T14:00:00Z', home: { id: '350', abbr: 'NFO', name: 'Nottingham Forest' }, away: CHE }] });
     await cmdFollow('premier-league', { team: 'Nottingham Forest' }, ctxOf(adapter));
@@ -192,10 +209,10 @@ describe('the pin', () => {
     expect(readFileSync(configFile, 'utf8')).toBe(before);
   });
 
-  it('a team list that is down or throttled writes nothing, and says the roster could not be read whole, never that there is no such team', async () => {
+  it('a team list that is down or throttled writes nothing, and says the full roster is not known, never that there is no such team', async () => {
     for (const listStatus of [503, 429]) {
       const { adapter, urls } = feed('concacaf.nations.league', { listStatus, standings: table('Group A', [ARS, CHE]) });
-      await expect(cmdFollow('concacaf-nations-league', { team: 'Mexico' }, ctxOf(adapter))).rejects.toThrow(/roster could not be read whole/);
+      await expect(cmdFollow('concacaf-nations-league', { team: 'Mexico' }, ctxOf(adapter))).rejects.toThrow(/full roster is not known/);
       expect(urls.some((u) => u.endsWith('/teams'))).toBe(true);
       expect(existsSync(configFile)).toBe(false);
     }

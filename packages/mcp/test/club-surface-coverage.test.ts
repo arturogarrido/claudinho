@@ -71,7 +71,7 @@ describe('club surface coverage (MCP) — no World Cup leakage off the bundle', 
 
   it('get_next_fixture and get_match read this competition, never the World Cup; get_market_signal is not available here', async () => {
     const next = await toolGetNextFixture({ team: 'ARS', adapter, now: NOW });
-    expect(next.text).toContain('roster could not be read whole');
+    expect(next.text).toContain('full roster is not known');
     expect(next.text).not.toContain(NOTICE);
     expect(next.data).toMatchObject({ fixture: null, degraded: false, rosterIncomplete: true });
     const match = await toolGetMatch({ id: '760415', adapter, now: NOW });
