@@ -22,6 +22,8 @@ This guide holds the narration behind the `AGENTS.md` "Conventions" bullets "Off
 
 A team in a list is a team the provider names there: it may be out already, or listed by mistake (América in the Club World Cup), and its next match is then the horizon sentence. A cup whose default list is still the last edition's is known to have a new one only while a month of the span states the new season: before that, a team only the new list holds is not found.
 
+A team as it is typed (the argument, `--team`, `CLAUDINHO_TEAM`, an MCP argument) is bounded as a team's own name is (`MAX_LABEL_COLUMNS`), on every surface: cut shorter, a long name could be exactly another club's.
+
 The list is asked when the table and the fixtures do not SETTLE a name, which is wider than "do not hold it": a matching side with no id, or a code or a part of a name matched once beside a table not read whole, beside an empty one, or in a competition with no table, asks it too: a table with nobody in it, however whole, proves neither that a match is the only one nor that a name is no team's, and with no table the fixtures ahead alone hold the match (two Vancouver clubs are in the Champions Cup's list, so `next Vancouver` names both also when only one has a match ahead). When the lists hold nobody either, such a match is `rosterIncomplete`; a name nothing matched is too where there is a table, and where there is none it keeps the horizon, or `partial` when the span was not read whole. It can give that side its id, or show a second match; with the table not read whole a single code or partial match stays `rosterIncomplete`.
 
 ## A window is composed of the requests the provider accepts

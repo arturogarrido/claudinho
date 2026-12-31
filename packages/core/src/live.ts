@@ -864,7 +864,8 @@ function canBeNext(m: Match, now: Date): boolean {
  * credits the provider (`source`), with a fixture to show or not.
  */
 async function nextOffBundle(adapter: ProviderAdapter, asked: string, now: Date): Promise<NextFixtureResult> {
-  const query = humanLabel(asked, 40);
+  // Bounded as a team's own name is (`sealTeam`): cut shorter, a long name could be exactly another club's.
+  const query = humanLabel(asked);
   const named = query ? { query } : {};
   const discovery = await getScheduleAhead(adapter, now);
   if (discovery.degraded) return { degraded: true, ...named };

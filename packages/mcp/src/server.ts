@@ -20,6 +20,7 @@ import {
   fixturesByDate,
   humanLabel,
   isHumanLabel,
+  MAX_LABEL_COLUMNS,
   isLang,
   isValidDate,
   isValidTimeZone,
@@ -77,19 +78,19 @@ export const groupArg = z
 export const teamArg = z.string().regex(/^[A-Za-z]{3}$/, 'a 3-letter team code, e.g. MEX');
 /**
  * A team as a reader names it: a code or a name ("ARS", "Arsenal", "O&M"),
- * bounded like a human label (1 to 40 characters, no control or invisible
- * character: core's `isHumanLabel`). The team-taking tools that resolve a club take it; the market
+ * bounded as a team's own name is (1 to 100 characters, core's
+ * `MAX_LABEL_COLUMNS`; no control or invisible character: `isHumanLabel`). The team-taking tools that resolve a club take it; the market
  * tool keeps `teamArg` (markets cover the World Cup's nations only).
  */
 export const clubArg = z
   .string()
   .min(1)
-  .max(40)
+  .max(MAX_LABEL_COLUMNS)
   .refine(
     // Core's human-label grammar, asked as a question: a value it would have
     // to repair (an invisible, control or emoji character) is refused.
-    (v) => isHumanLabel(v, 40),
-    'a team name or code (1 to 40 characters, no invisible or control characters), e.g. Arsenal or ARS',
+    (v) => isHumanLabel(v),
+    `a team name or code (1 to ${MAX_LABEL_COLUMNS} characters, no invisible or control characters), e.g. Arsenal or ARS`,
   );
 export const flavorArg = z.enum(['off', 'subtle', 'full']);
 /**
@@ -1121,7 +1122,7 @@ export function buildServer(): McpServer {
     ({ team: asked }) => {
       // The bounded label, never the raw argument, goes into the prompt. No
       // team: the server's CLAUDINHO_TEAM, else the pinned one.
-      const team = asked === undefined ? '' : humanLabel(asked, 40);
+      const team = asked === undefined ? '' : humanLabel(asked);
       // Every step after the fixture is written for ONE team's answer and bound
       // to that answer's own data (its fixture, its competition's slug): with no
       // team named there can be several, and the user's saved choice can change

@@ -391,7 +391,7 @@ export function nationArg(query: string): { code: string } | { answer: NextFixtu
   if (/^[A-Za-z]{3}$/.test(raw)) return { code: raw.toUpperCase() };
   const { team, matches } = lookupTeam(raw);
   if (team) return { code: team.code };
-  const named = humanLabel(raw, 40);
+  const named = humanLabel(raw);
   return matches.length > 1
     ? { answer: { degraded: false, ...(named ? { query: named } : {}), candidates: matches } }
     : { answer: { degraded: false, ...(named ? { query: named } : {}), unknownTeam: true, rosterEvidence: 'bundle' } };

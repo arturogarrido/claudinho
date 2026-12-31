@@ -1255,7 +1255,7 @@ function nextFor(args: { team?: string } & CommonOpts): Promise<ToolResult> {
     // The team as asked, bounded: the argument, the server's, or the pin's label.
     const asked = nextAsked(a);
     return {
-      team: asked === undefined ? '' : 'query' in asked ? humanLabel(asked.query, 40) : asked.pin.name,
+      team: asked === undefined ? '' : 'query' in asked ? humanLabel(asked.query) : asked.pin.name,
       fixture: null,
       degraded: false,
       source: null,
@@ -1274,7 +1274,7 @@ async function nextAnswer(
   if (teamAsked === undefined) throw noTeamError(choiceOf(args));
   // The server's CLAUDINHO_TEAM with nothing readable in it names no team (it
   // is not schema-checked, unlike the argument): said so, before any read.
-  if ('from' in teamAsked && teamAsked.from === 'env' && !humanLabel(teamAsked.query, 40)) throw new Error(ENV_TEAM_UNREADABLE);
+  if ('from' in teamAsked && teamAsked.from === 'env' && !humanLabel(teamAsked.query)) throw new Error(ENV_TEAM_UNREADABLE);
   const pin = 'pin' in teamAsked ? teamAsked.pin : undefined;
   const adapter = resolveAdapter(args);
   // The World Cup: a nation's code, or a name resolved against the bundled
@@ -1288,7 +1288,7 @@ async function nextAnswer(
     ? bundleApplies(adapter.competition)
       ? pin.code
       : pin.name
-    : humanLabel('query' in teamAsked ? teamAsked.query : '', 40);
+    : humanLabel('query' in teamAsked ? teamAsked.query : '');
   // An argument with nothing readable in it (a direct call, past the schema) names no team.
   if (!query) throw new Error(NO_TEAM);
   const asked = pin

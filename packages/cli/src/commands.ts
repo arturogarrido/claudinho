@@ -527,7 +527,7 @@ function teamAsked(team: string | undefined, cfg: CliConfig): TeamAsked | undefi
 /**
  * `CLAUDINHO_TEAM` in one of three states, the ONE reading the team-taking
  * commands and `follow`'s report share: unset (or empty); set with a readable
- * label (bounded as a label, 40 columns); set with nothing readable (the
+ * label (bounded as a team's name is); set with nothing readable (the
  * bounded label is empty: blanks, a tab, an invisible character, an emoji),
  * which the team-taking commands refuse.
  */
@@ -538,7 +538,7 @@ type TeamEnv =
 function teamEnvOf(): TeamEnv {
   const raw = process.env.CLAUDINHO_TEAM;
   if (!raw) return { kind: 'unset' };
-  const label = humanLabel(raw, 40);
+  const label = humanLabel(raw);
   return label ? { kind: 'set', query: raw, label } : { kind: 'refused', label };
 }
 
@@ -584,7 +584,7 @@ function resolveTeamArg(raw: string, usage: string, t: Translator, competition: 
   // `next` takes the query as typed instead (`teamQuery`).
   if (!bundleApplies(competition)) {
     if (/^[A-Za-z]{3}$/.test(raw)) return raw.toUpperCase();
-    const label = humanLabel(raw, 40);
+    const label = humanLabel(raw);
     // Nothing readable to pass through (invisible characters only): that is
     // the same as no team at all.
     if (!label) throw new InputError(usage);
@@ -605,14 +605,14 @@ function ambiguousTeams(t: Translator, query: string, teams: ReadonlyArray<{ nam
 
 /**
  * The team a `next` is about. On the bundled competition, a nation resolved as
- * {@link resolveTeamArg} resolves it. Off it, the query AS TYPED, bounded like
- * a human label: core resolves a club against the competition's own roster
+ * {@link resolveTeamArg} resolves it. Off it, the query AS TYPED, bounded as
+ * a team's own name is (a shorter bound could make it exactly another club's): core resolves a club against the competition's own roster
  * (by name or code, any case: `Arsenal`, `ars`, `O&M`), and answers with the
  * candidates when several match.
  */
 function teamQuery(raw: string, usage: string, t: Translator, competition: string): string {
   if (bundleApplies(competition)) return resolveTeamArg(raw, usage, t, competition);
-  const label = humanLabel(raw, 40);
+  const label = humanLabel(raw);
   if (!label) throw new InputError(usage);
   return label;
 }
@@ -633,7 +633,7 @@ interface NextAnswer {
 }
 
 /** A query off the World Cup as an answer repeats it: without the home folder, before it is cut to what a label holds. */
-const askedAs = (query: string): string => humanLabel(tilde(query), 40);
+const askedAs = (query: string): string => humanLabel(tilde(query));
 
 /** Who an answer says it is about: the club resolved, else the team as it was asked. */
 function nextLabel({ code, next }: NextAnswer): string {
@@ -2442,7 +2442,7 @@ function competitionNamed({ cfg, t }: Ctx, value: string): SelectedCompetition {
  */
 async function pinFor(ctx: Ctx, competition: string, query: string): Promise<Pin> {
   const { cfg, t } = ctx;
-  const label = humanLabel(query, 40);
+  const label = humanLabel(query);
   if (!label) throw new InputError(t('follow.usage'));
   if (bundleApplies(competition)) {
     const { team, matches } = lookupTeam(query);
