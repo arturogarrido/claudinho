@@ -114,7 +114,7 @@ export interface VerdictSource {
    * matched, or only one with no id, or only by a code or a fuzzy name the
    * unknown rest may share. (Where there is no table and the lists were read
    * whole and hold nobody, a name no club matched has another answer: no
-   * fixture in the span.) Not "no such team", and not an outage.
+   * fixture in the span, or none read when the span was not read whole.) Not "no such team", and not an outage.
    */
   readonly rosterIncomplete?: boolean;
   /**

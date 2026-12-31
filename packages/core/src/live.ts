@@ -743,7 +743,7 @@ export interface NextFixtureResult {
    * fixture, or no answer), and the query matched no club, or only one with no
    * id, or only by a code or a fuzzy name that the unknown rest may share. (No
    * table, and lists read whole that hold nobody: a query that matched no club
-   * answers the horizon.) A replacement verdict, not an outage: the provider
+   * answers the horizon, or `partial` when the span was not read whole.) A replacement verdict, not an outage: the provider
    * answered.
    */
   rosterIncomplete?: true;

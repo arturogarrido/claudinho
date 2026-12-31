@@ -313,8 +313,10 @@ export type ClubResolution =
  * first look matched and could not prove (its `unproven`). It stays a candidate
  * under the name it matched, whatever the roster calls its id: a roster that
  * spells the club another way would lose the hit, and the answer would be that
- * it has no match, or another club that matches. It proves nothing itself (it
- * is not somebody the roster names).
+ * it has no match, or another club that matches. Its club is answered as this
+ * copy, the fixtures' own code and name, which a fixture that names it with no
+ * id is found by. It proves nothing itself (it is not somebody the roster
+ * names).
  */
 export function resolveClub(query: string, roster: Roster, schedule: readonly Match[], matched?: Team): ClubResolution {
   const candidates: Team[] = [];
@@ -344,8 +346,10 @@ export function resolveClub(query: string, roster: Roster, schedule: readonly Ma
     const substr = pool.filter((t) => norm(t.name).includes(q) && !prefix.includes(t));
     hits = [...prefix, ...substr];
   }
-  // One hit per club: the first of its copies that matched.
-  hits = hits.filter((t, i) => t.id === undefined || hits.findIndex((o) => o.id === t.id) === i);
+  // One hit per club: the first of its copies that matched, or the first look's.
+  hits = hits
+    .filter((t, i) => t.id === undefined || hits.findIndex((o) => o.id === t.id) === i)
+    .map((t) => (matched?.id !== undefined && t.id === matched.id ? matched : t));
   if (hits.length > 1) return { outcome: 'ambiguous', candidates: hits };
   const hit = hits[0];
   // A code is shared by real clubs (two Libertadores clubs are both `CAR`),
