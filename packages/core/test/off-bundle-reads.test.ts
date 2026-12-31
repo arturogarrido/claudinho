@@ -390,10 +390,10 @@ describe('next <club> off the bundle (0.11 2.1c)', () => {
   });
 
   it('the query is bounded like a human label before it names anything', async () => {
-    const r = await getNextFixtureForTeam(feed('eng.1', { events: upcoming }).adapter, `${'x'.repeat(60)}\u0007`, NOW);
+    const r = await getNextFixtureForTeam(feed('eng.1', { events: upcoming }).adapter, `${'x'.repeat(160)}\u0007`, NOW);
     expect(r.unknownTeam).toBe(true);
     expect(typeof r.query).toBe('string');
-    expect((r.query as string).length).toBeLessThanOrEqual(40);
+    expect(r.query).toBe('x'.repeat(100));
     expect(r.query).not.toContain('\u0007');
   });
 

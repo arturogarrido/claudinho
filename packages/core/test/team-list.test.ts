@@ -364,6 +364,27 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
     expect(await getNextFixtureForTeam(cup(AMERICA, { '': EMPTY, 2027: EMPTY }).adapter, 'Club Am', NOW)).toMatchObject({ rosterIncomplete: true });
   });
 
+  it('a table not read whole that lacks the club, a list that spells it another way, and a second club that matches: two candidates', async () => {
+    const partial = table([HAITI]);
+    (partial.children[0]!.standings.entries as unknown[]).push({ team: { displayName: '' }, stats: [] });
+    const both = list('concacaf.nations.league', [{ ...CUBA, displayName: 'Kuba' }, { id: '999', abbreviation: 'CBN', displayName: 'Cuban Isles' }, HAITI]);
+    const r = await getNextFixtureForTeam(nations({ standings: partial, lists: { '': both, 2026: both }, events: [{ id: '47', date: '2027-01-08T02:00Z', home: CUBA, away: HAITI }] }).adapter, 'uba', NOW);
+    expect(r.candidates?.map((t) => t.name).sort()).toEqual(['Cuba', 'Cuban Isles']);
+    expect(r.fixture).toBeUndefined();
+  });
+
+  it('a long full name is never cut into another club\'s: what is typed is bounded as a team\'s name is', async () => {
+    const NORTE: Side = { id: '9001', abbreviation: 'UNO', displayName: 'Club Deportivo Universidad de Costa Rica Norte' };
+    const PLAIN: Side = { id: '9002', abbreviation: 'UCR', displayName: 'Club Deportivo Universidad de Costa Rica' };
+    const ask = (query: string, sides: Side[]) => {
+      const both = list('concacaf.champions', [...sides, HAITI]);
+      return getNextFixtureForTeam(champions({ events: [{ id: '71', date: '2027-01-05T02:00Z', home: sides[0]!, away: HAITI }], lists: { '': both, 2027: both } }).adapter, query, NOW);
+    };
+    expect(await ask(NORTE.displayName, [NORTE, PLAIN])).toMatchObject({ query: NORTE.displayName, team: { id: 'espn:9001' }, fixture: { id: '71' } });
+    // Not a club of the competition: the name said back is the one typed, not the cut one, which IS a club's.
+    expect(await ask(NORTE.displayName, [PLAIN])).toMatchObject({ query: NORTE.displayName, horizon: { days: 14 } });
+  });
+
   it('a table not read whole that spells the club a third way does not name it: the saved team keeps the name that was typed', async () => {
     const partial = table([{ ...CUBA, displayName: 'Republic of Cuba' }, HAITI]);
     (partial.children[0]!.standings.entries as unknown[]).push({ team: { displayName: '' }, stats: [] });

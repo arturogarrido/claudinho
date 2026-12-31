@@ -164,13 +164,15 @@ describe('my_team prompt', () => {
 
   it('bounds the team label before it reaches the prompt, as the tools do', async () => {
     await withClient(async (client) => {
-      const r = await client.getPrompt({ name: 'my_team', arguments: { team: 'a'.repeat(41) } }).then(
+      const r = await client.getPrompt({ name: 'my_team', arguments: { team: 'a'.repeat(101) } }).then(
         () => 'accepted',
         (e: Error) => `refused: ${e.message}`,
       );
       expect(r).toMatch(/^refused:/);
       const ok = await client.getPrompt({ name: 'my_team', arguments: { team: 'O&M' } });
       expect(promptText(ok)).toContain('O&M');
+      const long = 'Club Deportivo Universidad de Costa Rica Norte';
+      expect(promptText(await client.getPrompt({ name: 'my_team', arguments: { team: long } }))).toContain(long);
       // The bounded LABEL reaches the prompt, not the raw argument: the schema lets ordinary spaces at the ends
       // through (they are a label), and the label drops them.
       const spaced = await client.getPrompt({ name: 'my_team', arguments: { team: ' Arsenal ' } });

@@ -108,7 +108,7 @@ describe('the advertised input: a team-taking tool that resolves a club takes a 
       };
       for (const name of ['get_next_fixture']) {
         expect(team(name)?.pattern, name).toBeUndefined();
-        expect(team(name)?.maxLength, name).toBe(40);
+        expect(team(name)?.maxLength, name).toBe(100);
         expect(team(name)?.minLength, name).toBe(1);
       }
       expect(team('get_market_signal')?.pattern).toBe('^[A-Za-z]{3}$');

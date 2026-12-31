@@ -133,7 +133,9 @@ describe('get_next_fixture off the bundle (0.11 2.1c)', () => {
     expect(clubArg.safeParse('Arsenal').success).toBe(true);
     expect(clubArg.safeParse('O&M').success).toBe(true);
     expect(clubArg.safeParse('ARS').success).toBe(true);
-    expect(clubArg.safeParse('x'.repeat(41)).success).toBe(false);
+    // As long as a team's own name can be, and no longer.
+    expect(clubArg.safeParse('x'.repeat(100)).success).toBe(true);
+    expect(clubArg.safeParse('x'.repeat(101)).success).toBe(false);
     expect(clubArg.safeParse('').success).toBe(false);
     expect(clubArg.safeParse('Ars\u0007enal').success).toBe(false);
     expect(teamArg.safeParse('Arsenal').success).toBe(false);
@@ -247,6 +249,22 @@ describe('get_match off the bundle (0.11 2.1c)', () => {
     expect(two.text).toContain('Vancouver FC');
     strict('get_next_fixture', two.data);
     expect((await ask('VAN')).data).toMatchObject({ fixture: { id: '71' }, team: { id: 'espn:9727' } });
+  });
+
+  it('a long full name is that club, never the shorter-named one it starts with: the argument and CLAUDINHO_TEAM', async () => {
+    const names = ['Club Deportivo Universidad de Costa Rica Norte', 'Club Deportivo Universidad de Costa Rica'];
+    const listed = names.map((displayName, i) => ({ id: `900${i + 1}`, abbreviation: `UC${i}`, displayName }));
+    const ask = (args: { team?: string }) =>
+      toolGetNextFixture({ ...args, now: NOW, competition: 'concacaf.champions', adapter: feed('concacaf.champions', { events: [{ id: '72', date: '2026-10-14T02:00:00Z', home: { id: '9001', abbr: 'UC0', name: names[0]! }, away: CHE }], standings: NO_TABLE, listed }).adapter });
+    expect((await ask({ team: names[0] })).data).toMatchObject({ team: { id: 'espn:9001' }, fixture: { id: '72' } });
+    const before = process.env.CLAUDINHO_TEAM;
+    process.env.CLAUDINHO_TEAM = names[0];
+    try {
+      expect((await ask({})).data).toMatchObject({ team: { id: 'espn:9001' }, fixture: { id: '72' } });
+    } finally {
+      if (before === undefined) delete process.env.CLAUDINHO_TEAM;
+      else process.env.CLAUDINHO_TEAM = before;
+    }
   });
 
   it('the handlers never carry a raw argument into an answer: the query get_next_fixture names is the bounded label (review round 3)', async () => {

@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EspnAdapter, type ProviderAdapter, SUPPORTED } from '@claudinho/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cmdFollow, InputError } from '../src/commands';
+import { cmdFollow, cmdNext, InputError } from '../src/commands';
 import { resolveConfig } from '../src/config';
 import { makeT } from '../src/i18n';
 import { namedFeed } from '../../core/test/named-feed';
@@ -236,6 +236,30 @@ describe('the pin', () => {
     expect(read().team).toEqual({ id: 'espn:9001', code: 'UNI', name: LONG.name });
     // The next invocation reads the pin whole: the edge sees it.
     expect(resolveConfig({})).toMatchObject({ pin: { id: 'espn:9001', name: LONG.name } });
+  });
+
+  it('a long full name typed whole is that club, never the shorter-named one it starts with: `follow`, `next`, CLAUDINHO_TEAM', async () => {
+    const NORTE: Side = { id: '9001', abbr: 'UNO', name: 'Club Deportivo Universidad de Costa Rica Norte' };
+    const PLAIN: Side = { id: '9002', abbr: 'UCR', name: 'Club Deportivo Universidad de Costa Rica' };
+    const cup = (sides: Side[]) => feed('concacaf.champions', {
+      events: [{ id: '72', date: '2026-10-14T02:00:00Z', home: sides[0]!, away: AMERICA }],
+      standings: NO_TABLE,
+      season: { year: 2026, displayName: '2026 Concacaf Champions Cup', startDate: '2026-02-01T05:00Z', endDate: '2026-12-31T04:59Z' },
+      listed: sides.map((s) => ({ id: s.id!, abbreviation: s.abbr, displayName: s.name })),
+    }).adapter;
+    await cmdFollow('concacaf-champions-cup', { team: NORTE.name }, ctxOf(cup([NORTE, PLAIN])));
+    expect(read().team).toEqual({ id: 'espn:9001', code: 'UNO', name: NORTE.name });
+    const next = async (args: string[], sides: Side[]) => {
+      writes = [];
+      await cmdNext(args[0], ctxOf(cup(sides), { json: true }));
+      return JSON.parse(text()) as { fixture: { id: string } | null; team: unknown };
+    };
+    expect(await next([NORTE.name], [NORTE, PLAIN])).toMatchObject({ fixture: { id: '72' } });
+    process.env.CLAUDINHO_TEAM = NORTE.name;
+    expect(await next([], [NORTE, PLAIN])).toMatchObject({ fixture: { id: '72' } });
+    delete process.env.CLAUDINHO_TEAM;
+    // A name nobody has is said back whole: cut, the sentence would deny a club that is there.
+    await expect(cmdFollow('concacaf-champions-cup', { team: NORTE.name }, ctxOf(cup([PLAIN])))).rejects.toThrow(NORTE.name);
   });
 
   it('`follow world-cup --team Mexico` stores { code, name } with no id, offline', async () => {

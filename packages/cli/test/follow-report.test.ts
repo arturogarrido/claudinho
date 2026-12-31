@@ -387,11 +387,11 @@ describe('the text says every source the JSON names (the fourth reader\'s round-
 
   it('`sources.team` is bounded as a label; an EMPTY CLAUDINHO_TEAM is absent (the pin is the team in effect)', async () => {
     await cmdFollow('world-cup', { team: 'Spain' }, ctxOf());
-    process.env.CLAUDINHO_TEAM = 'x'.repeat(100);
+    process.env.CLAUDINHO_TEAM = 'x'.repeat(160);
     writes = [];
     await cmdFollow(undefined, {}, ctxOf({ json: true }));
     const j = JSON.parse(text());
-    expect(j.sources.team.length).toBeLessThanOrEqual(40);
+    expect(j.sources.team).toBe('x'.repeat(100));
     process.env.CLAUDINHO_TEAM = '';
     writes = [];
     await cmdFollow(undefined, {}, ctxOf({ json: true }));
