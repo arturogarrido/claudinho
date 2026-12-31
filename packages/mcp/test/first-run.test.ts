@@ -78,6 +78,7 @@ describe('a tool with nothing chosen', () => {
     ['get_live', {}, { degraded: false, source: null, count: 0, truncated: false, matches: [] }],
     ['get_match', { id: '760415' }, { match: null, source: null }],
     ['get_next_fixture', { team: 'Arsenal' }, { team: 'Arsenal', fixture: null, degraded: false, source: null }],
+    ['get_next_fixture', { team: ' Arsenal  ' }, { team: 'Arsenal', fixture: null, degraded: false, source: null }],
     ['get_next_fixture', { team: LONG_TEAM }, { team: LONG_TEAM, fixture: null, degraded: false, source: null }],
     ['get_standings', {}, { degraded: false, source: null, tables: [] }],
     ['get_bracket', {}, { view: null }],

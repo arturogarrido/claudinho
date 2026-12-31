@@ -360,8 +360,12 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
     const wrongId = cup({ id: '219', abbreviation: 'GAM', displayName: 'Gamma Town' });
     expect(await getNextFixtureForTeam(wrongId.adapter, 'Gamma', NOW)).toMatchObject({ team: { name: 'Gamma Town' }, fixture: { id: '42' } });
     // But never under a name the lists give another club: the code asked is Portmore's, and so are the labels saved.
-    const swapped = champions({ events: [{ id: '49', date: '2027-01-05T02:00Z', home: { id: '8671', abbreviation: 'OLI', displayName: 'Club Deportivo Olimpia' }, away: { id: '7249', abbreviation: 'MAR', displayName: 'Club Deportivo Marath\u00f3n' } }] });
-    expect((await getNextFixtureForTeam(swapped.adapter, 'PORT', NOW)).team).toMatchObject({ id: 'espn:8671', code: 'PORT', name: 'Portmore Utd' });
+    for (const displayName of ['Club Deportivo Olimpia', 'CLUB DEPORTIVO OLIMPIA']) {
+      const swapped = champions({ events: [{ id: '49', date: '2027-01-05T02:00Z', home: { id: '8671', abbreviation: 'OLI', displayName }, away: { id: '7249', abbreviation: 'MAR', displayName: 'Club Deportivo Marath\u00f3n' } }] });
+      expect((await getNextFixtureForTeam(swapped.adapter, 'PORT', NOW)).team).toMatchObject({ id: 'espn:8671', code: 'PORT', name: 'Portmore Utd' });
+      // And the code of the club whose name it carries is that club's, once: never a question between the two copies.
+      expect((await getNextFixtureForTeam(swapped.adapter, 'OLI', NOW)).team).toMatchObject({ id: 'espn:884', code: 'OLI' });
+    }
     // A list that gives the same club that name under another code changes nothing: it is answered as its match has it.
     const recoded = list('concacaf.champions', [{ ...AMERICA, abbreviation: 'AME' }, TOLUCA]);
     expect((await getNextFixtureForTeam(cup(AMERICA, { '': recoded, 2027: recoded }).adapter, 'Club Am', NOW)).team).toMatchObject({ id: 'espn:227', code: 'CAM' });
