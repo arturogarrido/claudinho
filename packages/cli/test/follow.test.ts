@@ -281,8 +281,29 @@ describe('the pin', () => {
       delete process.env.CLAUDINHO_TEAM;
       expect(read().team).toMatchObject({ id: 'espn:18966' });
     }
+    // Spaces before a name are no part of it, in what is read and in what is said: `Van` alone is one club's code.
+    const vancouvers = cup([{ id: '9727', abbr: 'VAN', name: 'Vancouver Whitecaps' }, { id: '131583', abbr: 'VFC', name: 'Vancouver FC' }]);
+    const padded = `${' '.repeat(97)}Vancouver`;
+    await expect(cmdFollow('concacaf-champions-cup', { team: padded }, ctxOf(vancouvers))).rejects.toThrow(/^"Vancouver" is ambiguous/);
+    writes = [];
+    await cmdNext(padded, ctxOf(vancouvers));
+    expect(text()).toContain('"Vancouver" is ambiguous');
+    expect(text()).not.toMatch(/\bVan\b/);
     // A name nobody has is said back whole: cut, the sentence would deny a club that is there.
     await expect(cmdFollow('concacaf-champions-cup', { team: NORTE.name }, ctxOf(cup([PLAIN])))).rejects.toThrow(NORTE.name);
+  });
+
+  it('on the World Cup too a name wider than a team\'s own can be is refused, by every command that takes one', async () => {
+    const cup = () => ctxOf(feed('fifa.world', {}).adapter, { competition: 'world-cup' });
+    for (const typed of [`Mex${' '.repeat(95)}ico`, `Mexico${'1'.repeat(95)}`]) {
+      await expect(cmdNext(typed, cup())).rejects.toThrow(/No team found/);
+      await expect(cmdMarkets('next', typed, cup())).rejects.toThrow(/No team found/);
+      await expect(cmdFollow('world-cup', { team: typed }, cup())).rejects.toThrow(/follow/);
+      process.env.CLAUDINHO_TEAM = typed;
+      await expect(cmdNext(undefined, cup())).rejects.toThrow(/CLAUDINHO_TEAM/);
+      delete process.env.CLAUDINHO_TEAM;
+    }
+    expect(existsSync(configFile)).toBe(false);
   });
 
   it('`follow world-cup --team Mexico` stores { code, name } with no id, offline', async () => {

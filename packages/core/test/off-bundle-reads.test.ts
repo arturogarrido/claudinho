@@ -589,6 +589,18 @@ describe('a tool argument asked as a label (0.11 2.1c, review round 3)', () => {
       expect(isHumanLabel(bad), JSON.stringify(bad)).toBe(false);
     }
   });
+
+  it('what isHumanLabel accepts, humanLabel gives back whole: its readers check a value, then read it', async () => {
+    const { humanLabel, isHumanLabel } = await import('../src/trust/roles');
+    for (const pad of [0, 1, 4, 5, 6, 8, 95]) {
+      for (const [name, columns] of [['LAFC', 8], ['Marcus Tavernier', 100]] as const) {
+        const value = `${' '.repeat(pad)}${name}`;
+        // Columns are counted from the start of the value, spaces included, as `humanLabel` counts them.
+        expect(isHumanLabel(value, columns), `${pad} ${name}`).toBe(pad + name.length <= columns);
+        expect(humanLabel(value, columns) === name, `${pad} ${name}`).toBe(pad + name.length <= columns);
+      }
+    }
+  });
 });
 
 describe('bracket off the bundle: a capability with three values (0.11 2.1c)', () => {

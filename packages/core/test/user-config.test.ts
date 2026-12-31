@@ -58,6 +58,15 @@ describe('the path', () => {
 });
 
 describe('the read', () => {
+  it('a pin written by hand with spaces that push its code past its bound is dropped, never read as the start of it (`LA` is another club)', () => {
+    const pinned = (code: string) => {
+      const r = readUserConfig(write('spaced.json', JSON.stringify({ ...valid, team: { id: 'espn:18966', code, name: 'LAFC' } })));
+      return r.kind === 'read' ? (r.config.team ?? null) : r;
+    };
+    expect(pinned('    LAFC')).toEqual({ id: 'espn:18966', code: 'LAFC', name: 'LAFC' });
+    for (const spaces of [6, 8, 40]) expect(pinned(`${' '.repeat(spaces)}LAFC`), String(spaces)).toBeNull();
+  });
+
   it('a valid file: the competition and the pin', () => {
     const r = readUserConfig(write('valid.json', JSON.stringify(valid)));
     expect(r).toEqual({ kind: 'read', config: valid });

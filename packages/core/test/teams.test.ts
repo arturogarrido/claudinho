@@ -62,6 +62,13 @@ describe('lookupTeam', () => {
     }
   });
 
+  it('a name wider than a team\'s own can be is no team, spaces at its ends aside', () => {
+    for (const wide of [`Mex${' '.repeat(95)}ico`, `Mexico${'1'.repeat(95)}`, `S${' '.repeat(5000)}pain`]) {
+      expect(lookupTeam(wide), wide.slice(0, 8)).toMatchObject({ query: wide, team: null, matches: [] });
+    }
+    for (const padded of [`${' '.repeat(5000)}Mexico${' '.repeat(5000)}`, `Mexico${'1'.repeat(94)}`]) expect(lookupTeam(padded).team?.code).toBe('MEX');
+  });
+
   it('carries the group and flag on a resolved team', () => {
     const r = lookupTeam('Brazil');
     expect(r.team).toMatchObject({ code: 'BRA', flag: '🇧🇷', group: 'C' });

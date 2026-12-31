@@ -19,6 +19,7 @@ import {
   flag,
   GAMMA_ID,
   humanLabel,
+  isTypedTeam,
   typedTeam,
   incomplete,
   MAX_LABEL_COLUMNS,
@@ -161,6 +162,11 @@ describe('property: a human label carries nothing invisible and no emoji', () =>
       expect(typedTeam(typed), JSON.stringify(typed.slice(0, 8))).toBe('');
     }
     for (const nothing of ['', '   ', '\u200b', '\u26bd', undefined, null, 7, {}]) expect(typedTeam(nothing)).toBe('');
+    // Asked as a question (a tool's argument): the same spaces aside, and nothing else to repair, at an end either.
+    for (const typed of [whole, `${' '.repeat(5000)}${whole}${' '.repeat(5000)}`]) expect(isTypedTeam(typed)).toBe(true);
+    for (const typed of ['', '   ', `${whole}c`, `LA${' '.repeat(99)}FC`, `LA${' '.repeat(5000)}FC`, '\tLAFC', 'LAFC \n', '\ufeff LAFC', 'LAFC\u00a0\u200b']) {
+      expect(isTypedTeam(typed), JSON.stringify(typed.slice(0, 8))).toBe(false);
+    }
   });
 
   it('is TOTAL and IDEMPOTENT over anything JSON can hold', () => {
