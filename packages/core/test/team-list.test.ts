@@ -336,6 +336,10 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
     const renamed = list('concacaf.champions', [{ id: '9727', abbreviation: 'WFC', displayName: 'Whitecaps FC' }, { id: '131583', abbreviation: 'VFC', displayName: 'Vancouver FC' }, TOLUCA]);
     const two = await getNextFixtureForTeam(cup(CAPS, { '': renamed, 2027: renamed }).adapter, 'Vancouver', NOW);
     expect(two.candidates?.map((t) => t.id).sort()).toEqual(['espn:131583', 'espn:9727']);
+    // Also when the list's own spelling of the club ahead matches: it is named as its match spells it.
+    const both = list('concacaf.champions', [{ id: '9727', abbreviation: 'VCA', displayName: 'Vancouver Caps' }, { id: '131583', abbreviation: 'VFC', displayName: 'Vancouver FC' }, TOLUCA]);
+    const named = await getNextFixtureForTeam(cup(CAPS, { '': both, 2027: both }).adapter, 'Vancouver', NOW);
+    expect(named.candidates?.map((t) => t.name).sort()).toEqual(['Vancouver FC', 'Vancouver Whitecaps']);
     expect([two.fixture, two.team]).toEqual([undefined, undefined]);
     // The same where the table is empty.
     const league = nations({ standings: { children: [] }, lists: { '': list('concacaf.nations.league', [{ ...CUBA, abbreviation: 'CUA', displayName: 'Kuba' }, HAITI]), 2026: list('concacaf.nations.league', [HAITI]) }, events: [{ id: '43', date: '2027-01-05T02:00Z', home: CUBA, away: HAITI }] });
@@ -358,6 +362,17 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
     // It is no proof: lists that hold nobody still prove nothing.
     const EMPTY = list('concacaf.champions', []);
     expect(await getNextFixtureForTeam(cup(AMERICA, { '': EMPTY, 2027: EMPTY }).adapter, 'Club Am', NOW)).toMatchObject({ rosterIncomplete: true });
+  });
+
+  it('a table not read whole that spells the club a third way does not name it: the saved team keeps the name that was typed', async () => {
+    const partial = table([{ ...CUBA, displayName: 'Republic of Cuba' }, HAITI]);
+    (partial.children[0]!.standings.entries as unknown[]).push({ team: { displayName: '' }, stats: [] });
+    const LATER = { id: '46', date: '2027-01-08T02:00Z', home: CUBA, away: HAITI };
+    const lists = { '': list('concacaf.nations.league', [CUBA, HAITI]), 2026: list('concacaf.nations.league', [CUBA, HAITI]) };
+    const saved = await getNextFixtureForTeam(nations({ standings: partial, lists, events: [LATER] }).adapter, 'Cuba', NOW);
+    expect(saved).toMatchObject({ team: { id: 'espn:209', name: 'Cuba' }, fixture: { id: '46' } });
+    const then = nations({ standings: partial, lists, events: [{ id: '45', date: '2027-01-05T02:00Z', home: { ...CUBA, id: undefined }, away: HAITI }, LATER] });
+    expect((await nextFixtureForPin(then.adapter, saved.team!, NOW)).fixture?.id).toBe('45');
   });
 
   it('a throttle on the lists after a match: the full roster is not known, and nothing more is asked inside its window', async () => {
