@@ -3,7 +3,7 @@
  * Libertadores clubs are both `CAR`), so one hit by code resolves only against
  * a roster that was read whole. With a table asked for and not read whole, the
  * other club may be the refused row, or a club with no match in the span: the
- * answer is "not known" (`unresolved`, which `next` answers as degraded), never
+ * answer is "not known" (`unresolved`, which `next` answers as `rosterIncomplete`), never
  * a silent pick. A NAME still resolves on one hit. A competition with no table
  * has its team lists for a roster: until they were read whole, a code the
  * schedule holds once is not known to be one club's either.

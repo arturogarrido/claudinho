@@ -2,7 +2,8 @@
  * `claudinho follow` (0.11 · 2.5b, D2): the one writer of the config file.
  * `follow <alias|slug> [--team <query>]` resolves the competition as the flag
  * does and the team exactly as `next <query>` does (the bundle's nations
- * offline, no id; off it discovery, the roster and `resolveClub`, then the team lists after a miss), writes
+ * offline, no id; off it discovery, the roster and `resolveClub`, then the team lists for a
+ * name they do not settle), writes
  * `{ version, competition, team? }` atomically with 0600 ENFORCED (an existing
  * 0644 file included), and prints the choice as the mode line will show it.
  * `follow` alone prints the choice and its source, or why there is none;

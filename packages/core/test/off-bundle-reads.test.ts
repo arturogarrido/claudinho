@@ -199,7 +199,7 @@ describe('the roster and the resolver (0.11 2.1c)', () => {
     expect(roster.teams.map((t) => t.id).sort()).toEqual(['espn:7001', 'espn:7002']);
   });
 
-  it('a competition with no table has no roster: nothing asked for was read, so it is never complete', async () => {
+  it('a competition with no table gives no roster from a table: nothing asked for was read, so it is never complete', async () => {
     const roster = await rosterFor(feed('concacaf.champions', { standings: NO_TABLE }).adapter);
     expect(roster).toMatchObject({ complete: false, tableAsked: false });
     expect(roster.teams).toEqual([]);
@@ -281,6 +281,7 @@ describe('the roster and the resolver (0.11 2.1c)', () => {
     // A club that lacks an id in the schedule cannot be resolved by identity: unresolved, not unknown.
     const idless = { ...fixture, away: { code: 'EVE', name: 'Everton', flag: '🏳️' } };
     expect(resolveClub('Everton', { teams: [], complete: false, tableAsked: false }, [idless as never]).outcome).toBe('unresolved');
+    expect(resolveClub('Evert', { teams: [], complete: false, tableAsked: false }, [idless as never])).toEqual({ outcome: 'unresolved', idless: [idless.away], unproven: idless.away });
   });
 });
 
@@ -457,7 +458,7 @@ describe('next <club> off the bundle (0.11 2.1c)', () => {
     expect(r.unknownTeam).toBeUndefined();
   });
 
-  it('one discovery per command: the roster of a no-table competition and the fixture come from the same month requests', async () => {
+  it('one discovery per command: with no table, the club named exactly and its fixture come from the same month requests', async () => {
     const f = feed('concacaf.champions', {
       events: [{ id: '30', date: '2026-10-14T02:00Z', home: { id: '8001', abbr: 'TOL', name: 'Toluca' }, away: { id: '8002', abbr: 'LAFC', name: 'Los Angeles FC' } }],
       standings: NO_TABLE,
