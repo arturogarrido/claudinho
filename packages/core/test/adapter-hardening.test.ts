@@ -273,6 +273,7 @@ describe('standings scope and fallback compatibility', () => {
 
     const custom = new EspnAdapter({
       baseUrl: 'https://example.test/custom-competition',
+      competition: 'custom.competition',
       expectedStandingsGroups: ['A'],
     });
     expect(custom.expectedStandingsGroups).toEqual(['A']);
@@ -282,6 +283,7 @@ describe('standings scope and fallback compatibility', () => {
   it('never gives a custom base World Cup teams merely because its expected group is A', async () => {
     const custom = new EspnAdapter({
       baseUrl: 'https://example.test/custom-competition',
+      competition: 'custom.competition',
       expectedStandingsGroups: ['A'],
       fetchImpl: namedFeed(async () => {
         throw new Error('down');

@@ -197,39 +197,36 @@ describe('a standings answer that is another league’s', () => {
   });
 });
 
-describe('an adapter told only a base URL', () => {
-  const on = (base: string) => {
-    const fetchImpl = (async (input: unknown) =>
-      new Response(JSON.stringify(String(input).includes('/standings') ? recorded('fifa.cwc') : scoreboard(of('fifa.cwc'))))) as unknown as typeof fetch;
-    return new EspnAdapter({ baseUrl: base, fetchImpl, now: () => NOW.getTime() });
-  };
-
-  it('reads the answers of the slug the base ends in', async () => {
-    expect((await on('https://example.test/soccer/fifa.cwc').fetchStandings()).length).toBeGreaterThan(0);
-    expect(await on('https://example.test/soccer/fifa.cwc').fetchByDate('2026-12-30')).toHaveLength(1);
-  });
-
-  it('where the base ends in no slug it reads none, not even of a league named as that end is', async () => {
-    for (const [base, name] of [
-      ['https://example.test/soccer/fifa.cwc/!', 'custom'],
-      ['https://example.test/soccer/v2', 'v2'],
-      ['https://example.test', 'custom'],
-      ['https://example.test', 'example.test'],
-    ] as const) {
-      const fetchImpl = (async (input: unknown) => {
-        const url = String(input);
-        if (url.includes('/standings')) return new Response(JSON.stringify({ ...recorded('fifa.cwc'), uid: 's:600~l:3951' }));
-        if (url.includes('/teams')) return new Response(JSON.stringify({ sports: [{ slug: 'soccer', leagues: [{ slug: name, teams: [] }] }] }));
-        return new Response(JSON.stringify(scoreboard([{ slug: name, season: SEASON }])));
-      }) as unknown as typeof fetch;
-      const at = () => new EspnAdapter({ baseUrl: base, fetchImpl, now: () => NOW.getTime() });
-      await refusal(at().fetchStandings());
-      await refusal(at().fetchByDate('2026-12-30'));
-      await refusal(at().fetchTeams());
+describe('the competition an adapter is told', () => {
+  it('is never guessed from an address: a base URL with none stated beside it is refused at construction', () => {
+    for (const baseUrl of ['https://example.test/soccer/eng.1', 'https://example.test/soccer/fifa.world', 'https://example.test', '']) {
+      expect(() => new EspnAdapter({ baseUrl }), baseUrl).toThrow(/`baseUrl` needs its `competition`/);
     }
+    expect(new EspnAdapter().competition).toBe('fifa.world');
   });
 
-  it('nor does a stated competition that is no slug: longer than a slug may be, or of another form', async () => {
+  it('is what a custom base reads the answers of, whatever the address ends in', async () => {
+    const answerOf = (url: string) => {
+      if (url.includes('/standings')) return recorded('fifa.cwc');
+      if (url.includes('/teams')) return { sports: [{ slug: 'soccer', leagues: [{ slug: 'fifa.cwc', teams: [] }] }] };
+      return scoreboard(of('fifa.cwc'));
+    };
+    const at = (competition: string) =>
+      new EspnAdapter({
+        baseUrl: 'https://example.test/soccer/eng.1',
+        competition,
+        fetchImpl: (async (input: unknown) => new Response(JSON.stringify(answerOf(String(input))))) as unknown as typeof fetch,
+        now: () => NOW.getTime(),
+      });
+    expect(await at('fifa.cwc').fetchByDate('2026-12-30')).toHaveLength(1);
+    expect(await at('fifa.cwc').fetchTeams()).toEqual([]);
+    expect((await at('fifa.cwc').fetchStandings()).length).toBeGreaterThan(0);
+    await refusal(at('eng.1').fetchByDate('2026-12-30'));
+    await refusal(at('eng.1').fetchTeams());
+    await refusal(at('eng.1').fetchStandings());
+  });
+
+  it('reads no answer when it is no slug: longer than a slug may be, or of another form', async () => {
     const long = `a.${'b'.repeat(63)}`;
     for (const [competition, reads] of [[long.slice(0, 64), true], [long, false], ['ENG.1', false], ['fifa', false]] as const) {
       const at = () => served(competition, { board: scoreboard([{ slug: competition, season: SEASON }]), standings: { ...recorded('fifa.cwc'), uid: 's:600~l:3951' } });
@@ -241,11 +238,6 @@ describe('an adapter told only a base URL', () => {
         await refusal(at().fetchStandings());
       }
     }
-  });
-
-  it('a raw slug at the end of the base is read like any raw slug', async () => {
-    const fetchImpl = (async () => new Response(JSON.stringify({ ...recorded('fifa.cwc'), uid: 's:600~l:3951' }))) as unknown as typeof fetch;
-    expect((await new EspnAdapter({ baseUrl: 'https://example.test/soccer/esp.copa_del_rey', fetchImpl }).fetchStandings()).length).toBeGreaterThan(0);
   });
 });
 

@@ -238,9 +238,26 @@ describe('the team list question: what `next` and `follow --team` ask after a mi
       expect(row(r)?.verdict).toBe('changed');
       expect(row(r)?.detail).toContain(said);
     }
+    // Its sports are judged first, all of them, so the order they come in changes nothing.
+    const own = { slug: 'soccer', leagues: [eng] };
+    const empty = { slug: 'soccer', leagues: [] };
+    const nba = { slug: 'basketball', leagues: [{ slug: 'nba', teams: [] }] };
+    for (const [sports, said] of [
+      [[own, empty], 'does not name one sport'],
+      [[empty, own], 'does not name one sport'],
+      [[nba, own], 'does not name one sport'],
+      [[], 'does not name one sport'],
+      [undefined, 'does not name one sport'],
+      [[null], 'names the sport nothing, not soccer'],
+      [[{ ...own, slug: 'basketball' }], 'names the sport "basketball", not soccer'],
+    ] as const) {
+      const r = await run(withList(() => json({ sports })));
+      expect(row(r)?.verdict).toBe('changed');
+      expect(row(r)?.detail).toContain(said);
+    }
     // Its own list, refused for another reason, is not said to be another's.
-    const own = await run(withList(() => json({ sports: [{ slug: 'soccer', leagues: [{ slug: 'eng.1', teams: 'nope' }] }] })));
-    expect(row(own)?.detail).not.toMatch(/names? (the|one) league/);
+    const whole = await run(withList(() => json({ sports: [{ slug: 'soccer', leagues: [{ slug: 'eng.1', teams: 'nope' }] }] })));
+    expect(row(whole)?.detail).not.toMatch(/names? (the|one) (league|sport)/);
   });
 
   it('a bad list beside one that could not be seen is still red, and the row names the list', async () => {

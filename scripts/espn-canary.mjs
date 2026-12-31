@@ -504,8 +504,8 @@ async function servedLists(core, competition, served, which) {
     }
     if (!Array.isArray(teams)) {
       // The adapter refuses another league's list; the row says whose it is.
-      const league = leagueProblem(competition, part.json?.sports?.[0]?.leagues);
-      return { problem: `the adapter refused what was served (${failure?.message ?? 'no reason given'})${league ? `: ${league}` : ''}${which(part)}` };
+      const whose = listProblem(competition, part.json?.sports);
+      return { problem: `the adapter refused what was served (${failure?.message ?? 'no reason given'})${whose ? `: ${whose}` : ''}${which(part)}` };
     }
     if (core.fetchMeta(teams)?.complete !== true) {
       return { problem: `the adapter could not read every team (${teams.length} read)${which(part)}` };
@@ -542,6 +542,13 @@ function leagueProblem(competition, leagues) {
   if (!Array.isArray(leagues) || leagues.length !== 1) return 'the response does not name one league';
   if (leagues[0]?.slug !== competition) return `the response names the league ${shown(leagues[0]?.slug)}, not ${competition}`;
   return undefined;
+}
+
+/** Why a team list's `sports` are not one soccer entry holding this competition's one league, or nothing. */
+function listProblem(competition, sports) {
+  if (!Array.isArray(sports) || sports.length !== 1) return 'the response does not name one sport';
+  if (sports[0]?.slug !== 'soccer') return `the response names the sport ${shown(sports[0]?.slug)}, not soccer`;
+  return leagueProblem(competition, sports[0].leagues);
 }
 
 /**

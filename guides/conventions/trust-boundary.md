@@ -14,7 +14,7 @@ Every answer states its league, and is read only when that league is the competi
 
 - A scoreboard and a team list hold exactly one league, and its `slug` must be the competition's. Two leagues are refused, whichever comes first.
 - A standings document states no slug. Its root `uid` must be `s:600~l:<n>`, n being the row's `leagueNumber` in the supported table (or the experimental extras' in `kinds.ts`). A raw slug has no written number: there, n must be a league's and no written competition's, and that it is the right one CANNOT be shown.
-- A name that is no slug (`custom`: an adapter given only a `baseUrl` whose path ends in none) is no competition: no answer is its own, a scoreboard and a team list included. A path that ends in something of a slug's form (`v2.0`) is a raw slug like any other.
+- A name that is no slug (`ENG.1`, `fifa`) is no competition: no answer is its own. An `EspnAdapter` given a `baseUrl` must be told its `competition` too, or its constructor throws: a competition is never guessed from an address.
 - Measured Dec 30, 2026: 140 answers of 20 leagues in seven request forms, empty days and empty months included, and two of each of 18 more slugs. Every one states its league, and a competition's two endpoints state the same number. `scripts/espn-canary.mjs` checks both daily, for the supported set.
 - The league an event or a child table repeats in its own `uid` is not read.
 - In a test, a fetch double's answers go through the wrapper in `packages/core/test/named-feed.ts`, which adds the league of the competition the request names; a test of this rule serves its bodies without it.

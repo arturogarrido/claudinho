@@ -77,33 +77,6 @@ export function competitionBase(slug: string): string {
 }
 
 /**
- * The competition a bare base URL serves: its last path segment, which is what
- * {@link competitionBase} put there. Only for an adapter constructed from a
- * `baseUrl` alone (tests, a custom host); anything that is not a flat slug
- * reads as `custom`, which is never the bundled competition, and so does a base
- * with no path: its host is no segment. The query and
- * fragment are cut by plain scans, not by the one expression `/[?#].*$/` they
- * were cut by, because its work grew with the square of the length on a base
- * holding many `?` or `#` before a line terminator (a code scanning alert); the
- * scans give its answers: the cut starts at the first `?` or `#` that no line
- * terminator follows, and there is no cut when each one has a terminator after it.
- */
-function competitionOfBase(baseUrl: string): string {
-  const lineEnd = Math.max(
-    baseUrl.lastIndexOf('\n'),
-    baseUrl.lastIndexOf('\r'),
-    baseUrl.lastIndexOf('\u2028'),
-    baseUrl.lastIndexOf('\u2029'),
-  );
-  const cut = baseUrl.slice(lineEnd + 1).search(/[?#]/);
-  const kept = cut < 0 ? baseUrl : baseUrl.slice(0, lineEnd + 1 + cut);
-  const authority = kept.indexOf('://');
-  const path = authority < 0 ? kept : kept.slice(authority + 3).split('/').slice(1).join('/');
-  const last = path.split('/').filter(Boolean).pop() ?? '';
-  return /^[a-zA-Z0-9._-]{1,64}$/.test(last) ? last : 'custom';
-}
-
-/**
  * Interactive commands must not hang for the old 15s default when the feed
  * black-holes. The requests of one window are sent together, so a window waits
  * one of these, not one per part; a command that chains two reads (`bracket`:
@@ -311,9 +284,9 @@ export interface EspnAdapterOptions {
    */
   competition?: string;
   /**
-   * Override the base URL (tests, a custom host). With no `competition` stated,
-   * the last segment of the base's path is the slug every answer must name: a
-   * base that ends in no slug must state `competition`, or reads no answer.
+   * Override the base URL (tests, a custom host). `competition` must then be
+   * stated too, or the constructor throws: every answer is compared with it,
+   * and an address does not say which competition it serves.
    */
   baseUrl?: string;
   fetchImpl?: typeof fetch;
@@ -379,9 +352,10 @@ export class EspnAdapter implements ProviderAdapter {
 
   constructor(private readonly opts: EspnAdapterOptions = {}) {
     this.clock = opts.now ?? (() => Date.now());
-    this.competition =
-      opts.competition ??
-      (opts.baseUrl === undefined ? DEFAULT_COMPETITION : competitionOfBase(opts.baseUrl));
+    if (opts.baseUrl !== undefined && opts.competition === undefined) {
+      throw new TypeError('EspnAdapter: a `baseUrl` needs its `competition` stated beside it');
+    }
+    this.competition = opts.competition ?? DEFAULT_COMPETITION;
     this.base = opts.baseUrl ?? competitionBase(this.competition);
     // By own property, like every written table (`standingsShapeOf`).
     this.standingsShape = standingsShapeOf(this.competition);

@@ -11,8 +11,8 @@
  *     (`LEAGUE_NUMBER`). For a slug with no written number the most that can be
  *     shown is that n is a league's and no written competition's.
  *
- * A name that is no slug (`custom`: an adapter told only a base URL whose path
- * ends in none) is no competition: no answer is its own, whatever league it names.
+ * A name that is no slug (`ENG.1`, `fifa`) is no competition: no answer is its
+ * own, whatever league it names.
  *
  * The league an event or a child table repeats in its own `uid` is not read:
  * the answer's is what the request is compared with.
