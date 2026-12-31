@@ -276,6 +276,12 @@ export type ClubResolution =
        * resolved by identity). Empty when it matched nothing.
        */
       idless: Team[];
+      /**
+       * The one team the query matched, only by its code or a part of its
+       * name, that is not known to be the only one. Absent when it matched
+       * nothing, or matched an exact name whose team has no id.
+       */
+      unproven?: Team;
     };
 
 /**
@@ -295,10 +301,10 @@ export type ClubResolution =
  * never be the answer: identity needs an id. Precedence as {@link lookupTeam}, with no alias table for clubs:
  * exact code (any case), exact name (normalized), then the name by prefix or
  * substring for a query of 3+ letters. One hit with an id resolves (one hit
- * by CODE or by a FUZZY name only when the roster was read whole and names
- * somebody, or no table exists, and when no team list that was asked for is
- * missing or partial: it is not known to be unique otherwise; an exact name
- * resolves anyway); two
+ * by CODE or by a FUZZY name only when what proves it unique was read whole
+ * and names somebody: the table, and any team list that was asked for; in a
+ * competition with no table, the lists. It is `unproven` otherwise; an exact
+ * name resolves anyway); two
  * or more are `ambiguous` (never a silent pick); none is `unknown` only when
  * the roster can prove it (`complete`, with somebody in it), and
  * `unresolved` otherwise.
@@ -340,16 +346,18 @@ export function resolveClub(query: string, roster: Roster, schedule: readonly Ma
   // whole: with a table asked for and not read whole, the other club may be
   // the row that was refused, or a club with no match in the span. Not
   // knowing is not a pick. An EXACT name is specific enough to answer. The
-  // same holds of a team list that was asked for and not read whole, table or
-  // none. (With no table and no list asked for, a code or name the schedule
-  // holds once is answered: the lists are read only after a miss.)
+  // same holds of a team list that was asked for and not read whole. With no
+  // table the lists are the roster: until they were read whole, the schedule
+  // alone holds the hit, and it proves nothing about who is not in it.
   // A roster with NOBODY in it, however whole (a season whose table and list
   // are not served yet), proves nothing either way: not that a hit is the only
   // one, nor that a name is no team's.
-  const complete = roster.complete && roster.teams.length > 0;
-  const unproven = (roster.tableAsked && !complete) || roster.listsWhole === false;
-  if (hit && !byExactName && unproven) {
-    return { outcome: 'unresolved', idless: hit.id === undefined ? [hit] : [] };
+  const somebody = roster.teams.length > 0;
+  const complete = roster.complete && somebody;
+  // (`complete` already asks the lists, when they were read: see `Roster`.)
+  const unique = roster.tableAsked ? complete : roster.listsWhole === true && somebody;
+  if (hit && !byExactName && !unique) {
+    return { outcome: 'unresolved', idless: hit.id === undefined ? [hit] : [], unproven: hit };
   }
   if (hit?.id !== undefined) return { outcome: 'resolved', team: hit };
   if (hit) return { outcome: 'unresolved', idless: [hit] };

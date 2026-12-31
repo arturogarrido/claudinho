@@ -34,7 +34,7 @@
  *                          team list, both read whole, and the fixtures over
  *                          discovery's span. The sentence names that evidence
  *                          (`rosterEvidence`), not the competition;
- *       `rosterIncomplete` the roster could not be read whole, and the name
+ *       `rosterIncomplete` the roster is not known whole, and the name
  *                          was not one that could be answered without it
  *                          (`query` names it); not an outage;
  *       `betweenEditions`  the read's edition ended before the day asked, and
@@ -96,7 +96,7 @@ export interface VerdictSource {
    * fixtures over discovery's span hold no team by the name asked for. A claim
    * about that evidence, not the competition. Never stated from a roster that
    * is not whole (a refused row, a missing table, a row with no id, a list that
-   * was not read whole): that is not knowing (`rosterIncomplete`).
+   * was not read whole), nor from a table and a list with nobody in them: that is not knowing (`rosterIncomplete`).
    */
   readonly unknownTeam?: boolean;
   /**
@@ -107,8 +107,8 @@ export interface VerdictSource {
    */
   readonly rosterEvidence?: 'table' | 'bundle';
   /**
-   * The competition's roster could not be read whole (a table or a team list
-   * missing or partial, a team with no id in a table or a fixture, no answer),
+   * The competition's roster is not known whole (a table or a team list
+   * missing or partial, nobody in either, a team with no id in a table or a fixture, no answer),
    * and the name could not be answered without it: no club matched, or only
    * one with no id, or only by a code or a fuzzy name the unread rest may
    * share. Not "no such team", and not an outage.

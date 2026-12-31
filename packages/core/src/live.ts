@@ -738,8 +738,8 @@ export interface NextFixtureResult {
   /** What `unknownTeam` rests on, which its sentence names (see `VerdictSource.rosterEvidence`). */
   rosterEvidence?: 'table' | 'bundle';
   /**
-   * Off the bundle: the roster could not be read whole (a table or a team list
-   * missing or partial, a team with no id in a table or a fixture, or no
+   * Off the bundle: the roster is not known whole (a table or a team list
+   * missing or partial, nobody in either, a team with no id in a table or a fixture, or no
    * answer), and the query matched no club, or only one with no id, or only by
    * a code or a fuzzy name that the unread rest may share. A replacement
    * verdict, not an outage: the provider answered.
@@ -845,10 +845,11 @@ function canBeNext(m: Match, now: Date): boolean {
  *      the competition and in neither its table nor its fixtures ahead. Then:
  *      `ambiguous` is the candidates and no fixture; `unknown` is a
  *      replacement verdict; `unresolved` with a table asked for (the table or
- *      a list not read whole, or a row with no id) is the `rosterIncomplete`
- *      verdict, and with no table it is the same verdict when the query
- *      matched a club the read cannot identify or a list was not read whole,
- *      else a club the read decides about, like a known one;
+ *      a list not read whole, both empty, or a row with no id) is the
+ *      `rosterIncomplete` verdict, and with no table it is the same verdict
+ *      when the query matched a club the read cannot identify, or cannot show
+ *      to be the only one (the lists hold nobody), or a list was not read
+ *      whole, else a club the read decides about, like a known one;
  *   4. the fixture: the club's earliest by kickoff that is not finished,
  *      cancelled or postponed (in play included, with its score), nor still
  *      scheduled hours after its kickoff (`canBeNext`), selected by
@@ -897,12 +898,13 @@ async function nextOffBundle(adapter: ProviderAdapter, asked: string, now: Date)
     return { ...read, unknownTeam: true, rosterEvidence: 'table' };
   }
   if (resolution.outcome === 'unresolved' && roster.tableAsked) {
-    // Not knowing is not "no such team": the roster could not be read whole.
+    // Not knowing is not "no such team": the roster is not known whole.
     // Nor is it an outage: the provider answered (its own verdict).
     return { ...read, rosterIncomplete: true };
   }
-  if (resolution.outcome === 'unresolved' && (resolution.idless.length > 0 || !listsWhole)) {
-    // No table, and the club was found with no id, or a list that could name it
+  if (resolution.outcome === 'unresolved' && (resolution.unproven || resolution.idless.length > 0 || !listsWhole)) {
+    // No table, and a club was matched that is not known to be the only one (the
+    // lists hold nobody), or was found with no id, or a list that could name it
     // was not read whole: "no fixture within the span" would be said of a team
     // nobody has identified. Not an outage either, as above.
     return { ...read, rosterIncomplete: true };

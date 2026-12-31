@@ -75,8 +75,9 @@ export const MATCH_ROUNDS: Readonly<Record<MatchRound, Stage>> = Object.freeze({
 
 /**
  * The round a value names at this stage, or undefined: one of the list, by own
- * property, and played at that very stage. The ONE rule, asked by the seal and
- * by both printers of a stage (a record nobody sealed prints its stage).
+ * property, and played at that very stage. The ONE rule, asked by the seal, by
+ * the bundled fixture's rebuild (`sanitizeBundledFixture`) and by both printers
+ * of a stage (a record nobody sealed prints its stage).
  */
 export function roundAt(stage: unknown, round: unknown): MatchRound | undefined {
   return typeof round === 'string' &&
