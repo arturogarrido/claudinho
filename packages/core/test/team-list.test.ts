@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { EspnAdapter } from '../src/adapters/espn';
 import { attachFetchMeta, fetchMeta } from '../src/adapters/meta';
-import { getNextFixtureForTeam, getScheduleAhead } from '../src/live';
+import { getNextFixtureForTeam, getScheduleAhead, nextFixtureForPin } from '../src/live';
 import { resolveClub, teamLists } from '../src/teams';
 import { MAX_LISTED_TEAMS, parseEspnTeams } from '../src/trust/espn';
 import { verdictNotice } from '../src/verdict';
@@ -340,6 +340,18 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
     // The same where the table is empty.
     const league = nations({ standings: { children: [] }, lists: { '': list('concacaf.nations.league', [{ ...CUBA, abbreviation: 'CUA', displayName: 'Kuba' }, HAITI]), 2026: list('concacaf.nations.league', [HAITI]) }, events: [{ id: '43', date: '2027-01-05T02:00Z', home: CUBA, away: HAITI }] });
     expect(await getNextFixtureForTeam(league.adapter, 'Cub', NOW)).toMatchObject({ team: { id: 'espn:209' }, fixture: { id: '43' } });
+    // It is answered under the fixtures' own code and name: a fixture that names the same club with no id is still its.
+    for (const later of ['STATUS_SCHEDULED', 'STATUS_POSTPONED']) {
+      const twice = champions({ events: [
+        { id: '45', date: '2027-01-05T02:00Z', home: { ...AMERICA, id: undefined }, away: TOLUCA },
+        { id: '46', date: '2027-01-08T02:00Z', home: AMERICA, away: HAITI, raw: { status: { type: { name: later, state: later === 'STATUS_SCHEDULED' ? 'pre' : 'post' } } } },
+      ] });
+      for (const query of ['Club Am', 'cam', 'América', 'AME', 'Club América']) {
+        const asked = await getNextFixtureForTeam(twice.adapter, query, NOW);
+        expect(asked, `${query} ${later}`).toMatchObject({ team: { id: 'espn:227', code: 'CAM', name: 'Club América' }, fixture: { id: '45' } });
+        expect((await nextFixtureForPin(twice.adapter, asked.team!, NOW)).fixture?.id, `${query} ${later}, saved`).toBe('45');
+      }
+    }
     // A side carrying another club's id keeps the match it was found by, as an exact name does: the id is all there is.
     const wrongId = cup({ id: '219', abbreviation: 'GAM', displayName: 'Gamma Town' });
     expect(await getNextFixtureForTeam(wrongId.adapter, 'Gamma', NOW)).toMatchObject({ team: { name: 'Gamma Town' }, fixture: { id: '42' } });
