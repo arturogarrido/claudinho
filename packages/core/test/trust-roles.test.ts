@@ -19,6 +19,7 @@ import {
   flag,
   GAMMA_ID,
   humanLabel,
+  typedTeam,
   incomplete,
   MAX_LABEL_COLUMNS,
   MAX_LABEL_INPUT_UNITS,
@@ -150,23 +151,16 @@ describe('property: a human label carries nothing invisible and no emoji', () =>
     for (const t of allTeams()) expect(humanLabel(t.name), t.code).toBe(t.name);
   });
 
-  it('spaces before a label take no column of it', () => {
+  it('a typed team is read whole or not at all: a part of a name can be another team\'s', () => {
     const whole = `${'a'.repeat(99)}b`;
-    for (const lead of [' ', '   ', '\t', '\u200b ', ' \u200b ']) {
-      expect(humanLabel(`${lead}${whole}`), JSON.stringify(lead)).toBe(whole);
-      expect(humanLabel(`${lead}abc d`, 5), JSON.stringify(lead)).toBe('abc d');
+    for (const typed of [whole, `  ${whole} `, `${' '.repeat(5000)}${whole}${' '.repeat(5000)}`, `\t${whole}\n`]) expect(typedTeam(typed)).toBe(whole);
+    expect(typedTeam('Ars\u200benal')).toBe('Arsenal'); // repaired, as any label
+    expect(typedTeam(`${'A'.repeat(98)}\u{10400}X`)).toBe(`${'A'.repeat(98)}\u{10400}X`);
+    // Wider than a name can be, or longer than what is read: nothing, never its start.
+    for (const typed of [`${whole}c`, `LA${' '.repeat(99)}FC`, `LA${' '.repeat(4000)}FC`, `LA${' '.repeat(5000)}FC`, `LA${'\u200b'.repeat(5000)}FC`, `${'\u200b'.repeat(4093)}Vancouver FC`, '\u6771'.repeat(51)]) {
+      expect(typedTeam(typed), JSON.stringify(typed.slice(0, 8))).toBe('');
     }
-    expect(humanLabel(`${whole}  `)).toBe(whole);
-    expect(humanLabel('   ')).toBe('');
-    // Cut by the bound on what is read, a label's end is unknown, and `Van` is another club's code: nothing, not a part.
-    for (const lead of [' ', '\u200b', ' \u200b']) {
-      const cut = lead.repeat(4096).slice(0, 4093);
-      expect(humanLabel(`${cut}Vancouver FC`), JSON.stringify(lead)).toBe('');
-      expect(humanLabel(`${cut.slice(12)}Vancouver FC`), JSON.stringify(lead)).toBe('Vancouver FC');
-    }
-    // One that filled its columns before that is cut there, as before.
-    expect(humanLabel('x'.repeat(5000))).toBe('x'.repeat(100));
-    expect(humanLabel(` \u200b${'x'.repeat(5000)}`)).toBe('x'.repeat(100));
+    for (const nothing of ['', '   ', '\u200b', '\u26bd', undefined, null, 7, {}]) expect(typedTeam(nothing)).toBe('');
   });
 
   it('is TOTAL and IDEMPOTENT over anything JSON can hold', () => {

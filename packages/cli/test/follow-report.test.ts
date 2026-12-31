@@ -387,11 +387,16 @@ describe('the text says every source the JSON names (the fourth reader\'s round-
 
   it('`sources.team` is bounded as a label; an EMPTY CLAUDINHO_TEAM is absent (the pin is the team in effect)', async () => {
     await cmdFollow('world-cup', { team: 'Spain' }, ctxOf());
+    process.env.CLAUDINHO_TEAM = `  ${'x'.repeat(100)}\u0007`;
+    writes = [];
+    await cmdFollow(undefined, {}, ctxOf({ json: true }));
+    expect(JSON.parse(text()).sources.team).toBe('x'.repeat(100));
+    // Wider than a name can be, it names no team, and the report says which value was refused, bounded.
     process.env.CLAUDINHO_TEAM = 'x'.repeat(160);
     writes = [];
     await cmdFollow(undefined, {}, ctxOf({ json: true }));
     const j = JSON.parse(text());
-    expect(j.sources.team).toBe('x'.repeat(100));
+    expect([j.sources, j.refused.team]).toEqual([undefined, 'x'.repeat(100)]);
     process.env.CLAUDINHO_TEAM = '';
     writes = [];
     await cmdFollow(undefined, {}, ctxOf({ json: true }));

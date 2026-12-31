@@ -268,6 +268,11 @@ describe('get_match off the bundle (0.11 2.1c)', () => {
     process.env.CLAUDINHO_TEAM = names[0];
     try {
       expect((await ask({})).data).toMatchObject({ team: { id: 'espn:9001' }, fixture: { id: '72' } });
+      // Wider than a name can be, it names no team: its start is the other club's name.
+      const wide = `${names[1]}${' '.repeat(99)}Norte`;
+      process.env.CLAUDINHO_TEAM = wide;
+      await expect(ask({})).rejects.toThrow(/CLAUDINHO_TEAM/);
+      await expect(ask({ team: wide })).rejects.toThrow(/team/);
     } finally {
       if (before === undefined) delete process.env.CLAUDINHO_TEAM;
       else process.env.CLAUDINHO_TEAM = before;

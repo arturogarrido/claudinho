@@ -359,6 +359,12 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
     // A side carrying another club's id keeps the match it was found by, as an exact name does: the id is all there is.
     const wrongId = cup({ id: '219', abbreviation: 'GAM', displayName: 'Gamma Town' });
     expect(await getNextFixtureForTeam(wrongId.adapter, 'Gamma', NOW)).toMatchObject({ team: { name: 'Gamma Town' }, fixture: { id: '42' } });
+    // But never under a name the lists give another club: the code asked is Portmore's, and so are the labels saved.
+    const swapped = champions({ events: [{ id: '49', date: '2027-01-05T02:00Z', home: { id: '8671', abbreviation: 'OLI', displayName: 'Club Deportivo Olimpia' }, away: { id: '7249', abbreviation: 'MAR', displayName: 'Club Deportivo Marath\u00f3n' } }] });
+    expect((await getNextFixtureForTeam(swapped.adapter, 'PORT', NOW)).team).toMatchObject({ id: 'espn:8671', code: 'PORT', name: 'Portmore Utd' });
+    // A list that gives the same club that name under another code changes nothing: it is answered as its match has it.
+    const recoded = list('concacaf.champions', [{ ...AMERICA, abbreviation: 'AME' }, TOLUCA]);
+    expect((await getNextFixtureForTeam(cup(AMERICA, { '': recoded, 2027: recoded }).adapter, 'Club Am', NOW)).team).toMatchObject({ id: 'espn:227', code: 'CAM' });
     // It is no proof: lists that hold nobody still prove nothing.
     const EMPTY = list('concacaf.champions', []);
     expect(await getNextFixtureForTeam(cup(AMERICA, { '': EMPTY, 2027: EMPTY }).adapter, 'Club Am', NOW)).toMatchObject({ rosterIncomplete: true });
@@ -429,6 +435,9 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
     const B: Side = { id: '8001', abbreviation: 'AAB', displayName: `${'A'.repeat(99)}B` };
     const A: Side = { id: '8002', abbreviation: 'AAA', displayName: 'A'.repeat(99) };
     expect(await ask(`  ${B.displayName} `, [B, A])).toMatchObject({ query: B.displayName, team: { id: 'espn:8001' }, fixture: { id: '71' } });
+    // Wider than a name can be, it is no name: nobody is found by its start.
+    const cut = await ask(`${PLAIN.displayName}${' '.repeat(99)}Norte`, [PLAIN]);
+    expect([cut.team, cut.fixture, cut.query]).toEqual([undefined, undefined, undefined]);
     // Not a club of the competition: the name said back is the one typed, not the cut one, which IS a club's.
     expect(await ask(NORTE.displayName, [PLAIN])).toMatchObject({ query: NORTE.displayName, horizon: { days: 14 } });
   });

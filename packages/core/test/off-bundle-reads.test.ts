@@ -389,12 +389,11 @@ describe('next <club> off the bundle (0.11 2.1c)', () => {
     expect(byName.fixture?.id).toBe('11');
   });
 
-  it('the query is bounded like a human label before it names anything', async () => {
-    const r = await getNextFixtureForTeam(feed('eng.1', { events: upcoming }).adapter, `${'x'.repeat(160)}\u0007`, NOW);
-    expect(r.unknownTeam).toBe(true);
-    expect(typeof r.query).toBe('string');
-    expect(r.query).toBe('x'.repeat(100));
-    expect(r.query).not.toContain('\u0007');
+  it('the query is read like a human label before it names anything, and not at all when it is wider than a name', async () => {
+    const ask = (query: string) => getNextFixtureForTeam(feed('eng.1', { events: upcoming }).adapter, query, NOW);
+    expect(await ask(`${'x'.repeat(100)}\u0007`)).toMatchObject({ unknownTeam: true, query: 'x'.repeat(100) });
+    const wide = await ask('x'.repeat(160));
+    expect([wide.unknownTeam, wide.query]).toEqual([true, undefined]);
   });
 
   it('"no team called" is asserted only after a WHOLE discovery: the refused record may be the club’s fixture (review round 5)', async () => {

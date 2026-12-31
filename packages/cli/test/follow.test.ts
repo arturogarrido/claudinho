@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EspnAdapter, type ProviderAdapter, SUPPORTED } from '@claudinho/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cmdFollow, cmdNext, InputError } from '../src/commands';
+import { cmdFollow, cmdMarkets, cmdNext, InputError } from '../src/commands';
 import { resolveConfig } from '../src/config';
 import { makeT } from '../src/i18n';
 import { namedFeed } from '../../core/test/named-feed';
@@ -266,10 +266,21 @@ describe('the pin', () => {
       await cmdFollow('concacaf-champions-cup', { team: ` ${first}` }, ctxOf(cup([sides[1]!, sides[0]!])));
       expect(read().team, `${first}, the other one ahead`).toEqual({ id: 'espn:9101', code: 'ONE', name: first });
     }
-    // Thousands of spaces before it leave only a part to read, and a part is no name: refused, and the saved team stays.
-    const saved = read().team;
-    await expect(cmdFollow('concacaf-champions-cup', { team: `${' '.repeat(4093)}TWO Town` }, ctxOf(cup([{ id: '9102', abbr: 'TWO', name: 'Two Rivers' }, PLAIN])))).rejects.toThrow();
-    expect(read().team).toEqual(saved);
+    // Thousands of spaces before it hide nothing of it; wider than a name can be, it is refused, never read by its
+    // start, and the saved team stays.
+    const LA: Side = { id: '187', abbr: 'LA', name: 'LA Galaxy' };
+    const LAFC: Side = { id: '18966', abbr: 'LAFC', name: 'LAFC' };
+    await cmdFollow('concacaf-champions-cup', { team: `${' '.repeat(4093)}LAFC` }, ctxOf(cup([LA, LAFC])));
+    expect(read().team).toEqual({ id: 'espn:18966', code: 'LAFC', name: 'LAFC' });
+    for (const typed of [`LA${' '.repeat(99)}FC`, `${' '.repeat(3995)}LA${' '.repeat(99)}FC`]) {
+      await expect(cmdFollow('concacaf-champions-cup', { team: typed }, ctxOf(cup([LA, LAFC])))).rejects.toThrow();
+      await expect(cmdNext(typed, ctxOf(cup([LA, LAFC])))).rejects.toThrow();
+      process.env.CLAUDINHO_TEAM = typed;
+      await expect(cmdNext(undefined, ctxOf(cup([LA, LAFC])))).rejects.toThrow(/CLAUDINHO_TEAM/);
+      await expect(cmdMarkets('next', typed, ctxOf(cup([LA, LAFC])))).rejects.toThrow();
+      delete process.env.CLAUDINHO_TEAM;
+      expect(read().team).toMatchObject({ id: 'espn:18966' });
+    }
     // A name nobody has is said back whole: cut, the sentence would deny a club that is there.
     await expect(cmdFollow('concacaf-champions-cup', { team: NORTE.name }, ctxOf(cup([PLAIN])))).rejects.toThrow(NORTE.name);
   });
