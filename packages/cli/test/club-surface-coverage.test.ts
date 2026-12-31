@@ -532,7 +532,7 @@ describe('club rendering — a round with its own name (`Match.round`)', () => {
 
   it('a cached match keeps it: a fixture ahead and a live record, and an older file without it reads as it did', async () => {
     const [ahead] = await NAMED().fetchByDate('2026-10-10');
-    const [live] = await NAMED('in').fetchLive();
+    const [live] = await NAMED('in').fetchByDate('2026-10-04');
     const file = (m: unknown) => JSON.parse(JSON.stringify(m)) as Match;
     expect(sealFixtures([file(ahead)], 'club').items).toEqual([ahead]);
     expect(sealFixtures([file(ahead)], 'club').items[0]).toMatchObject({ stage: 'QF', round: 'conference-semifinals' });

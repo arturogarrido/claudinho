@@ -57,7 +57,7 @@ const read = (p: unknown, key?: string) =>
     new EspnAdapter({ competition: 'usa.1', fetchImpl: namedFeed(async () => new Response(JSON.stringify(p))) }),
     key,
   );
-const keysOf = (r: { items: Array<{ group: string }> }) => r.items.map((t) => t.group);
+const keysOf = (r: { items: ReadonlyArray<{ group: string }> }) => r.items.map((t) => t.group);
 
 describe('the row writes the names down', () => {
   const others = SUPPORTED.filter((e) => e.slug !== ROW.slug);
@@ -155,7 +155,7 @@ describe('a written table that did not arrive is said', () => {
       const all = await read(p);
       expect(all.tables.map((t) => t.group)).toEqual([left]);
       expect(all).toMatchObject({ degraded: false, source: 'espn', incomplete: true });
-      expect(verdictQualifiers('en', all, 'standings').length).toBeGreaterThan(0);
+      expect(verdictQualifiers(all, 'en')).toHaveLength(1);
       expect(await read(p, missing)).toEqual({ tables: [], degraded: true });
       const one = await read(p, left);
       expect(one).toMatchObject({ degraded: false });
@@ -224,7 +224,7 @@ describe('nothing but the written names is read', () => {
   });
 
   it('without the names, no child is a table', () => {
-    const r = parseEspnStandings(recorded(), 'named', undefined, 'some.league', {});
+    const r = parseEspnStandings(recorded(), 'named', undefined, 'usa.1', {});
     expect(r.items).toEqual([]);
     expect(r.inventory).toBe('incomplete');
   });
