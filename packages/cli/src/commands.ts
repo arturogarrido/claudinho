@@ -1278,8 +1278,8 @@ export function cmdTeam(query: string | undefined, ctx: Ctx): void {
 export async function cmdTable(group: string | undefined, ctx: Ctx): Promise<void> {
   const { cfg, t } = ctx;
   precheck(cfg, t);
-  // A table KEY (a group letter, `A1`, `A-B`, `LEAGUE`); anything that is not
-  // one is refused before a request is made.
+  // A table KEY (a group letter, `A1`, `A-B`, `LEAGUE`, a written one); anything
+  // that is not one is refused before a request is made.
   const key = tableKeyOrThrow(group, t);
   // Authoritative, cumulative standings from the provider. Fails closed to a
   // degraded bundled roster only for a declared compatible scope; open-scope

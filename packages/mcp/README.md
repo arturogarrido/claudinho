@@ -145,7 +145,8 @@ Between two seasons, `get_today`, `get_live`, `get_next_fixture` and
 knockout tie (the Premier League, LALIGA), and `unsupported` for every other competition but the
 World Cup. `get_standings` answers `inapplicable` for a cup with no table (the Concacaf Champions Cup). A club has no `flag`. A match's `stage` is `REGULAR` for a league's season, `LEAGUE` for
 a cup's league phase, `GROUP` for a group match, `PO` for play-offs, `R32`, `R16`, `QF`, `SF`, `3P` or `F` for a
-knockout round, `FRIENDLY` for a friendly, or `OTHER`, with the provider's own words, when it sent any, in `stageLabel`.
+knockout round, `FRIENDLY` for a friendly, or `OTHER`, with the provider's own words, when it sent any, in `stageLabel`. Where a play-off round has a name of its own, `round`
+says which (`conference-semifinals` beside `QF`).
 
 **Markets.** `get_today` and `get_match` carry `marketComplete`, and
 `get_market_signal` carries `complete`. `false` means the

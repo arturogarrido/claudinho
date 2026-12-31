@@ -23,7 +23,7 @@
  * already-sealed Match returns it unchanged — is what makes the round trip safe.
  */
 import type { TeamKind } from '../kinds';
-import type { Match, MatchEvent, Stage, Status, Team } from '../types';
+import type { Match, MatchEvent, MatchRound, Stage, Status, Team } from '../types';
 import { type BoundedList, takeBounded } from './bounded';
 import { type ParseResult, definitiveNone, malformed, valid } from './result';
 import {
@@ -64,6 +64,28 @@ const STAGES = new Set<string>([
  * the same bound on the feed and the cache path, so the two agree.
  */
 export const STAGE_LABEL_COLUMNS = 40;
+/** Each round with a name of its own, and the one stage it is played at. */
+export const MATCH_ROUNDS: Readonly<Record<MatchRound, Stage>> = Object.freeze({
+  'wild-card': 'PO',
+  'round-one': 'R16',
+  'conference-semifinals': 'QF',
+  'conference-final': 'SF',
+  'mls-cup': 'F',
+});
+
+/**
+ * The round a value names at this stage, or undefined: one of the list, by own
+ * property, and played at that very stage. The ONE rule, asked by the seal and
+ * by both printers of a stage (a record nobody sealed prints its stage).
+ */
+export function roundAt(stage: unknown, round: unknown): MatchRound | undefined {
+  return typeof round === 'string' &&
+    Object.hasOwn(MATCH_ROUNDS, round) &&
+    MATCH_ROUNDS[round as MatchRound] === stage
+    ? (round as MatchRound)
+    : undefined;
+}
+
 const STATUSES = new Set<string>(['SCHEDULED', 'LIVE', 'HT', 'FT', 'POSTPONED', 'CANCELLED']);
 const EVENT_TYPES = new Set(['GOAL', 'OWN_GOAL', 'PEN', 'YELLOW', 'RED', 'SUB']);
 
@@ -72,6 +94,7 @@ export interface MatchParts {
   id?: unknown;
   stage?: unknown;
   stageLabel?: unknown;
+  round?: unknown;
   group?: unknown;
   kickoff?: unknown;
   venue?: unknown;
@@ -344,6 +367,8 @@ export function sealMatch(parts: MatchParts, opts: SealOptions = {}): ParseResul
   // an unreadable or empty one is dropped (the stage stays OTHER, unlabelled).
   const stageLabel =
     stage === 'OTHER' ? humanLabel(parts.stageLabel, STAGE_LABEL_COLUMNS) || undefined : undefined;
+  // A round's name belongs to its own stage: anything else is dropped, never the match.
+  const round = roundAt(stage, parts.round);
   const city = humanLabel(parts.city) || undefined;
   const country = humanLabel(parts.country) || undefined;
 
@@ -464,6 +489,7 @@ export function sealMatch(parts: MatchParts, opts: SealOptions = {}): ParseResul
   // this runs per fixture on a 150ms-budget path.
   const out = { id, stage } as Match;
   if (stageLabel) out.stageLabel = stageLabel;
+  if (round) out.round = round;
   if (group) out.group = group;
   out.kickoff = kickoff;
   out.venue = humanLabel(parts.venue);

@@ -102,7 +102,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /**
  * What a competition's tables are is written down in core (`STANDINGS_SHAPE`:
- * a league's one table, no table at all, or groups by default), and the canary
+ * a league's one table, tables known by their written names, no table at all, or
+ * groups by default), and the canary
  * checks the feed against it:
  *   - every competition that has tables must be read WHOLE by the product's
  *     own parser: a table or a row it refuses is red, and so is a payload it
@@ -610,8 +611,8 @@ function sentProblem(adapter, parts) {
 }
 
 /**
- * Every table in a standings payload, at any depth: a league has one, a cup one
- * per group, and some competitions nest groups under a phase. A node that is
+ * Every table in a standings payload, at any depth: a league has one or a few
+ * with names, a cup one per group, and some competitions nest groups under a phase. A node that is
  * not what a table tree is made of is reported, never skipped.
  */
 function collectTables(node, depth, tables) {

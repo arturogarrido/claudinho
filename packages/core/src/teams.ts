@@ -162,7 +162,8 @@ export interface Roster {
    * it, none is partial, every row's team carries an id, and the team lists,
    * when they were read, were read whole. Anything less is "not known", never
    * "no such team": the club behind a refused row cannot be ruled out, and a
-   * row with no id cannot be resolved by identity.
+   * row with no id cannot be resolved by identity. Of an EMPTY roster it says
+   * only that the read was whole: {@link resolveClub} takes no proof from it.
    */
   complete: boolean;
   /**
@@ -294,11 +295,13 @@ export type ClubResolution =
  * never be the answer: identity needs an id. Precedence as {@link lookupTeam}, with no alias table for clubs:
  * exact code (any case), exact name (normalized), then the name by prefix or
  * substring for a query of 3+ letters. One hit with an id resolves (one hit
- * by CODE or by a FUZZY name only when the roster was read whole, or no table
- * exists, and when no team list that was asked for is missing or partial: it
- * is not known to be unique otherwise; an exact name resolves anyway); two
+ * by CODE or by a FUZZY name only when the roster was read whole and names
+ * somebody, or no table exists, and when no team list that was asked for is
+ * missing or partial: it is not known to be unique otherwise; an exact name
+ * resolves anyway); two
  * or more are `ambiguous` (never a silent pick); none is `unknown` only when
- * the roster can prove it (`complete`), and `unresolved` otherwise.
+ * the roster can prove it (`complete`, with somebody in it), and
+ * `unresolved` otherwise.
  */
 export function resolveClub(query: string, roster: Roster, schedule: readonly Match[]): ClubResolution {
   const candidates: Team[] = [];
@@ -340,13 +343,17 @@ export function resolveClub(query: string, roster: Roster, schedule: readonly Ma
   // same holds of a team list that was asked for and not read whole, table or
   // none. (With no table and no list asked for, a code or name the schedule
   // holds once is answered: the lists are read only after a miss.)
-  const unproven = (roster.tableAsked && !roster.complete) || roster.listsWhole === false;
+  // A roster with NOBODY in it, however whole (a season whose table and list
+  // are not served yet), proves nothing either way: not that a hit is the only
+  // one, nor that a name is no team's.
+  const complete = roster.complete && roster.teams.length > 0;
+  const unproven = (roster.tableAsked && !complete) || roster.listsWhole === false;
   if (hit && !byExactName && unproven) {
     return { outcome: 'unresolved', idless: hit.id === undefined ? [hit] : [] };
   }
   if (hit?.id !== undefined) return { outcome: 'resolved', team: hit };
   if (hit) return { outcome: 'unresolved', idless: [hit] };
-  return roster.complete ? { outcome: 'unknown' } : { outcome: 'unresolved', idless: [] };
+  return complete ? { outcome: 'unknown' } : { outcome: 'unresolved', idless: [] };
 }
 
 /**

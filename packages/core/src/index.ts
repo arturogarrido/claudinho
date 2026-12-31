@@ -264,6 +264,7 @@ export {
   type BoundedList,
   type ParseResult,
   type Selection,
+  MATCH_ROUNDS,
   MAX_LABEL_COLUMNS,
   ambiguous,
   bounded,
@@ -317,7 +318,9 @@ export {
   selectionRefusal,
   selectionVerdict,
   STANDINGS_SHAPE,
+  STANDINGS_TABLES,
   standingsShapeOf,
+  standingsTablesOf,
   TEAM_KIND,
   teamKind,
 } from './competition';

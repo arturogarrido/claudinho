@@ -1,3 +1,4 @@
+import { roundAt } from './trust/match';
 import type { Match } from './types';
 
 /** Supported UI locales — same set as CLI/MCP `lang`. */
@@ -153,6 +154,11 @@ const EN = {
   'stage.regular': 'League',
   'stage.league': 'League phase',
   'stage.po': 'Play-offs',
+  'round.wild-card': 'Wild card',
+  'round.round-one': 'Round One',
+  'round.conference-semifinals': 'Conference semi-final',
+  'round.conference-final': 'Conference final',
+  'round.mls-cup': 'MLS Cup',
 };
 
 /**
@@ -279,6 +285,11 @@ const ES: Dict = {
   'stage.regular': 'Liga',
   'stage.league': 'Fase de liga',
   'stage.po': 'Play-offs',
+  'round.wild-card': 'Wild card',
+  'round.round-one': 'Primera ronda',
+  'round.conference-semifinals': 'Semifinal de conferencia',
+  'round.conference-final': 'Final de conferencia',
+  'round.mls-cup': 'MLS Cup',
 };
 
 const PT: Dict = {
@@ -398,6 +409,11 @@ const PT: Dict = {
   'stage.regular': 'Liga',
   'stage.league': 'Fase de liga',
   'stage.po': 'Play-offs',
+  'round.wild-card': 'Wild card',
+  'round.round-one': 'Primeira rodada',
+  'round.conference-semifinals': 'Semifinal de conferência',
+  'round.conference-final': 'Final de conferência',
+  'round.mls-cup': 'MLS Cup',
 };
 
 const FR: Dict = {
@@ -517,6 +533,11 @@ const FR: Dict = {
   'stage.regular': 'Championnat',
   'stage.league': 'Phase de ligue',
   'stage.po': 'Barrages',
+  'round.wild-card': 'Wild card',
+  'round.round-one': 'Premier tour',
+  'round.conference-semifinals': 'Demi-finale de conférence',
+  'round.conference-final': 'Finale de conférence',
+  'round.mls-cup': 'MLS Cup',
 };
 
 const CATALOGS: Record<Lang, Dict> = { en: EN, es: ES, pt: PT, fr: FR };
@@ -595,18 +616,20 @@ const STAGE_KEYS: Readonly<Record<string, string>> = Object.freeze({
 
 /**
  * Localized stage label, from the match (its stage, its group letter under the
- * group stage, and the words an OTHER stage carries). An `OTHER` stage prints
- * the provider's own words untranslated, or NOTHING when it carries none: a
+ * group stage, its round's own name, and the words an OTHER stage carries). An
+ * `OTHER` stage prints the provider's own words untranslated, or NOTHING when it carries none: a
  * caller that joins a stage into a line drops an empty one with its separator.
  * A bare stage (a bracket round, a `bracket <stage>` filter) is passed as
  * `{ stage }`.
  */
 export function stageLabelI18n(
   lang: string | undefined,
-  m: Pick<Match, 'stage' | 'group' | 'stageLabel'>,
+  m: Pick<Match, 'stage' | 'group' | 'stageLabel' | 'round'>,
 ): string {
   // A group letter belongs to the group stage (the seal drops one elsewhere).
   if (m.group && m.stage === 'GROUP') return t(lang, 'stage.group', { group: m.group });
+  const round = roundAt(m.stage, m.round);
+  if (round) return t(lang, `round.${round}`);
   if (m.stage === 'OTHER') return m.stageLabel ?? '';
   // OWN-property lookup: a stage typed by a reader can be any string.
   const key = Object.hasOwn(STAGE_KEYS, m.stage) ? STAGE_KEYS[m.stage] : undefined;

@@ -66,6 +66,7 @@ const MATCH_KEYS = [
   'id',
   'stage',
   'stageLabel',
+  'round',
   'kickoff',
   'venue',
   'home',
@@ -145,7 +146,7 @@ describe('property: allowlist — no undeclared key survives', () => {
   it('sanitizeMatchStrings emits only declared Match keys (teams included)', () => {
     // A group match, and a phase the grammar does not know, which carries the
     // provider's words (`stageLabel`, 0.11 · 2.4): every key either emits is declared.
-    for (const over of [{}, { stage: 'OTHER', stageLabel: 'Qualifying final', group: undefined }]) {
+    for (const over of [{}, { stage: 'OTHER', stageLabel: 'Qualifying final', group: undefined }, { stage: 'QF', round: 'conference-semifinals', group: undefined }]) {
       const clean = sanitizeMatchStrings({ ...goodMatch, ...over, ...injected } as Match);
       expect(clean).toBeDefined();
       expect(Object.keys(clean as Match).sort()).toEqual(
@@ -395,6 +396,8 @@ describe('property: every field is validated by runtime type and range', () => {
     // The provider's words beside an OTHER stage: a human label of 40 columns,
     // and only on OTHER (this match is a GROUP one, so it is dropped whole).
     stageLabel: [`Final${ESC}[31m`, 'a\nb', 'x'.repeat(80), 42, { toString: null }],
+    // One of a closed list, at its own stage (this match is a GROUP one, so any is dropped).
+    round: ['conference-semifinals', `mls-cup${ESC}`, 42, { toString: null }],
     kickoff: ['kickoff soon', `2026-06-11T19:00Z (${ESC}INJECTED)`, 42, null],
     venue: [`V${ESC}[2J`, 'a\nb'],
     home: [null, 'nope'],

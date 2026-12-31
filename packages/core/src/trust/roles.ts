@@ -62,6 +62,8 @@ export const MAX_LABEL_INPUT_UNITS = 4096;
 
 /** Display columns a label may occupy. Generous for any real team or venue name. */
 export const MAX_LABEL_COLUMNS = 100;
+/** Display columns of a standings table's label. */
+export const MAX_TABLE_LABEL_COLUMNS = 60;
 
 /**
  * Prose meant for a human: a team name, a venue, a city, a market outcome label.

@@ -1,7 +1,7 @@
 /**
  * What a competition IS, written down: which teams it fields (nations or
  * clubs), what kind of competition it is (a league, a cup, the friendly one),
- * a league's season name, its standings shape, its number at the provider. Facts of the competition, one
+ * a league's season name, its standings shape and the tables it names, its number at the provider. Facts of the competition, one
  * entry each, never inferred from a name, a slug or a payload.
  *
  * The supported sixteen are ONE table (`supported.ts`); every view below is
@@ -115,9 +115,11 @@ export function seasonSlugOf(competition: string | undefined): string | undefine
  *     competition, and only for one, that is an empty answer rather than an
  *     unreadable one. The canary checks the feed against it: the day it serves
  *     a table, that is a changed shape.
+ *   - `named`: several tables, each known by its written name
+ *     ({@link STANDINGS_TABLES}).
  * Read through {@link standingsShapeOf}, never by a bare index.
  */
-export const STANDINGS_SHAPE: Readonly<Record<string, 'league' | 'none'>> = SUPPORTED_TABLES.standingsShape;
+export const STANDINGS_SHAPE: Readonly<Record<string, 'league' | 'named' | 'none'>> = SUPPORTED_TABLES.standingsShape;
 
 /**
  * How a competition's standings payload is read: its written shape, or
@@ -129,6 +131,21 @@ export function standingsShapeOf(competition: string | undefined): StandingsShap
   return competition !== undefined && Object.hasOwn(STANDINGS_SHAPE, competition)
     ? (STANDINGS_SHAPE[competition] as StandingsShape)
     : 'groups';
+}
+
+/**
+ * The tables of a competition whose shape is `named` (the table's `tables`):
+ * the provider's exact name for each, to the key it is asked for by. Read
+ * through {@link standingsTablesOf}, never by a bare index.
+ */
+export const STANDINGS_TABLES: Readonly<Record<string, Readonly<Record<string, string>>>> =
+  SUPPORTED_TABLES.standingsTables;
+
+/** A competition's written tables, by own property; undefined when it names none. */
+export function standingsTablesOf(competition: string | undefined): Readonly<Record<string, string>> | undefined {
+  return competition !== undefined && Object.hasOwn(STANDINGS_TABLES, competition)
+    ? STANDINGS_TABLES[competition]
+    : undefined;
 }
 
 /**

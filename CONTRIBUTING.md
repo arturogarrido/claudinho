@@ -74,23 +74,25 @@ is the [`AGENTS.md`](AGENTS.md#conventions) "Conventions" bullet "The supported 
 
 1. **The row**: its ESPN slug, an alias (lower case, digits and hyphens, no dot), its name, the
    teams it fields (`nation` or `club`), its kind (`league` or `cup`), a league's season name where
-   it has one, its standings shape (`league`, `groups` or `none`), what `bracket` and `markets` are
+   it has one, its standings shape (`league`, `groups`, `named` with the exact names of its tables and their
+   keys, or `none`), what `bracket` and `markets` are
    for it (`offered`, `not-offered-yet`, `not-applicable`; a row may offer a bracket only for the
    bundled competition, whose knockout topology ships with the clients: the derivation refuses any
    other), how often it has an edition, and its `leagueNumber`: the number ESPN states for the
    league (`s:600~l:700` is 700), read from its scoreboard, also written in
    `packages/core/test/fixtures/leagues.json`.
 2. **The facts the tests spell per row**: its slug, alias and name in `supported.test.ts`, with the derived expectations the row joins there
-   (the standings shape when it is `league` or `none`, the season-slug map when the row has a season
+   (the standings shape when it is `league`, `named` or `none`, the season-slug map when the row has a season
    name, the no-bracket list when its bracket is `not-applicable`, the market list when its markets
    are `offered`); its accepted values, short forms and other names in `competition-names.test.ts` (a row with
    no short form or other name still gets its entry; omitting a row from the accepted values skips the cases
    for its spellings); its kind in `competition-kind.test.ts` (and its season slug there, when it has one); its standings shape in
-   `standings-tables.test.ts` when it is `league` or `none`, and for every row a standings payload
+   `standings-tables.test.ts` when it is `league`, `named` or `none`, and for every row a standings payload
    recorded from the real feed under `packages/core/test/fixtures/standings/<slug>.json`, with its entry
    in the list of the case that reads it there (the per-league list for a `league` shape, whatever the
    competition's kind; the lettered-groups list for lettered groups; for another shape, numbered groups
-   or groups under a league, read that file for the case that fits, or write one). A payload is opened only by a
+   or groups under a league, read that file for the case that fits, or write one; a `named` shape has its own
+   file, `named-tables.test.ts`, which holds its tables' names and reads its payload). A payload is opened only by a
    case that lists its slug: unlisted, it is never read; its slug in `espn-canary.test.ts`'s
    watched list (and its league-shape list, when its standings shape is `league`); and, for a `nation`
    row, its slug in `flags-generated.test.ts`'s list of nation competitions (a row left out is never

@@ -380,6 +380,32 @@ describe('what a discovery answer does to the slice', () => {
   });
 });
 
+describe('two seasons of one number (a league that changes its calendar can file both under one year)', () => {
+  // The season number is what tells two seasons apart here. When both state 2027, an incomplete answer keeps what it
+  // did not read, as within one season; what it can keep is bounded to fixtures still ahead, so none of the season
+  // that ended stays.
+  const DAY = 24 * HOUR;
+  const OLD = { year: 2027, label: '2027 MLS', endDate: at(-30 * DAY) };
+  const NEXT = { year: 2027, label: '2027-28 MLS', endDate: at(300 * DAY) };
+
+  it('nothing of the season that ended is kept, whole answer or not; nothing of the new one is lost', () => {
+    const ended = { index: [entry('2601', -30 * DAY), entry('2602', -(RELEVANT_BACK_MS + HOUR))], fixtures: [match('2601', -30 * DAY, 'FT')], season: OLD };
+    for (const complete of [true, false]) {
+      const d = applyDiscovery(ended, answer([match('2701', 5 * DAY), match('2702', 6 * DAY)], { season: NEXT, complete }), NOW);
+      expect(ids(d?.index), String(complete)).toEqual(['2701', '2702']);
+      expect(ids(d?.fixtures), String(complete)).toEqual(['2701', '2702']);
+      expect(d?.season, String(complete)).toEqual(NEXT);
+    }
+  });
+
+  it('an answer that lost a record keeps the new season\'s fixture it did not read', () => {
+    const held = { index: [entry('2701', 5 * DAY), entry('2702', 6 * DAY)], fixtures: [match('2701', 5 * DAY), match('2702', 6 * DAY)], season: NEXT };
+    const d = applyDiscovery(held, answer([match('2701', 5 * DAY)], { season: NEXT, complete: false, mentioned: ['2701'] }), NOW);
+    expect(ids(d?.index)).toEqual(['2701', '2702']);
+    expect(d?.complete).toBe(false);
+  });
+});
+
 describe('one reader', () => {
   it('no CLI source reads a field of the stored slice directly, except its display records', () => {
     // The slice is input. Everything in it but the display records is believed

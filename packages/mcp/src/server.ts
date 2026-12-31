@@ -167,6 +167,8 @@ const matchOut = z
     // The provider's own words for a phase the stage grammar does not know
     // (`stage: "OTHER"`), present only then. Declared: an agent is told the key exists.
     stageLabel: z.string().optional(),
+    // The round's own name, where it is not its stage's (`conference-semifinals` at `QF`); beside the stage, never instead of it.
+    round: z.string().optional(),
     group: z.string().nullable().optional(),
     kickoff: z.string().optional(),
     venue: z.string().optional(),

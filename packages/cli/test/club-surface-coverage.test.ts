@@ -17,7 +17,7 @@ import type { CliConfig } from '../src/config';
 import { described } from './config-of';
 import { makeT } from '../src/i18n';
 import { ambientView } from '../src/ambient';
-import { renderPrompt } from '../src/statusline';
+import { liveMatchesFromCache, renderPrompt, sealFixtures } from '../src/statusline';
 import { namedFeed } from '../../core/test/named-feed';
 
 /**
@@ -479,6 +479,67 @@ describe('club rendering — the stage grammar reaches the surfaces', () => {
     const m = parsedOut().match as Record<string, unknown>;
     expect(m.stage).toBe('OTHER');
     expect(m).not.toHaveProperty('stageLabel');
+  });
+});
+
+describe('club rendering — a round with its own name (`Match.round`)', () => {
+  // The adapter states the round: no competition's grammar does yet. The array is the adapter's own, with its account.
+  const NAMED = (state: 'pre' | 'in' = 'pre') => {
+    const a = feed('uefa.champions', [{ id: '800000023', date: state === 'in' ? '2026-10-04T14:00Z' : SAT, home: ARS, away: CHE, state }], 'quarterfinals', table([ARS, CHE]));
+    for (const method of ['fetchByDate', 'fetchLive', 'fetchWindow'] as const) {
+      const ask = (a[method] as (...args: unknown[]) => Promise<Match[]>).bind(a);
+      Object.assign(a, {
+        [method]: async (...args: unknown[]) => {
+          const read = await ask(...args);
+          for (const m of read) (m as { round?: string }).round = 'conference-semifinals';
+          return read;
+        },
+      });
+    }
+    return a;
+  };
+  const NAMES = [
+    ['en', 'Conference semi-final'],
+    ['es', 'Semifinal de conferencia'],
+    ['pt', 'Semifinal de conferência'],
+    ['fr', 'Demi-finale de conférence'],
+  ] as const;
+
+  it('`next` and `match` print its name, not the stage\'s, in four languages', async () => {
+    for (const [lang, name] of NAMES) {
+      writes = [];
+      await cmdNext('Arsenal', clubCtx(NAMED(), { lang }));
+      expect(text(), `next ${lang}`).toContain(name);
+      expect(text(), `next ${lang}`).not.toMatch(/Quarter-final|Cuartos|Quartas|Quarts/);
+      noLeak(text(), `round next ${lang}`);
+      writes = [];
+      await cmdMatch('800000023', clubCtx(NAMED(), { lang }));
+      expect(text(), `match ${lang}`).toContain(`${name} · Emirates Stadium, London`);
+      expect(text(), `match ${lang}`).not.toMatch(/Quarter-final|Cuartos|Quartas|Quarts/);
+    }
+  });
+
+  it('`--json` carries it beside the stage, untranslated', async () => {
+    await cmdMatch('800000023', clubCtx(NAMED(), { json: true, lang: 'es' }));
+    expect(parsedOut().match).toMatchObject({ stage: 'QF', round: 'conference-semifinals' });
+    writes = [];
+    await cmdNext('Arsenal', clubCtx(NAMED(), { json: true }));
+    expect(parsedOut().fixture).toMatchObject({ stage: 'QF', round: 'conference-semifinals' });
+    writes = [];
+    await cmdToday('2026-10-10', clubCtx(NAMED(), { json: true }));
+    expect((parsedOut().matches as unknown[])[0]).toMatchObject({ stage: 'QF', round: 'conference-semifinals' });
+  });
+
+  it('a cached match keeps it: a fixture ahead and a live record, and an older file without it reads as it did', async () => {
+    const [ahead] = await NAMED().fetchByDate('2026-10-10');
+    const [live] = await NAMED('in').fetchByDate('2026-10-04');
+    const file = (m: unknown) => JSON.parse(JSON.stringify(m)) as Match;
+    expect(sealFixtures([file(ahead)], 'club').items).toEqual([ahead]);
+    expect(sealFixtures([file(ahead)], 'club').items[0]).toMatchObject({ stage: 'QF', round: 'conference-semifinals' });
+    const state = { live: [file(live)], liveComplete: true, updatedAt: CLUB_NOW.toISOString() } as unknown as CacheState;
+    expect(liveMatchesFromCache(state, CLUB_NOW.getTime(), 'club').items[0]).toMatchObject({ stage: 'QF', round: 'conference-semifinals', status: 'LIVE' });
+    const { round: _gone, ...older } = file(ahead) as Match & { round?: string };
+    expect(sealFixtures([older], 'club').items).toEqual([older]);
   });
 });
 

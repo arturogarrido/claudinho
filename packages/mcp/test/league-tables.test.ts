@@ -193,6 +193,24 @@ describe('tables are missing: text and data both say so', () => {
   });
 });
 
+describe('an empty list of tables', () => {
+  it('LEAGUE is unavailable on the tool and the resource, never "no group"; a key nobody wrote down is no such group; every table is none yet', async () => {
+    const empty = { children: [] };
+    const r = await toolGetStandings({ ...common('eng.1', empty), group: 'LEAGUE' });
+    expect(r.text).toContain('Live standings unavailable.');
+    expect(r.text).not.toContain('No group');
+    expect(r.data).toMatchObject({ degraded: true, source: null });
+    strict('get_standings', r.data);
+    const resource = await standingsResourceText('LEAGUE', serving('eng.1', empty), selectedCompetition('eng.1', 'saved'));
+    expect(resource).toContain('Live standings unavailable.');
+    expect(resource).not.toContain('No group');
+    expect((await toolGetStandings({ ...common('eng.1', empty), group: 'EAST' })).text).toContain('No group "EAST"');
+    const all = await toolGetStandings(common('eng.1', empty));
+    expect(all.text).toContain('No standings available.');
+    expect(all.data).toMatchObject({ degraded: false });
+  });
+});
+
 describe('standings://{key}', () => {
   it('a league by its key, a numbered group, a group under a league', async () => {
     const sel = (slug: string) => selectedCompetition(slug, 'saved');
