@@ -1,3 +1,5 @@
+import { t } from './i18n';
+import { roundAt } from './trust/match';
 import type { Match, Outcome, Status } from './types';
 
 /** Outcome (home perspective) from a final/looking scoreline. */
@@ -49,13 +51,16 @@ export function byKickoff(a: Match, b: Match): number {
 
 /**
  * Human-readable stage for display, in English (the group letter under the
- * group stage). An `OTHER` stage prints the provider's own words it carries,
- * untranslated, or NOTHING when it carries none: a caller that joins a stage
- * into a line drops an empty one with its separator.
+ * group stage, a round's own name where the match carries one). An `OTHER`
+ * stage prints the provider's own words it carries, untranslated, or NOTHING
+ * when it carries none: a caller that joins a stage into a line drops an empty
+ * one with its separator.
  */
-export function stageLabel(m: Pick<Match, 'stage' | 'group' | 'stageLabel'>): string {
+export function stageLabel(m: Pick<Match, 'stage' | 'group' | 'stageLabel' | 'round'>): string {
   // A group letter belongs to the group stage (the seal drops one elsewhere).
   if (m.group && m.stage === 'GROUP') return `Group ${m.group}`;
+  const round = roundAt(m.stage, m.round);
+  if (round) return t('en', `round.${round}`);
   switch (m.stage) {
     case 'GROUP':
       return 'Group stage';

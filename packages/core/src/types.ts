@@ -78,6 +78,18 @@ export type Stage =
   | 'PO'
   | 'OTHER';
 
+/**
+ * A play-off round with a name of its own, whatever its depth: a conference's
+ * semi-final is a quarter-final of the competition. A closed list, each at one
+ * stage (`MATCH_ROUNDS`) and named in the four languages.
+ */
+export type MatchRound =
+  | 'wild-card'
+  | 'round-one'
+  | 'conference-semifinals'
+  | 'conference-final'
+  | 'mls-cup';
+
 /** Normalized match status across all providers. */
 export type Status =
   | 'SCHEDULED'
@@ -126,6 +138,12 @@ export interface Match {
    * words; printed untranslated.
    */
   stageLabel?: string;
+  /**
+   * The round's own name, where the competition calls it otherwise than by its
+   * depth: `stage` stays the depth (what every rule asks), `round` is the name
+   * to print. Present only beside its own stage (`MATCH_ROUNDS`).
+   */
+  round?: MatchRound;
   /** Group letter "A".."L" for the group stage; undefined for knockouts. */
   group?: string;
   /** Kickoff time, ISO 8601 in UTC (always ends in "Z"). */

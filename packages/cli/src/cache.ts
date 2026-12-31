@@ -37,6 +37,9 @@ export { cacheDir } from './paths';
  * `backoffUntil` is a deadline the provider set, not match data, so it is read
  * whatever the file's version (`backoffInEffect`) and made visible in the note
  * before a snapshot of another version is replaced (`writeState`).
+ *
+ * Still 5 with a match's `round`: an optional field, and a reader without it
+ * prints the stage.
  */
 export const CACHE_VERSION = 5;
 

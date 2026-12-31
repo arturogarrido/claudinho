@@ -6,21 +6,23 @@
  * `bracket` and the market sidecar offer, how often it has an edition, its
  * league number at the provider). Every other table derives from this one
  * ({@link deriveTables}): `TEAM_KIND`, `COMPETITION_KIND`, `SEASON_SLUG`,
- * `STANDINGS_SHAPE`, `LEAGUE_NUMBER` (`kinds.ts`), `NO_BRACKET` (`competition.ts`),
+ * `STANDINGS_SHAPE`, `STANDINGS_TABLES`, `LEAGUE_NUMBER` (`kinds.ts`), `NO_BRACKET` (`competition.ts`),
  * `MARKET_COMPETITIONS` (`markets/provider.ts`); `bracketCapability`, the
  * canary's competitions and cadences and the README matrix read the rows.
  * Adding a competition is one row here plus its fixtures; nothing else in the
  * source changes.
  *
- * A LEAF module: it imports nothing. The trust layer reads the derived kinds
+ * A LEAF module: it imports only the label rule (`trust/roles.ts`, whose own
+ * two imports import nothing). The trust layer reads the derived kinds
  * at parse time (through `kinds.ts`), and `competition.ts` imports the adapter,
- * which imports the trust layer; a table with imports of its own could be read
- * uninitialized on one of those paths.
+ * which imports the trust layer; a table with an import that leads back here
+ * could be read uninitialized on one of those paths.
  *
  * Every lookup is by own property, or by equality on a row's slug: the
  * competition reaches the code from a flag, an environment variable or a tool
  * argument, and `constructor` is not one.
  */
+import { humanLabel } from './trust/roles';
 
 /** Whether a competition fields nations (a flag is generated from the name) or clubs (no flag). */
 export type TeamKind = 'nation' | 'club';
@@ -71,10 +73,18 @@ export interface CompetitionEntry {
   /**
    * How its standings are read: `league` (authorised to serve exactly ONE
    * table: a fact of the competition, never inferred from a payload having one
-   * child), `groups` (lettered or numbered groups), `none` (no table at all:
+   * child), `groups` (lettered or numbered groups), `named` (several tables,
+   * each known by its written name: {@link tables}), `none` (no table at all:
    * knockout from the first round).
    */
-  readonly standings: 'league' | 'groups' | 'none';
+  readonly standings: 'league' | 'groups' | 'named' | 'none';
+  /**
+   * The tables of a `named` shape, and of no other: the provider's exact name
+   * for each, to the key a person asks for it by (`Eastern Conference`:
+   * `EAST`). A key is 2 to 12 upper-case letters, digits or hyphens, a letter
+   * first: one letter alone is a lettered group.
+   */
+  readonly tables?: Readonly<Record<string, string>>;
   /** What `bracket` is for it. */
   readonly bracket: Capability;
   /** What the market sidecar is for it (Claudinho's slug derivation, not the market provider's coverage). */
@@ -161,6 +171,12 @@ const ALIAS = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const INVISIBLE = /\p{Default_Ignorable_Code_Point}/u;
 /** A usable name key, once normalized: letters and digits, nothing else. */
 const NAME_KEY = /^[a-z0-9]+$/;
+/**
+ * A written table's key: what a surface lets a person ask for (`tableKeyArg`),
+ * upper-cased. Never ONE letter: that is a lettered group, which names a
+ * fixture's group and has a localized title.
+ */
+const TABLE_KEY = /^[A-Z][A-Z0-9-]{1,11}$/;
 /** The longest value matched as a name, in UTF-16 units: bounded before any work. */
 const MAX_NAME_UNITS = 64;
 /** The longest normalized value a suggestion is looked for. */
@@ -261,13 +277,39 @@ export interface DerivedTables {
   /** A league's season name, where it has one. */
   readonly seasonSlug: Readonly<Record<string, string>>;
   /** The standings shape where it is not groups (the default). */
-  readonly standingsShape: Readonly<Record<string, 'league' | 'none'>>;
+  readonly standingsShape: Readonly<Record<string, 'league' | 'named' | 'none'>>;
+  /** The written tables of each `named` shape: the provider's name to its key. */
+  readonly standingsTables: Readonly<Record<string, Readonly<Record<string, string>>>>;
   /** The provider's number for each league. */
   readonly leagueNumber: Readonly<Record<string, number>>;
   /** The competitions with no bracket (`not-applicable`). */
   readonly noBracket: ReadonlySet<string>;
   /** The competitions the market sidecar reads (`offered`). */
   readonly marketCompetitions: ReadonlySet<string>;
+}
+
+/**
+ * Refuses a row whose written tables do not hold, naming it: the `named` shape
+ * with none, tables beside any other shape, a name a surface could not print
+ * whole (it must be its own label, at most 64 units), a key outside its
+ * grammar, or one key for two names.
+ */
+function checkTables(e: CompetitionEntry): void {
+  const tables = Object.entries(e.tables ?? {});
+  if (e.standings !== 'named') {
+    if (e.tables !== undefined) throw new Error(`${e.slug} writes table names down, and its standings shape is ${e.standings}, not named`);
+    return;
+  }
+  if (tables.length === 0) throw new Error(`${e.slug}'s standings are named tables, and it writes no name down`);
+  const keys = new Set<string>();
+  for (const [name, key] of tables) {
+    if (name === '' || name.length > MAX_NAME_UNITS || humanLabel(name) !== name) {
+      throw new Error(`${e.slug}'s table name ${JSON.stringify(name.slice(0, MAX_NAME_UNITS))} cannot be printed whole as a label of at most ${MAX_NAME_UNITS} units`);
+    }
+    if (!TABLE_KEY.test(key)) throw new Error(`${e.slug}'s table key "${key}" is not 2 to 12 upper-case letters, digits or hyphens, a letter first`);
+    if (keys.has(key)) throw new Error(`${e.slug}'s table key "${key}" belongs to two names`);
+    keys.add(key);
+  }
 }
 
 /**
@@ -291,8 +333,9 @@ export interface DerivedTables {
  * alias, a name, an other name or a short form, compared as
  * {@link competitionValue} compares them: `Premier League`, `premier_league`
  * and `premierleague` are one key): a value a person types names one row or
- * none. And so is a league number that is not a positive whole number, or that
- * two rows share: one league's table would then be read as another's.
+ * none. So is a league number that is not a positive whole number, or that
+ * two rows share: one league's table would then be read as another's. And so
+ * are written tables that could not be read or asked for ({@link checkTables}).
  */
 export function deriveTables(entries: readonly CompetitionEntry[]): DerivedTables {
   const owner = new Map<string, string>();
@@ -319,6 +362,7 @@ export function deriveTables(entries: readonly CompetitionEntry[]): DerivedTable
     const same = numbered.get(e.leagueNumber);
     if (same !== undefined) throw new Error(`the league number ${e.leagueNumber} belongs to both ${same} and ${e.slug}`);
     numbered.set(e.leagueNumber, e.slug);
+    checkTables(e);
   }
   return Object.freeze({
     teamKind: record(entries.map((e) => [e.slug, e.teams] as const)),
@@ -328,6 +372,9 @@ export function deriveTables(entries: readonly CompetitionEntry[]): DerivedTable
     ),
     standingsShape: record(
       entries.flatMap((e) => (e.standings === 'groups' ? [] : [[e.slug, e.standings] as const])),
+    ),
+    standingsTables: record(
+      entries.flatMap((e) => (e.tables !== undefined ? [[e.slug, record(Object.entries(e.tables))] as const] : [])),
     ),
     leagueNumber: record(entries.map((e) => [e.slug, e.leagueNumber] as const)),
     noBracket: frozenSet(entries.filter((e) => e.bracket === 'not-applicable').map((e) => e.slug)),

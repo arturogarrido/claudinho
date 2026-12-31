@@ -25,10 +25,11 @@ export interface StandingRow {
  * A table: its KEY and its rows in standings order.
  *
  * `group` is the key a surface selects the table by: a group letter (`A`), a
- * numbered group (`A1`), a group under a league (`A-B`), or `LEAGUE` for a
- * league's one table. `label` is the provider's name for the table, sanitized,
- * present for every table EXCEPT a lettered group (which keeps its localized
- * title, "Group A" / "Grupo A").
+ * numbered group (`A1`), a group under a league (`A-B`), `LEAGUE` for a
+ * league's one table, or the key written down for a named one (`EAST`).
+ * `label` is the provider's name for the table, sanitized (a named one's with
+ * its season before it), present for every table EXCEPT a lettered group
+ * (which keeps its localized title, "Group A" / "Grupo A").
  */
 export interface GroupStandings {
   group: string;
