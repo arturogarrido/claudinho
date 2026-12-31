@@ -277,6 +277,7 @@ export {
   isTeam,
   humanLabel,
   isHumanLabel,
+  isTypedTeam,
   typedTeam,
   malformed,
   parsedValue,

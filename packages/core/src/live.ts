@@ -844,7 +844,8 @@ function canBeNext(m: Match, now: Date): boolean {
  *      known whole, the provider's team lists
  *      (`teamLists`: one or two requests) and the resolution ONCE more, over
  *      the table's teams, then the lists', then the fixtures' (those the
- *      first look matched stay, under the names they matched): a team can be in
+ *      first look matched stay, under the names they matched, unless another
+ *      club has that name): a team can be in
  *      the competition and in neither its table nor its fixtures ahead. Then:
  *      `ambiguous` is the candidates and no fixture; `unknown` is a
  *      replacement verdict; `unresolved` with a table asked for (the table or

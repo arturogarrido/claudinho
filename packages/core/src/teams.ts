@@ -18,7 +18,7 @@ import { standingsShapeOf } from './kinds';
 import { fetchMeta } from './adapters/meta';
 import type { ProviderAdapter } from './adapters/types';
 import { getStandings, type NextFixtureResult, type ScheduleAheadResult } from './live';
-import { humanLabel } from './trust/roles';
+import { humanLabel, typedTeam } from './trust/roles';
 import { allFixtures } from './schedule';
 import type { Match, Team } from './types';
 
@@ -129,10 +129,11 @@ export interface TeamLookup {
  * exact name, alias, then prefix/substring fuzzy on the name (fuzzy only for
  * queries of 3+ letters, so a 1–2 char query can't substring-match noise). A
  * unique fuzzy hit resolves; multiple hits return as candidates with `team: null`.
+ * What is wider than a team's own name can be names none (`typedTeam`).
  */
 export function lookupTeam(query: string, fixtures: Match[] = allFixtures()): TeamLookup {
   const roster = allTeams(fixtures);
-  const q = norm(query);
+  const q = norm(typedTeam(query));
   if (!q) return { query, team: null, matches: [] };
 
   const byCode = roster.find((t) => norm(t.code) === q);
@@ -332,7 +333,8 @@ export type ClubResolution =
  * `matched` is for a second look over a roster that holds more: the FIXTURES'
  * teams the first look matched and could not prove (those of its `unproven`
  * that are not the table's). Each stays a candidate
- * under the name it matched, whatever the roster calls its id: a roster that
+ * under the name it matched, whatever the roster calls its id (but a name the
+ * roster gives another club: that side carries the wrong club's id): a roster that
  * spells a club another way would lose the hit, and the answer would be that
  * it has no match, or another club that matches. Its club is answered as this
  * copy, the fixtures' own code and name, which a fixture that names it with no

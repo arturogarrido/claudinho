@@ -110,6 +110,19 @@ export function typedTeam(value: unknown): string {
 }
 
 /**
+ * {@link isHumanLabel}, asked of a typed team: the ordinary spaces at its ends
+ * take no column, as {@link typedTeam} reads it. Only they are set aside, so
+ * any other character at an end is still refused.
+ */
+export function isTypedTeam(value: string): boolean {
+  let start = 0;
+  let end = value.length;
+  while (value[start] === ' ') start++;
+  while (end > start && value[end - 1] === ' ') end--;
+  return isHumanLabel(value.slice(start, end));
+}
+
+/**
  * Is this value ALREADY a human label, as a reader typed it: the role leaves
  * it as it is, up to NFC and ordinary spaces at its ends (`' Arsenal '` is a
  * label). For INPUT that must be refused rather than repaired (a tool
@@ -133,10 +146,10 @@ export function isHumanLabel(value: unknown, maxColumns = MAX_LABEL_COLUMNS): bo
   } catch {
     return false;
   }
+  const label = humanLabel(value, maxColumns);
   // Only ordinary spaces can be left at the ends now: every other whitespace
-  // character is a control or a separator, refused above. They take no column.
-  const inner = nfc.replace(/^ +| +$/g, '');
-  return inner !== '' && humanLabel(inner, maxColumns) === inner;
+  // character is a control or a separator, refused above.
+  return label !== '' && label === nfc.replace(/^ +| +$/g, '');
 }
 
 /**

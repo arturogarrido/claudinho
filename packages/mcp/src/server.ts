@@ -18,7 +18,7 @@ import {
   BUNDLE_COMPETITION,
   competitionLabel,
   fixturesByDate,
-  isHumanLabel,
+  isTypedTeam,
   MAX_LABEL_COLUMNS,
   isLang,
   isValidDate,
@@ -79,7 +79,7 @@ export const teamArg = z.string().regex(/^[A-Za-z]{3}$/, 'a 3-letter team code, 
 /**
  * A team as a reader names it: a code or a name ("ARS", "Arsenal", "O&M"),
  * bounded as a team's own name is (core's `MAX_LABEL_COLUMNS`; no control or
- * invisible character: `isHumanLabel`). The bound is in columns, so the schema
+ * invisible character: `isTypedTeam`). The bound is in columns, so the schema
  * states no `maxLength`: Zod counts UTF-16 units, and would refuse a name core
  * takes. The team-taking tools that resolve a club take it; the market
  * tool keeps `teamArg` (markets cover the World Cup's nations only).
@@ -90,7 +90,7 @@ export const clubArg = z
   .refine(
     // Core's human-label grammar, asked as a question: a value it would have
     // to repair (an invisible, control or emoji character) is refused.
-    (v) => isHumanLabel(v),
+    (v) => isTypedTeam(v),
     `a team name or code (at most ${MAX_LABEL_COLUMNS} columns wide, no invisible or control characters), e.g. Arsenal or ARS`,
   );
 export const flavorArg = z.enum(['off', 'subtle', 'full']);

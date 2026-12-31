@@ -528,9 +528,10 @@ function teamAsked(team: string | undefined, cfg: CliConfig): TeamAsked | undefi
 /**
  * `CLAUDINHO_TEAM` in one of three states, the ONE reading the team-taking
  * commands and `follow`'s report share: unset (or empty); set with a readable
- * label (bounded as a team's name is); set with nothing readable (the
- * bounded label is empty: blanks, a tab, an invisible character, an emoji),
- * which the team-taking commands refuse.
+ * label, read whole (`typedTeam`); set with nothing readable (blanks, a tab,
+ * an invisible character, an emoji) or with more than a team's name can be,
+ * which the team-taking commands refuse. The refused label, what `follow`
+ * reports, is the value cut for display.
  */
 type TeamEnv =
   | { readonly kind: 'unset' }
@@ -543,7 +544,7 @@ function teamEnvOf(): TeamEnv {
   return label ? { kind: 'set', query: raw, label } : { kind: 'refused', label: humanLabel(raw) };
 }
 
-/** CLAUDINHO_TEAM set with nothing readable in it (English, like the usage sentences). */
+/** CLAUDINHO_TEAM refused: nothing readable in it, or wider than a name can be (English, like the usage sentences). */
 const ENV_TEAM_UNREADABLE = "CLAUDINHO_TEAM names no team: pass one as the argument, or set CLAUDINHO_TEAM to a team's name or code.";
 
 /**
@@ -633,7 +634,7 @@ interface NextAnswer {
   readonly next: NextFixtureResult;
 }
 
-/** A query off the World Cup as an answer repeats it: without the home folder, before it is cut to what a label holds. */
+/** A query as an answer repeats it: what was read of it (`typedTeam`), without the home folder. */
 const askedAs = (query: string): string => humanLabel(tilde(query));
 
 /** Who an answer says it is about: the club resolved, else the team as it was asked. */
@@ -672,7 +673,7 @@ async function nextAsked(ctx: Ctx, team: string | undefined, usage: string): Pro
   const adapter = adapterFor(ctx);
   const now = requestClock(adapter, ctx.now);
   const next = await getNextFixtureForTeam(adapter, code, now);
-  return { answer: bundleApplies(cfg.competition) ? { cfg, code, next } : { cfg, code: askedAs(asked.query), query: code, next }, now };
+  return { answer: bundleApplies(cfg.competition) ? { cfg, code, next } : { cfg, code: askedAs(code), query: code, next }, now };
 }
 
 /**
@@ -2449,7 +2450,7 @@ async function pinFor(ctx: Ctx, competition: string, query: string): Promise<Pin
     const { team, matches } = lookupTeam(query);
     if (team) return { code: team.code, name: team.name };
     if (matches.length > 1) throw new InputError(ambiguousTeams(t, query, matches));
-    throw new InputError(t('team.none', { query: askedAs(query) }));
+    throw new InputError(t('team.none', { query: askedAs(label) }));
   }
   if (!isKnownSource(cfg.source)) {
     throw new InputError(t('err.source', { source: tilde(cfg.source), sources: KNOWN_SOURCES.join(', ') }));
@@ -2462,8 +2463,8 @@ async function pinFor(ctx: Ctx, competition: string, query: string): Promise<Pin
     const { id, code, name } = next.team;
     return id !== undefined ? { id, code, name } : { code, name };
   }
-  if (next.candidates && next.candidates.length > 0) throw new InputError(ambiguousTeams(t, askedAs(query), next.candidates));
-  throw new InputError(nextEmptySentence(next, askedAs(query), askedAs(query), cfg, t));
+  if (next.candidates && next.candidates.length > 0) throw new InputError(ambiguousTeams(t, askedAs(label), next.candidates));
+  throw new InputError(nextEmptySentence(next, askedAs(label), askedAs(label), cfg, t));
 }
 
 /**
