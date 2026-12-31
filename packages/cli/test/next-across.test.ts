@@ -17,6 +17,7 @@ import { backoffInEffect, readCurrentState, writeBackoffNote } from '../src/cach
 import { cmdNext, InputError } from '../src/commands';
 import { resolveConfig } from '../src/config';
 import { makeT } from '../src/i18n';
+import { namedFeed } from '../../core/test/named-feed';
 
 const NOW = new Date('2026-12-09T19:07:00.000Z');
 const ARS = { id: 'espn:359', code: 'ARS', name: 'Arsenal' };
@@ -443,10 +444,10 @@ describe('the reads', () => {
   /** A real adapter, its requests counted: a throttle window is the adapter's own. */
   const counted = (competition: string, clock = NOW) => {
     const urls: string[] = [];
-    const fetchImpl = (async (input: unknown) => {
+    const fetchImpl = namedFeed(async (input: unknown) => {
       urls.push(String(input));
       return new Response(JSON.stringify({ leagues: [{ season: { year: 2026, displayName: 'x', startDate: '2026-08-01T04:00Z', endDate: '2027-06-30T03:59Z' } }], events: [] }), { status: 200 });
-    }) as unknown as typeof fetch;
+    });
     return { adapter: new EspnAdapter({ competition, fetchImpl, now: () => clock.getTime() }) as ProviderAdapter, urls };
   };
 
@@ -497,7 +498,7 @@ describe('the reads', () => {
     put({ ...PL, also: [CL_ARS, NL_MEX] });
     const refusing = new EspnAdapter({
       competition: 'uefa.champions',
-      fetchImpl: (async () => new Response('', { status: 429, headers: { 'retry-after': '600' } })) as unknown as typeof fetch,
+      fetchImpl: namedFeed(async () => new Response('', { status: 429, headers: { 'retry-after': '600' } })),
       now: () => NOW.getTime(),
     }) as ProviderAdapter;
     const said = await run(ctxOf([epl(), refusing, cnl()]));
@@ -533,10 +534,10 @@ describe('the reads', () => {
   it('with no adapter injected, each team is asked of its own competition', async () => {
     put({ ...PL, also: [CL_ARS, NL_MEX] });
     const asked: string[] = [];
-    vi.stubGlobal('fetch', async (input: unknown) => {
+    vi.stubGlobal('fetch', namedFeed(async (input: unknown) => {
       asked.push(/soccer\/([^/]+)\//.exec(String(input))?.[1] ?? String(input));
       return new Response(JSON.stringify({ leagues: [], events: [] }), { status: 200 });
-    });
+    }));
     try {
       await run(ctxOf([]));
     } finally {

@@ -15,6 +15,7 @@ import { describe, expect, it } from 'vitest';
 import { isMexicoNationalTeam, isPlaceholderSide, productFlag } from '../src';
 import type { Match, Team } from '../src/types';
 import { parseCachedMatch, parseEspnEvent, parseEspnStandings, sealMatch, sealTeam } from '../src/trust';
+import { leagueUid } from './named-feed';
 
 const roundTrip = <T>(v: T): unknown => JSON.parse(JSON.stringify(v));
 
@@ -135,11 +136,11 @@ describe('both paths, one rule: the live record and the cache file agree on the 
         },
       ],
     };
-    const club = parseEspnStandings(payload, 'league', undefined, 'eng.1');
+    const club = parseEspnStandings({ uid: leagueUid('eng.1'), ...payload }, 'league', undefined, 'eng.1');
     const row = club.items[0]?.rows[0];
     expect(row?.team.name).toBe('Arsenal');
     expect(row && 'flag' in row.team).toBe(false);
-    const nation = parseEspnStandings({ ...payload, children: [{ ...payload.children[0], standings: { entries: [{ ...payload.children[0]?.standings.entries[0], team: { id: '2654', abbreviation: 'ALB', displayName: 'Albania' } }] } }] }, 'league', undefined, 'uefa.nations');
+    const nation = parseEspnStandings({ uid: leagueUid('uefa.nations'), ...payload, children: [{ ...payload.children[0], standings: { entries: [{ ...payload.children[0]?.standings.entries[0], team: { id: '2654', abbreviation: 'ALB', displayName: 'Albania' } }] } }] }, 'league', undefined, 'uefa.nations');
     expect(nation.items[0]?.rows[0]?.team.flag).toBe('🇦🇱');
   });
 });

@@ -30,6 +30,7 @@ import {
   STANDING_STATS,
 } from '../../../scripts/espn-canary.mjs';
 import * as core from '../src';
+import { namedFeed } from './named-feed';
 
 /** The competitions the canary asks by default: the supported table's rows (0.11 · 2.5a: the list is core's). */
 const CANARY_COMPETITIONS = core.SUPPORTED.map((e) => e.slug);
@@ -100,7 +101,7 @@ type Handler = ((url: string) => Response | Promise<Response>) & { ownLists?: tr
 /** A fetch double that records what was asked. */
 function feed(handler: Handler) {
   const urls: string[] = [];
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     const url = String(input);
     urls.push(url);
     const res = await handler(url);
@@ -108,7 +109,7 @@ function feed(handler: Handler) {
     // (never where it refuses, throttles or is down) the team list is a healthy one.
     if (!isList(url) || handler.ownLists || !res.ok) return res;
     return (await res.clone().text()).startsWith('{') ? json(listOf(url)) : res;
-  }) as unknown as typeof fetch;
+  });
   return { fetchImpl, urls };
 }
 /** Twelve lettered groups of one team each: a healthy answer for any grouped competition. */
@@ -221,6 +222,42 @@ describe('the team list question: what `next` and `follow --team` ask after a mi
       expect(row(r)?.verdict).toBe('changed');
       expect(r.red).toBe(true);
     }
+  });
+
+  it('a list of another competition, or of none it names: the row says what it named', async () => {
+    const eng = { slug: 'eng.1', teams: [] };
+    const esp = { slug: 'esp.1', teams: [] };
+    for (const [leagues, said] of [
+      [[esp], 'names the league "esp.1", not eng.1'],
+      [[{ teams: [] }], 'names the league nothing, not eng.1'],
+      [[eng, esp], 'does not name one league'],
+      [[esp, eng], 'does not name one league'],
+      [[], 'does not name one league'],
+    ] as const) {
+      const r = await run(withList(() => json({ sports: [{ slug: 'soccer', leagues }] })));
+      expect(row(r)?.verdict).toBe('changed');
+      expect(row(r)?.detail).toContain(said);
+    }
+    // Its sports are judged first, all of them, so the order they come in changes nothing.
+    const own = { slug: 'soccer', leagues: [eng] };
+    const empty = { slug: 'soccer', leagues: [] };
+    const nba = { slug: 'basketball', leagues: [{ slug: 'nba', teams: [] }] };
+    for (const [sports, said] of [
+      [[own, empty], 'does not name one sport'],
+      [[empty, own], 'does not name one sport'],
+      [[nba, own], 'does not name one sport'],
+      [[], 'does not name one sport'],
+      [undefined, 'does not name one sport'],
+      [[null], 'names the sport nothing, not soccer'],
+      [[{ ...own, slug: 'basketball' }], 'names the sport "basketball", not soccer'],
+    ] as const) {
+      const r = await run(withList(() => json({ sports })));
+      expect(row(r)?.verdict).toBe('changed');
+      expect(row(r)?.detail).toContain(said);
+    }
+    // Its own list, refused for another reason, is not said to be another's.
+    const whole = await run(withList(() => json({ sports: [{ slug: 'soccer', leagues: [{ slug: 'eng.1', teams: 'nope' }] }] })));
+    expect(row(whole)?.detail).not.toMatch(/names? (the|one) (league|sport)/);
   });
 
   it('a bad list beside one that could not be seen is still red, and the row names the list', async () => {
@@ -449,10 +486,10 @@ describe('the provider refuses a request form', () => {
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const { port } = server.address() as AddressInfo;
     try {
-      const fetchImpl = ((input: string | URL | Request, init?: RequestInit) => {
+      const fetchImpl = namedFeed((input: string | URL | Request, init?: RequestInit) => {
         const url = new URL(String(input));
         return fetch(`http://127.0.0.1:${port}${url.pathname}${url.search}`, init);
-      }) as typeof fetch;
+      });
       const r = await runCanary({ core, competitions: ['eng.1'], fetchImpl, now: NOW, pauseMs: 0 });
       const row = r.rows.find((x) => x.request === 'day');
       expect(row?.verdict).toBe('rejected');
@@ -469,13 +506,13 @@ describe('the provider refuses a request form', () => {
     // too (else a stalled OK body outlives the adapter's timeout), while an
     // error's request is the canary's own once its headers are in.
     const signals = new Map<string, AbortSignal>();
-    const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+    const fetchImpl = namedFeed(async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input);
       if (init?.signal) signals.set(url, init.signal);
       if (/dates=20261010(&|$)/.test(url)) return REFUSED();
       if (/dates=20261011(&|$)/.test(url)) return new Response('{not json', { status: 200 });
       return healthy(url);
-    }) as typeof fetch;
+    });
     await runCanary({ core, competitions: ['eng.1'], fetchImpl, now: NOW, pauseMs: 0 });
     const of = (re: RegExp) => [...signals].find(([url]) => re.test(url))?.[1];
     expect(of(/dates=20261011(&|$)/)?.aborted).toBe(true);
@@ -919,7 +956,7 @@ describe('found in review: a refused record cannot hide behind a sibling', () =>
       new core.EspnAdapter({
         competition: 'eng.1',
         enrichGroups: false,
-        fetchImpl: (async () => json({ leagues: [{ season: SEASON }], events })) as unknown as typeof fetch,
+        fetchImpl: namedFeed(async () => json({ leagues: [{ season: SEASON }], events })),
       });
     const whole = await adapterFor([event('1'), event('2')]).fetchByDate('2026-10-10');
     expect(core.fetchMeta(whole)?.complete).toBe(true);
@@ -967,7 +1004,7 @@ describe('found in review: every table shape, every row, every value', () => {
 
   it('a table whose rows are not a list is red, not "no table"', async () => {
     expect((await standingsCase(table({ 0: row() }))).verdict).toBe('changed');
-    expect((await standingsCase({ children: { 0: {} } })).verdict).toBe('changed');
+    expect(await standingsCase({ children: { 0: {} } })).toMatchObject({ verdict: 'changed', detail: '`children` is not a list' });
   });
 
   it('and it is red beside a healthy sibling too: a readable table does not excuse an unreadable one', async () => {
@@ -1207,7 +1244,7 @@ describe('found in review: absence is a finding, and the product’s own parser 
 
   it('the adapter says so itself: a standings result states whether every table and row was read', async () => {
     const adapterFor = (body: unknown) =>
-      new core.EspnAdapter({ competition: 'fifa.world', fetchImpl: (async () => json(body)) as unknown as typeof fetch });
+      new core.EspnAdapter({ competition: 'fifa.world', fetchImpl: namedFeed(async () => json(body)) });
     expect(core.fetchMeta(await adapterFor(wcStandings()).fetchStandings())?.complete).toBe(true);
     const second = wcStandings(['A']).children[0];
     const duplicate = wcStandings();
@@ -1247,7 +1284,7 @@ describe('found in review: absence is a finding, and the product’s own parser 
     });
     const adapter = new core.EspnAdapter({
       competition: 'fifa.world',
-      fetchImpl: (async () => json(body)) as unknown as typeof fetch,
+      fetchImpl: namedFeed(async () => json(body)),
     });
     const tables = await adapter.fetchStandings();
     expect(core.fetchMeta(tables)?.complete).toBe(true);
@@ -1563,6 +1600,7 @@ describe('the canary takes its competitions and their cadences from the table it
     bracket: 'not-offered-yet' as const,
     markets: 'not-offered-yet' as const,
     cadenceYears: 2 as const,
+    leagueNumber: 710,
   };
   // Built inside each case: the table is a 2.5a export, and a file must load on the base.
   const withFake = () => ({ ...core, SUPPORTED: Object.freeze([...(core.SUPPORTED ?? []), fake]) }) as typeof core;
@@ -1587,5 +1625,40 @@ describe('the canary takes its competitions and their cadences from the table it
     // The same slug under the real table (where it is not written) turns by one.
     const unknownTwoUp = await runCanary({ core, competitions: ['fra.1'], fetchImpl: feed(months(2028)).fetchImpl, now: at, pauseMs: 0 });
     expect(discovery(unknownTwoUp)?.verdict).toBe('changed');
+  });
+});
+
+describe('an answer that is another league’s is a finding, and the row says whose it is', () => {
+  const rowOf = (r: { rows: Array<{ request: string; verdict: string; detail: string }> }, request: string) =>
+    r.rows.find((row) => row.request === request);
+  const board = (url: string, league: object) => json({ ...scoreboard(url), leagues: [{ ...league, season: SEASON }] });
+
+  it('a scoreboard naming another league: every question that reads one', async () => {
+    const r = await run((url) => (isList(url) || url.includes('/standings') ? healthy(url) : board(url, { slug: 'esp.1', uid: 's:600~l:740' })));
+    expect(verdicts(r)).toEqual({ live: 'changed', day: 'changed', window: 'changed', discovery: 'changed', standings: 'ok', teams: 'ok' });
+    for (const request of ['live', 'day', 'window', 'discovery']) expect(rowOf(r, request)?.detail, request).toContain('names the league "esp.1", not eng.1');
+  });
+
+  it('a league that is null is a finding like any other, and the run goes on', async () => {
+    const r = await run((url) => (isList(url) || url.includes('/standings') ? healthy(url) : json({ ...scoreboard(url), leagues: [null] })));
+    expect(rowOf(r, 'live')).toMatchObject({ verdict: 'changed', detail: expect.stringContaining('names the league nothing, not eng.1') });
+    expect(rowOf(r, 'teams')?.verdict).toBe('ok');
+  });
+
+  it('a scoreboard that names no league, or several', async () => {
+    const r = await run((url) => (isList(url) || url.includes('/standings') ? healthy(url) : json({ ...scoreboard(url), leagues: [{ slug: 'eng.1' }, { slug: 'esp.1' }] })));
+    expect(rowOf(r, 'live')).toMatchObject({ verdict: 'changed', detail: expect.stringContaining('does not name one league') });
+  });
+
+  it('the league renumbered: the scoreboard still has its slug, and the row says the number it states now', async () => {
+    const r = await run((url) => (isList(url) || url.includes('/standings') ? healthy(url) : board(url, { slug: 'eng.1', uid: 's:600~l:701' })));
+    expect(rowOf(r, 'live')).toMatchObject({ verdict: 'changed', detail: expect.stringContaining('"s:600~l:701", not s:600~l:700') });
+  });
+
+  it('a standings document of another league, and one that states none', async () => {
+    for (const [uid, said] of [['s:600~l:740', '"s:600~l:740"'], [null, 'null']] as const) {
+      const r = await run((url) => (url.includes('/standings') ? json({ ...standings(), uid }) : healthy(url)));
+      expect(rowOf(r, 'standings')).toMatchObject({ verdict: 'changed', detail: expect.stringContaining(`uid is ${said}, not s:600~l:700`) });
+    }
   });
 });

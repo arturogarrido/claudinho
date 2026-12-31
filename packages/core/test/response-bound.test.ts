@@ -5,6 +5,7 @@ import { EspnAdapter, MAX_RESPONSE_BYTES } from '../src/adapters/espn';
 import { readJsonBounded, ResponseTooLargeError } from '../src/adapters/http';
 import { PolymarketProvider } from '../src/markets/polymarket';
 import type { Match } from '../src/types';
+import { namedFeed } from './named-feed';
 
 /**
  * Audit A11 (P2): the 5 MiB response cap only checked the declared
@@ -84,7 +85,7 @@ describe('the adapters use the bounded reader (the audit repro)', () => {
   it('ESPN: 5,242,907 undeclared bytes are refused as a parse failure, not accepted as []', async () => {
     const res = oversized();
     expect(res.headers.get('content-length')).toBeNull();
-    const adapter = new EspnAdapter({ enrichGroups: false, fetchImpl: (async () => res) as FetchImpl });
+    const adapter = new EspnAdapter({ enrichGroups: false, fetchImpl: namedFeed(async () => res) });
     await expect(adapter.fetchByDate('2026-09-15')).rejects.toMatchObject({ kind: 'parse' });
     expect(adapter.lastError?.message).toMatch(/too large/);
   });
@@ -92,7 +93,7 @@ describe('the adapters use the bounded reader (the audit repro)', () => {
   it('Polymarket: the same body yields no signal and is never parsed', async () => {
     const parse = vi.spyOn(JSON, 'parse');
     const provider = new PolymarketProvider({
-      fetchImpl: (async () => oversized()) as FetchImpl,
+      fetchImpl: (async () => oversized()) as unknown as typeof fetch,
       now: new Date('2026-06-11T15:00:00Z'),
     });
     const match: Match = {
@@ -226,11 +227,11 @@ function settles(s: Endless, more = 200): Promise<'closed' | 'open'> {
 
 /** The real `fetch`, aimed at the local server whatever URL the caller built; every response held. */
 function toServer(s: Endless, held: Response[]): FetchImpl {
-  return (async (_url: string | URL | Request, init?: RequestInit) => {
+  return namedFeed(async (_url: string | URL | Request, init?: RequestInit) => {
     const res = await fetch(s.url, init);
     held.push(res);
     return res;
-  }) as FetchImpl;
+  });
 }
 
 describe('an error body is released unread (F4)', () => {
@@ -379,10 +380,10 @@ describe('a settled request leaves no timer behind', () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       let asked = 0;
       const provider = new PolymarketProvider({
-        fetchImpl: (async () => {
+        fetchImpl: namedFeed(async () => {
           asked += 1;
           return answer();
-        }) as FetchImpl,
+        }),
         now: new Date('2026-06-11T15:00:00Z'),
       });
       await provider.findSignal(fixture);
@@ -395,10 +396,10 @@ describe('a settled request leaves no timer behind', () => {
       let asked = 0;
       const adapter = new EspnAdapter({
         enrichGroups: false,
-        fetchImpl: (async () => {
+        fetchImpl: namedFeed(async () => {
           asked += 1;
           return answer();
-        }) as FetchImpl,
+        }),
       });
       await adapter.fetchByDate('2026-09-15').catch(() => undefined);
       expect(asked).toBeGreaterThan(0);

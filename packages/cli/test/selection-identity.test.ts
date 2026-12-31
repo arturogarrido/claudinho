@@ -20,6 +20,7 @@ import { makeT } from '../src/i18n';
 import { withPersistedBackoff } from '../src/providerBackoff';
 import { refreshWanted, runRefresh, shouldRefresh, shouldRefreshFixtures } from '../src/refresh';
 import { TOURNAMENT_COMPLETE_LINE } from '../src/statusline';
+import { namedFeed } from '../../core/test/named-feed';
 
 // The statusline and hook spawn a detached refresher; a test must never fork one.
 vi.mock('node:child_process', () => ({
@@ -142,10 +143,10 @@ describe('the CLI resolves the competition once, in option resolution', () => {
   it('a command fetches for, and names, its config’s competition, whatever the environment says', async () => {
     process.env.CLAUDINHO_COMPETITION = 'esp.1';
     const urls: string[] = [];
-    vi.stubGlobal('fetch', async (url: unknown) => {
+    vi.stubGlobal('fetch', namedFeed(async (url: unknown) => {
       urls.push(String(url));
       return response({ leagues: [{ season: season(2026) }], events: [] });
-    });
+    }));
     await cmdToday('2026-10-10', { cfg: cfg({ competition: 'eng.1', json: true }), t });
 
     expect(urls.length).toBeGreaterThan(0);
@@ -204,12 +205,12 @@ describe('the CLI resolves the competition once, in option resolution', () => {
     const adapter = new EspnAdapter({
       competition: 'eng.1',
       enrichGroups: false,
-      fetchImpl: (async () => ({
+      fetchImpl: namedFeed(async () => ({
         ok: false,
         status: 429,
         statusText: 'Too Many Requests',
         headers: { get: () => '120' },
-      })) as unknown as typeof fetch,
+      })),
     });
     await expect(withPersistedBackoff(adapter, 'espn').fetchByDate('2026-10-10')).rejects.toBeTruthy();
     expect(readState('espn', 'eng.1')?.backoffUntil).toBeDefined();
@@ -219,10 +220,10 @@ describe('the CLI resolves the competition once, in option resolution', () => {
   it('the refresh command refreshes its config’s competition', async () => {
     process.env.CLAUDINHO_COMPETITION = 'esp.1';
     const urls: string[] = [];
-    vi.stubGlobal('fetch', async (url: unknown) => {
+    vi.stubGlobal('fetch', namedFeed(async (url: unknown) => {
       urls.push(String(url));
       return response({ leagues: [{ season: season(2026) }], events: [] });
-    });
+    }));
     await cmdRefresh({ cfg: cfg({ competition: 'eng.1' }), t });
     expect(urls.length).toBeGreaterThan(0);
     for (const u of urls) expect(u).toContain('/soccer/eng.1/');
@@ -386,10 +387,10 @@ describe('a cache written by 0.10.1 is an empty cache', () => {
 
   it('the statusline shows nothing from it and never touches the network', () => {
     let fetches = 0;
-    vi.stubGlobal('fetch', async () => {
+    vi.stubGlobal('fetch', namedFeed(async () => {
       fetches++;
       return response({});
-    });
+    }));
     const now = new Date();
     const path = cachePath('espn', 'fifa.world');
     mkdirSync(dirname(path), { recursive: true });
@@ -413,7 +414,7 @@ describe('a cache written by 0.10.1 is an empty cache', () => {
 
   it('the refresher writes the new format', async () => {
     expect(CACHE_VERSION).toBeGreaterThan(V2);
-    vi.stubGlobal('fetch', async () => response({ leagues: [{ season: season(2026) }], events: [] }));
+    vi.stubGlobal('fetch', namedFeed(async () => response({ leagues: [{ season: season(2026) }], events: [] })));
     await runRefresh({
       source: 'espn',
       competition: 'fifa.world',
@@ -456,7 +457,7 @@ describe('season in the cache', () => {
     });
   }
   const refresh = (year: number) => {
-    vi.stubGlobal('fetch', async () => response({ leagues: [{ season: season(year) }], events: [] }));
+    vi.stubGlobal('fetch', namedFeed(async () => response({ leagues: [{ season: season(year) }], events: [] })));
     return runRefresh({ source: 'espn', competition: 'fifa.world', now: OPENER_LIVE, jitterMs: 0 });
   };
 
@@ -486,8 +487,8 @@ describe('season in the cache', () => {
     // previous response's season. The stored season describes the response that
     // last refreshed `live`; when that response states none, none is stored.
     seed(2026);
-    vi.stubGlobal('fetch', async () =>
-      response({ leagues: [{ season: { year: '2030' } }], events: [] }),
+    vi.stubGlobal('fetch', namedFeed(async () =>
+      response({ leagues: [{ season: { year: '2030' } }], events: [] })),
     );
     await runRefresh({ source: 'espn', competition: 'fifa.world', now: OPENER_LIVE, jitterMs: 0 });
     const state = readState('espn', 'fifa.world');
@@ -505,14 +506,14 @@ describe('season in the cache', () => {
     // readable season cleared it; the next, readable and DIFFERENT, then found
     // nothing to compare the carried fixtures against and kept them.
     seed(2026);
-    vi.stubGlobal('fetch', async () => response({ leagues: [{ season: { year: '2030' } }], events: [] }));
+    vi.stubGlobal('fetch', namedFeed(async () => response({ leagues: [{ season: { year: '2030' } }], events: [] })));
     await runRefresh({ source: 'espn', competition: 'fifa.world', now: OPENER_LIVE, jitterMs: 0 });
     const between = readState('espn', 'fifa.world');
     expect(between?.season).toBeUndefined();
     expect(between?.fixtures).toHaveLength(1);
     expect(between?.fixturesSeason?.year).toBe(2026); // its provenance survives
 
-    vi.stubGlobal('fetch', async () => response({ leagues: [{ season: season(2030) }], events: [] }));
+    vi.stubGlobal('fetch', namedFeed(async () => response({ leagues: [{ season: season(2030) }], events: [] })));
     await runRefresh({
       source: 'espn',
       competition: 'fifa.world',
@@ -527,9 +528,9 @@ describe('season in the cache', () => {
 
   it('a failed live fetch keeps the season the snapshot was written for', async () => {
     seed(2026);
-    vi.stubGlobal('fetch', async () => {
+    vi.stubGlobal('fetch', namedFeed(async () => {
       throw new Error('offline');
-    });
+    }));
     await runRefresh({ source: 'espn', competition: 'fifa.world', now: OPENER_LIVE, jitterMs: 0 });
     const state = readState('espn', 'fifa.world');
     expect(state?.degraded).toBe(true);
@@ -564,7 +565,7 @@ describe('season in the cache', () => {
         },
       ],
     };
-    vi.stubGlobal('fetch', async () => response({ leagues: [{ season: season(2030) }], events: [final] }));
+    vi.stubGlobal('fetch', namedFeed(async () => response({ leagues: [{ season: season(2030) }], events: [final] })));
     await runRefresh({ source: 'espn', competition: 'fifa.world', now: SEMI_LIVE, jitterMs: 0 });
 
     const state = readState('espn', 'fifa.world');
@@ -603,12 +604,12 @@ describe('season in the cache', () => {
         },
       ],
     };
-    vi.stubGlobal('fetch', async (url: unknown) =>
+    vi.stubGlobal('fetch', namedFeed(async (url: unknown) =>
       // The knockout span is asked a month at a time (June, July); the live
       // window is the days around "now".
       KNOCKOUT_MONTH.test(String(url))
         ? response({ leagues: [{ season: season(2026) }], events: [final2026] })
-        : response({ leagues: [{ season: season(2030) }], events: [] }),
+        : response({ leagues: [{ season: season(2030) }], events: [] })),
     );
     await runRefresh({ source: 'espn', competition: 'fifa.world', now: SEMI_LIVE, jitterMs: 0 });
 
@@ -634,13 +635,13 @@ describe('season in the cache', () => {
       season: { year: 2026, label: '2026 FIFA World Cup' },
     });
     let knockoutRequests = 0;
-    vi.stubGlobal('fetch', async (url: unknown) => {
+    vi.stubGlobal('fetch', namedFeed(async (url: unknown) => {
       if (KNOCKOUT_MONTH.test(String(url))) {
         knockoutRequests++;
         return response({ leagues: [{ season: season(2026) }], events: [] });
       }
       return response({ leagues: [{ season: season(2030) }], events: [] });
-    });
+    }));
     await runRefresh({ source: 'espn', competition: 'fifa.world', now: SEMI_LIVE, jitterMs: 0 });
     expect(knockoutRequests).toBe(2); // one ask of the span: its two months
     const state = readState('espn', 'fifa.world');
@@ -682,10 +683,10 @@ describe('season in the cache', () => {
       fixturesSeason: { year: 2026, label: '2026 FIFA World Cup' },
     });
     let knockoutRequests = 0;
-    vi.stubGlobal('fetch', async (url: unknown) => {
+    vi.stubGlobal('fetch', namedFeed(async (url: unknown) => {
       if (KNOCKOUT_MONTH.test(String(url))) knockoutRequests++;
       return response({ leagues: [{ season: season(2030) }], events: [] });
-    });
+    }));
     await runRefresh({ source: 'espn', competition: 'fifa.world', now: SEMI_LIVE, jitterMs: 0 });
     expect(knockoutRequests).toBe(0); // the slice was fresh: this cycle did not ask
     const state = readState('espn', 'fifa.world');
@@ -753,8 +754,8 @@ describe('season in the cache', () => {
       });
     }
     const july = (events: unknown[]) =>
-      vi.stubGlobal('fetch', async (url: unknown) =>
-        response({ leagues: [{ season: season(2026) }], events: /dates=202607(&|$)/.test(String(url)) ? events : [] }),
+      vi.stubGlobal('fetch', namedFeed(async (url: unknown) =>
+        response({ leagues: [{ season: season(2026) }], events: /dates=202607(&|$)/.test(String(url)) ? events : [] })),
       );
 
     it('the fixture it does not mention stays, beside the ones it does', async () => {
@@ -812,11 +813,11 @@ describe('season in the cache', () => {
       expect(readState('espn', 'fifa.world')?.fixtures?.map((m) => m.id)).toEqual(['760517']);
       // Held in June (before the span) and again in July: the first copy counts, and it was read.
       seedSlice();
-      vi.stubGlobal('fetch', async (url: unknown) =>
+      vi.stubGlobal('fetch', namedFeed(async (url: unknown) =>
         response({
           leagues: [{ season: season(2026) }],
           events: /dates=202607(&|$)/.test(String(url)) ? [final, thirdOn('2026-07-18T23:00Z')] : [thirdOn('2026-06-20T19:00Z')],
-        }),
+        })),
       );
       await runRefresh({ source: 'espn', competition: 'fifa.world', now: SEMI_LIVE, jitterMs: 0 });
       expect(readState('espn', 'fifa.world')?.fixtures?.map((m) => m.id)).toEqual(['760517']);
@@ -828,8 +829,8 @@ describe('season in the cache', () => {
       // known final was erased by an answer that had not read July.
       const group = raw('760420', '2026-06-20T19:00Z', 'group-stage', ['203', 'MEX', 'Mexico'], ['467', 'RSA', 'South Africa']);
       const answer = (leagues: unknown[]) =>
-        vi.stubGlobal('fetch', async (url: unknown) =>
-          response({ leagues, events: /dates=202607(&|$)/.test(String(url)) ? [unreadable] : [group] }),
+        vi.stubGlobal('fetch', namedFeed(async (url: unknown) =>
+          response({ leagues, events: /dates=202607(&|$)/.test(String(url)) ? [unreadable] : [group] })),
         );
       const held = () => [played, heldThird, carried].sort((a, b) => a.kickoff.localeCompare(b.kickoff)).map((m) => m.id);
 
@@ -867,8 +868,8 @@ describe('season in the cache', () => {
             fixturesUpdatedAt: OLD,
             fixturesAttemptedAt: OLD,
           });
-          vi.stubGlobal('fetch', async (url: unknown) =>
-            response({ leagues: [{}], events: /dates=202607(&|$)/.test(String(url)) ? [final, unreadable] : [] }),
+          vi.stubGlobal('fetch', namedFeed(async (url: unknown) =>
+            response({ leagues: [{}], events: /dates=202607(&|$)/.test(String(url)) ? [final, unreadable] : [] })),
           );
           await runRefresh({ source: 'espn', competition: 'fifa.world', now: SEMI_LIVE, jitterMs: 0 });
           const state = readState('espn', 'fifa.world');
@@ -882,8 +883,8 @@ describe('season in the cache', () => {
       // The snapshot's live season is unknown here, so the rollover rule below
       // the union has nothing to compare: only the union's own rule can refuse.
       seedSlice(null);
-      vi.stubGlobal('fetch', async (url: unknown) =>
-        response({ leagues: [{ season: season(2030) }], events: /dates=202607(&|$)/.test(String(url)) ? [final, unreadable] : [] }),
+      vi.stubGlobal('fetch', namedFeed(async (url: unknown) =>
+        response({ leagues: [{ season: season(2030) }], events: /dates=202607(&|$)/.test(String(url)) ? [final, unreadable] : [] })),
       );
       await runRefresh({ source: 'espn', competition: 'fifa.world', now: SEMI_LIVE, jitterMs: 0 });
       // The answer is 2030's; the held third-place tie was 2026's.
@@ -898,7 +899,7 @@ describe('season in the cache', () => {
     // on the first failure, the refresher would publish with no backoff while
     // a 429 was still on its way.
     const requests: string[] = [];
-    vi.stubGlobal('fetch', async (url: unknown) => {
+    vi.stubGlobal('fetch', namedFeed(async (url: unknown) => {
       const u = String(url);
       requests.push(u);
       if (/dates=20260610(&|$)/.test(u)) return { ok: false, status: 500, statusText: 'Server Error', headers: { get: () => null } };
@@ -907,7 +908,7 @@ describe('season in the cache', () => {
         return { ok: false, status: 429, statusText: 'Too Many Requests', headers: { get: (n: string) => (n.toLowerCase() === 'retry-after' ? '600' : null) } };
       }
       return response({ leagues: [{ season: season(2026) }], events: [] });
-    });
+    }));
     await runRefresh({ source: 'espn', competition: 'fifa.world', now: OPENER_LIVE, jitterMs: 0 });
     expect(requests).toHaveLength(3);
     const state = readState('espn', 'fifa.world');

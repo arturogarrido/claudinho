@@ -46,6 +46,7 @@ import {
   writeState,
 } from '../src/cache';
 import { refreshWanted, runRefresh } from '../src/refresh';
+import { namedFeed } from '../../core/test/named-feed';
 
 const SOURCE = 'espn';
 const WC = 'fifa.world';
@@ -264,11 +265,11 @@ describe('the hot path asks the record only without a snapshot, after the lock a
 describe('the look is asked lazily: no probe before the not-due return, none on an admitted cycle', () => {
   const probeOpens = () => opens.filter((p) => p.endsWith('.probe')).length;
   const fetchNothing = () =>
-    vi.stubGlobal('fetch', async () =>
+    vi.stubGlobal('fetch', namedFeed(async () =>
       new Response(JSON.stringify({ leagues: [{ season: { year: 2026, displayName: '2026 World Cup' } }], events: [] }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
-      }),
+      })),
     );
   const unreadableSnapshot = () => {
     writeState(snapshot());
@@ -314,7 +315,7 @@ describe('the look is asked lazily: no probe before the not-due return, none on 
         headers: { 'content-type': 'application/json' },
       }),
     );
-    vi.stubGlobal('fetch', asked);
+    vi.stubGlobal('fetch', namedFeed(asked));
     unreadableSnapshot();
     const inode = statSync(cachePath(SOURCE, WC)).ino;
     mkdirSync(attemptRecordPath(SOURCE, WC), { recursive: true });
@@ -337,11 +338,11 @@ describe('the look is asked lazily on every lane: the idle writer, the unknown s
   ];
   const probeOpens = () => opens.filter((p) => p.endsWith('.probe')).length;
   const setUp = (source: string, competition: string, record: unknown) => {
-    vi.stubGlobal('fetch', async () =>
+    vi.stubGlobal('fetch', namedFeed(async () =>
       new Response(JSON.stringify({ leagues: [{ season: { year: 2026, displayName: 'Season' } }], events: [] }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
-      }),
+      })),
     );
     writeState({ ...snapshot(), source, competition });
     chmodSync(cachePath(source, competition), 0o000);
@@ -372,11 +373,11 @@ describe('the look is asked lazily on every lane: the idle writer, the unknown s
 
 describe('a cycle with a readable snapshot opens the record zero times (acceptance 5, the cycle side)', () => {
   it('a stale readable snapshot in a live window: the lane fetches, and the record on disk is never opened', async () => {
-    vi.stubGlobal('fetch', async () =>
+    vi.stubGlobal('fetch', namedFeed(async () =>
       new Response(JSON.stringify({ leagues: [{ season: { year: 2026, displayName: '2026 World Cup' } }], events: [] }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
-      }),
+      })),
     );
     try {
       writeRecord({ at: iso(NOW - 2 * 60 * MIN), count: 6 });
@@ -393,11 +394,11 @@ describe('a cycle with a readable snapshot opens the record zero times (acceptan
   it('off the bundle too: a readable snapshot whose discovery is due makes its month request and opens the record zero times', async () => {
     const MEX = 'mex.1';
     const at = Date.parse('2026-10-10T15:00:00Z');
-    vi.stubGlobal('fetch', async () =>
+    vi.stubGlobal('fetch', namedFeed(async () =>
       new Response(JSON.stringify({ leagues: [{ season: { year: 2026, displayName: '2026-27 Liga MX' } }], events: [] }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
-      }),
+      })),
     );
     try {
       mkdirSync(join(dir, 'claudinho'), { recursive: true });

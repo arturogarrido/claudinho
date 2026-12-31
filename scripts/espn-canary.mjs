@@ -24,6 +24,12 @@
  * not give (which statistic a row lost, which team has no id); the verdict on
  * whether the tables were read is the parser's, for every competition.
  *
+ * Every answer must be the competition's own, by what the product compares and
+ * refuses: the slug of a scoreboard's and of a team list's one league, and the
+ * `uid` of a standings document, against the row's `leagueNumber`. The canary
+ * alone also compares the `uid` of a scoreboard's league with that number: the
+ * product reads a scoreboard whose slug is right whatever number it states.
+ *
  * Which competitions: the supported table, core's (`core.SUPPORTED`, the one
  * table every written fact of a competition derives from), every row in its
  * order, and each row's cadence where a season turn is judged. The canary
@@ -266,7 +272,7 @@ function datesOf(url) {
  * parser's own account of the whole answer and on what was sent.
  */
 function checkScoreboard(core, adapter, parts, matches) {
-  const envelope = envelopeProblem(parts);
+  const envelope = envelopeProblem(core, adapter.competition, parts);
   if (envelope) return { verdict: 'changed', detail: envelope };
   const events = parts.flatMap((part) => part.json.events);
   const meta = core.fetchMeta(matches);
@@ -320,7 +326,7 @@ function checkScoreboard(core, adapter, parts, matches) {
  * limit), not a copy of its rules.
  */
 async function servedProblem(core, competition, askOf, request, served) {
-  const envelope = envelopeProblem(served);
+  const envelope = envelopeProblem(core, competition, served);
   if (envelope) return envelope;
   const again = replayAdapter(core, competition, served);
   let result;
@@ -344,7 +350,7 @@ async function servedProblem(core, competition, askOf, request, served) {
 function replayAdapter(core, competition, served) {
   const replay = async (input) => {
     const part = served.find((p) => p.url === String(input));
-    return new Response(JSON.stringify(part ? part.json : { events: [] }), {
+    return new Response(JSON.stringify(part ? part.json : { leagues: [{ slug: competition }], events: [] }), {
       status: 200,
       headers: { 'content-type': 'application/json' },
     });
@@ -381,7 +387,7 @@ async function discoveryMonths(core, competition, served, which) {
   for (const part of served) {
     const month = monthAsked(part.url);
     if (!month) return { problem: `the request was not one calendar month${which(part)}` };
-    const envelope = envelopeProblem([part]);
+    const envelope = envelopeProblem(core, competition, [part]);
     if (envelope) return { problem: `${envelope}${which(part)}` };
     const again = replayAdapter(core, competition, [part]);
     let result;
@@ -497,7 +503,9 @@ async function servedLists(core, competition, served, which) {
       failure = e;
     }
     if (!Array.isArray(teams)) {
-      return { problem: `the adapter refused what was served (${failure?.message ?? 'no reason given'})${which(part)}` };
+      // The adapter refuses another league's list; the row says whose it is.
+      const whose = listProblem(competition, part.json?.sports);
+      return { problem: `the adapter refused what was served (${failure?.message ?? 'no reason given'})${whose ? `: ${whose}` : ''}${which(part)}` };
     }
     if (core.fetchMeta(teams)?.complete !== true) {
       return { problem: `the adapter could not read every team (${teams.length} read)${which(part)}` };
@@ -520,12 +528,45 @@ async function judgeTeams(core, competition, parts, result, which) {
   };
 }
 
-/** A served scoreboard response with no `events` list, or nothing. */
-function envelopeProblem(parts) {
+/** What a stated value reads as in a row's detail: short, and one line. */
+const shown = (value) => (value === undefined ? 'nothing' : JSON.stringify(value).slice(0, 80));
+
+/** The `uid` a league with this competition's written number states; nothing for one with none written. */
+const leagueUidOf = (core, competition) => {
+  const number = core.entryOf(competition, core.SUPPORTED)?.leagueNumber;
+  return number === undefined ? undefined : `s:600~l:${number}`;
+};
+
+/** Why a response's `leagues` are not this competition's one league, or nothing: a scoreboard's and a team list's alike. */
+function leagueProblem(competition, leagues) {
+  if (!Array.isArray(leagues) || leagues.length !== 1) return 'the response does not name one league';
+  if (leagues[0]?.slug !== competition) return `the response names the league ${shown(leagues[0]?.slug)}, not ${competition}`;
+  return undefined;
+}
+
+/** Why a team list's `sports` are not one soccer entry holding this competition's one league, or nothing. */
+function listProblem(competition, sports) {
+  if (!Array.isArray(sports) || sports.length !== 1) return 'the response does not name one sport';
+  if (sports[0]?.slug !== 'soccer') return `the response names the sport ${shown(sports[0]?.slug)}, not soccer`;
+  return leagueProblem(competition, sports[0].leagues);
+}
+
+/**
+ * A served scoreboard response with no `events` list, or that is not this
+ * competition's, or nothing. The adapter compares the league's `slug`; its
+ * `uid` is compared here alone, with the written number the standings are
+ * known by: the day the provider renumbers a league, this names it.
+ */
+function envelopeProblem(core, competition, parts) {
   for (const part of parts) {
     if (!part.json || typeof part.json !== 'object' || !Array.isArray(part.json.events)) {
       return 'the response has no `events` list';
     }
+    const { leagues } = part.json;
+    const league = leagueProblem(competition, leagues);
+    if (league) return league;
+    const uid = leagueUidOf(core, competition);
+    if (uid !== undefined && leagues[0].uid !== uid) return `the league's uid is ${shown(leagues[0].uid)}, not ${uid}`;
   }
   return undefined;
 }
@@ -629,6 +670,10 @@ export function adapterTablesProblem({ complete, tables, expected = [], sent }) 
 function checkStandings(core, body, adapter, result, competition) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return { verdict: 'changed', detail: 'the response is not an object' };
+  }
+  const uid = leagueUidOf(core, competition);
+  if (uid !== undefined && body.uid !== uid) {
+    return { verdict: 'changed', detail: `the response's uid is ${shown(body.uid)}, not ${uid}` };
   }
   const tables = [];
   const problem = collectTables(body, 0, tables);
@@ -844,9 +889,7 @@ export async function runCanary({
       } else if (!Array.isArray(result)) {
         // Served, but the adapter could not turn it into fixtures at all.
         verdict = 'changed';
-        detail = parts.every((part) => Array.isArray(part.json?.events))
-          ? `the adapter refused the payload (${failure?.message ?? 'no reason given'})`
-          : 'the response has no `events` list';
+        detail = envelopeProblem(core, competition, parts) ?? `the adapter refused the payload (${failure?.message ?? 'no reason given'})`;
       } else {
         ({ verdict, detail } = checkScoreboard(core, adapter, parts, result));
       }

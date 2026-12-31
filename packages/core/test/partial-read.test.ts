@@ -15,6 +15,7 @@ import type { ProviderAdapter } from '../src/adapters/types';
 import { getBracket, getKnockoutFixtures, getNextFixtureForTeam } from '../src/live';
 import type { Match } from '../src/types';
 import { partialOfRead, verdictExtras, verdictNotice, verdictQualifiers } from '../src/verdict';
+import { namedFeed } from './named-feed';
 
 const KNOCKOUT_NOW = new Date('2026-06-28T12:00:00Z');
 const MEX_FLAG = '\u{1F1F2}\u{1F1FD}';
@@ -104,8 +105,8 @@ describe('a single read states the seasons it saw, as a window does', () => {
     new EspnAdapter({
       competition: 'mex.1',
       enrichGroups: false,
-      fetchImpl: (async () =>
-        new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch,
+      fetchImpl: namedFeed(async () =>
+        new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })),
     }).fetchByDate('2026-10-10');
 
   it('one season, or an empty list when the response stated none', async () => {

@@ -13,6 +13,7 @@ import { z } from 'zod/v3';
 import { DISCLAIMER } from '../src/format';
 import { buildServer, OUTPUT_SCHEMAS, toContent } from '../src/server';
 import { standingsResourceText, toolGetStandings } from '../src/tools';
+import { namedFeed } from '../../core/test/named-feed';
 
 const recorded = (slug: string): { children: Array<Record<string, unknown>> } =>
   JSON.parse(readFileSync(new URL(`../../core/test/fixtures/standings/${slug}.json`, import.meta.url), 'utf8'));
@@ -21,10 +22,10 @@ let requests = 0;
 const serving = (competition: string, payload: unknown = recorded(competition)) =>
   new EspnAdapter({
     competition,
-    fetchImpl: (async () => {
+    fetchImpl: namedFeed(async () => {
       requests++;
       return new Response(JSON.stringify(payload));
-    }) as unknown as typeof fetch,
+    }),
   });
 // The competition is the request's argument (0.11 · 2.5a): the selection the answer names.
 const common = (competition: string, payload?: unknown) => ({

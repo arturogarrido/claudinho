@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process';
 import { InputError } from '../src/commands';
 import { typedArgs } from '../src/options';
 import { buildProgram, fail } from '../src/program';
+import { namedFeed } from '../../core/test/named-feed';
 
 const ENV = ['HOME', 'USERPROFILE', 'PATH', 'CODEX_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'CLAUDINHO_COMPETITION', 'CLAUDINHO_TEAM', 'CLAUDINHO_LANG', 'CLAUDINHO_TZ', 'CLAUDINHO_SOURCE', 'CLAUDINHO_FLAVOR'] as const;
 const before: Record<string, string | undefined> = {};
@@ -41,7 +42,7 @@ beforeEach(() => {
   vi.spyOn(process.stdout, 'write').mockImplementation(write);
   vi.spyOn(process.stderr, 'write').mockImplementation(write);
   vi.spyOn(process, 'exit').mockImplementation(() => { throw new Exit(); });
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ events: [] }), { status: 200, headers: { 'content-type': 'application/json' } }));
+  vi.spyOn(globalThis, 'fetch').mockImplementation(namedFeed(async () => new Response(JSON.stringify({ events: [] }), { status: 200, headers: { 'content-type': 'application/json' } })));
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -159,12 +160,12 @@ describe('a command that repeats what was typed says the home folder as `~`', ()
     for (const [alias, slug] of [['premier-league', 'eng.1'], ['concacaf-champions-cup', 'concacaf.champions']] as const) {
       for (const events of [[event], [event, refused], undefined]) {
         for (const status of [200, 503]) {
-          vi.mocked(fetch).mockImplementation(async (input) => {
+          vi.mocked(fetch).mockImplementation(namedFeed(async (input) => {
             const url = String(input);
             const answers = url.includes('/standings') ? status : url.includes('/teams') || events ? 200 : 503;
             const body = url.includes('/standings') ? table : url.includes('/teams') ? teams(slug) : { leagues: [{ season }], events: filed.startsWith(new URL(url).searchParams.get('dates') ?? '') ? events : [] };
             return new Response(JSON.stringify(body), { status: answers, headers: { 'content-type': 'application/json' } });
-          });
+          }));
           for (const words of [['next', typed], ['match', typed], ['follow', alias, '--team', typed], ['markets', 'next', typed], ['markets', typed]]) {
             const text = await output(...words, ...(words[0] === 'follow' ? [] : ['-c', alias]));
             expect(text, words.join(' ')).not.toContain(USER);

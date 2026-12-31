@@ -63,6 +63,7 @@ import {
 } from '../src/cache';
 import { withPersistedBackoff } from '../src/providerBackoff';
 import { runRefresh, shouldRefresh, shouldRefreshFixtures } from '../src/refresh';
+import { namedFeed } from '../../core/test/named-feed';
 
 const SOURCE = 'espn';
 const WC = 'fifa.world';
@@ -81,11 +82,11 @@ const throttle = (retryAfter: string) =>
 let requests: string[] = [];
 /** A provider that answers every request (an empty, healthy day or month) and records it. */
 const provider = (each?: (url: string) => Response | undefined | Promise<Response | undefined>) =>
-  vi.stubGlobal('fetch', async (input: unknown) => {
+  vi.stubGlobal('fetch', namedFeed(async (input: unknown) => {
     const url = String(input);
     requests.push(url);
     return (await each?.(url)) ?? answer();
-  });
+  }));
 const days = () => requests.filter((u) => /dates=\d{8}(&|$)/.test(u));
 const months = () => requests.filter((u) => /dates=\d{6}(&|$)/.test(u));
 
@@ -195,10 +196,10 @@ describe('a throttle a command meets while a refresher holds the lock is not los
       competition: WC,
       enrichGroups: false,
       now: () => nowMs,
-      fetchImpl: (async (input: unknown) => {
+      fetchImpl: namedFeed(async (input: unknown) => {
         requests.push(String(input));
         return throttle(retryAfter);
-      }) as unknown as typeof fetch,
+      }),
     });
 
   it('it is on disk when the command returns; the hot path starts nothing and the next refresh asks nothing', async () => {
@@ -242,7 +243,7 @@ describe('every writer keeps the later of the deadlines it believes', () => {
         competition: WC,
         enrichGroups: false,
         now: () => nowMs,
-        fetchImpl: (async () => throttle(retryAfter)) as unknown as typeof fetch,
+        fetchImpl: namedFeed(async () => throttle(retryAfter)),
       }),
       SOURCE,
       OPENER_LIVE,
@@ -444,7 +445,7 @@ describe('found in review', () => {
       competition: WC,
       enrichGroups: false,
       now: () => nowMs,
-      fetchImpl: (async () => throttle(retryAfter)) as unknown as typeof fetch,
+      fetchImpl: namedFeed(async () => throttle(retryAfter)),
     });
 
   it('a REFRESHER whose publish is refused still leaves the throttle it met on disk', async () => {
@@ -653,7 +654,7 @@ describe('found in review, round 2', () => {
         competition: WC,
         enrichGroups: false,
         now: () => nowMs,
-        fetchImpl: (async () => throttle(retryAfter)) as unknown as typeof fetch,
+        fetchImpl: namedFeed(async () => throttle(retryAfter)),
       }),
       SOURCE,
       OPENER_LIVE,
@@ -722,10 +723,10 @@ describe('found in review, round 2', () => {
           competition: WC,
           enrichGroups: false,
           now: () => nowMs + 30_000,
-          fetchImpl: (async (input: unknown) => {
+          fetchImpl: namedFeed(async (input: unknown) => {
             requests.push(String(input));
             return answer();
-          }) as unknown as typeof fetch,
+          }),
         }),
         SOURCE,
         new Date(nowMs + 30_000),

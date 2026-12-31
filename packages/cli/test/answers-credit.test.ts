@@ -12,6 +12,7 @@ import { cmdMatch, cmdNext } from '../src/commands';
 import { type CliConfig, resolveConfig } from '../src/config';
 import { makeT } from '../src/i18n';
 import { described } from './config-of';
+import { namedFeed } from '../../core/test/named-feed';
 
 const NOW = new Date('2026-10-10T15:00:00.000Z');
 type Side = { id?: string; abbr: string; name: string };
@@ -43,13 +44,13 @@ interface Feed { competition?: string; events?: unknown[]; season?: object; stan
 function feed({ competition = 'eng.1', events = [], season = PL, standings = table([ARS, CHE, LIV]), teams = 'whole', down = false }: Feed = {}) {
   const urls: string[] = [];
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     const url = String(input);
     urls.push(url);
     if (/\/teams(\?|$)/.test(url)) return teams === 'down' ? json({}, 503) : json({ sports: [{ slug: 'soccer', leagues: [{ slug: competition, teams: [] }] }] });
     if (url.includes('/standings')) return standings === 'down' ? json({}, 503) : json(standings);
     return down ? json({}, 503) : json({ leagues: [{ season }], events });
-  }) as unknown as typeof fetch;
+  });
   return { adapter: new EspnAdapter({ competition, fetchImpl, now: () => NOW.getTime() }), urls };
 }
 const LIV_CHE = event('13', CHE, LIV);

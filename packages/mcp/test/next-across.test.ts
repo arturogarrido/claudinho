@@ -17,6 +17,7 @@ import { z } from 'zod/v3';
 import { DISCLAIMER } from '../src/format';
 import { buildServer, INSTRUCTIONS, OUTPUT_SCHEMAS } from '../src/server';
 import { toolGetNextFixture, toolListCompetitions } from '../src/tools';
+import { namedFeed } from '../../core/test/named-feed';
 
 const NOW = new Date('2026-12-09T19:07:00.000Z');
 const GDL = { id: 'espn:219', code: 'GDL', name: 'Guadalajara' };
@@ -159,7 +160,7 @@ describe('every followed team in one answer', () => {
 
   it('a throttle one team meets is that team’s outage, on the real adapter', async () => {
     put({ ...MAIN, also: [ALSO[0]] });
-    const throttled = new EspnAdapter({ competition: 'eng.1', fetchImpl: (async () => new Response('', { status: 429 })) as unknown as typeof fetch });
+    const throttled = new EspnAdapter({ competition: 'eng.1', fetchImpl: namedFeed(async () => new Response('', { status: 429 })) });
     const r = await ask([mx(), throttled]);
     expect(r.data.degraded).toBe(false);
     expect(r.data.fixture?.id).toBe('800000001');
@@ -313,10 +314,10 @@ describe('through the server’s own adapters', () => {
   it('a throttle one team meets stops the next request for every team', async () => {
     put({ ...MAIN, also: ALSO });
     let requests = 0;
-    vi.stubGlobal('fetch', async (url: string | URL) => {
+    vi.stubGlobal('fetch', namedFeed(async (url: string | URL) => {
       requests++;
       return String(url).includes('/eng.1/') ? new Response('', { status: 429, headers: { 'Retry-After': '600' } }) : new Response('{}', { status: 200 });
-    });
+    }));
     const first = await toolGetNextFixture({ now: NOW, tz: 'UTC' });
     expect((first.data as Data).also?.[0]).toMatchObject({ competition: { slug: 'eng.1' }, degraded: true });
     expect(requests).toBeGreaterThan(0);

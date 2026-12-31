@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod/v3';
 import { buildServer, INSTRUCTIONS, OUTPUT_SCHEMAS } from '../src/server';
 import { toolGetLive, toolGetToday } from '../src/tools';
+import { namedFeed } from '../../core/test/named-feed';
 
 const NOW = new Date('2026-11-11T05:40:00.000Z');
 const LA = 'America/Los_Angeles';
@@ -37,7 +38,7 @@ function event(e: Ev) {
 interface FeedOpts { season?: Season; fail?: (dates: string) => Response | undefined; competition?: string; month?: Ev[]; now?: Date }
 function feed(events: Ev[], opts: FeedOpts = {}) {
   const urls: string[] = [];
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     const url = String(input);
     urls.push(url);
     const asked = new URL(url).searchParams.get('dates') ?? '';
@@ -47,7 +48,7 @@ function feed(events: Ev[], opts: FeedOpts = {}) {
     const inBucket = (e: Ev) => (asked.length === 8 ? easternDay(e.date) === asked : asked.length === 6 ? easternDay(e.date).startsWith(asked) : false);
     const served = asked.length === 6 && opts.month ? opts.month : events;
     return json({ leagues: [{ season: opts.season ?? S2026 }], events: served.filter(inBucket).map(event) });
-  }) as unknown as typeof fetch;
+  });
   return { adapter: new EspnAdapter({ competition: opts.competition ?? 'eng.1', fetchImpl, now: () => (opts.now ?? NOW).getTime() }) as ProviderAdapter, urls };
 }
 const months = (urls: string[]) => urls.filter((u) => (new URL(u).searchParams.get('dates') ?? '').length === 6);

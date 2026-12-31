@@ -14,6 +14,7 @@ import type { Match } from '@claudinho/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cachePath, type CacheState, writeState } from '../src/cache';
 import { runRefresh } from '../src/refresh';
+import { namedFeed } from '../../core/test/named-feed';
 
 const SOURCE = 'espn';
 const NOW = Date.parse('2026-10-10T15:00:00.000Z');
@@ -26,11 +27,11 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'claudinho-refresher-kind-'));
   process.env.XDG_CACHE_HOME = dir;
   // Every request answers an empty day: the cycle reads live scores and finds none.
-  vi.stubGlobal('fetch', async () =>
+  vi.stubGlobal('fetch', namedFeed(async () =>
     new Response(JSON.stringify({ leagues: [{ season: { year: 2026 } }], events: [] }), {
       status: 200,
       headers: { 'content-type': 'application/json' },
-    }),
+    })),
   );
 });
 afterEach(() => {

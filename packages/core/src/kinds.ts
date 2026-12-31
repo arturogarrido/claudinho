@@ -1,7 +1,7 @@
 /**
  * What a competition IS, written down: which teams it fields (nations or
  * clubs), what kind of competition it is (a league, a cup, the friendly one),
- * a league's season name, its standings shape. Facts of the competition, one
+ * a league's season name, its standings shape, its number at the provider. Facts of the competition, one
  * entry each, never inferred from a name, a slug or a payload.
  *
  * The supported sixteen are ONE table (`supported.ts`); every view below is
@@ -36,13 +36,19 @@ export type CompetitionKind = 'league' | 'cup' | 'friendly';
  * nations' matches, and the one competition whose `friendly` slug is the
  * `FRIENDLY` stage.
  */
-const EXPERIMENTAL: Readonly<Record<string, { readonly teams: TeamKind; readonly kind: CompetitionKind }>> =
-  Object.freeze({ 'fifa.friendly': Object.freeze({ teams: 'nation', kind: 'friendly' }) });
+interface Extra {
+  readonly teams: TeamKind;
+  readonly kind: CompetitionKind;
+  readonly leagueNumber: number;
+}
+const EXPERIMENTAL: Readonly<Record<string, Extra>> = Object.freeze({
+  'fifa.friendly': Object.freeze({ teams: 'nation', kind: 'friendly', leagueNumber: 3922 }),
+});
 
 /** The table's view, then the extras over it: no prototype, frozen. */
-function withExtras<V>(base: Readonly<Record<string, V>>, extra: (e: { teams: TeamKind; kind: CompetitionKind }) => V) {
+function withExtras<V>(base: Readonly<Record<string, V>>, extra: (e: Extra) => V) {
   const out: Record<string, V> = Object.assign(Object.create(null), base);
-  for (const slug of Object.keys(EXPERIMENTAL)) out[slug] = extra(EXPERIMENTAL[slug] as { teams: TeamKind; kind: CompetitionKind });
+  for (const slug of Object.keys(EXPERIMENTAL)) out[slug] = extra(EXPERIMENTAL[slug] as Extra);
   return Object.freeze(out) as Readonly<Record<string, V>>;
 }
 
@@ -124,6 +130,16 @@ export function standingsShapeOf(competition: string | undefined): StandingsShap
     ? (STANDINGS_SHAPE[competition] as StandingsShape)
     : 'groups';
 }
+
+/**
+ * The provider's number for each league, the table's and the friendly
+ * competition's: how a standings answer, which states no slug, is known to be
+ * the competition's (`trust/league.ts`).
+ */
+export const LEAGUE_NUMBER: Readonly<Record<string, number>> = withExtras(
+  SUPPORTED_TABLES.leagueNumber,
+  (e) => e.leagueNumber,
+);
 
 /** Mexico's national team, by the provider's id: a written fact (`espn:203`). */
 export const MEXICO_TEAM_ID = 'espn:203';

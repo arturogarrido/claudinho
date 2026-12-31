@@ -17,6 +17,7 @@ import { attachFetchMeta, EspnAdapter, FakeMarketProvider, type Match, type Prov
 import { z } from 'zod/v3';
 import { OUTPUT_SCHEMAS, toContent } from '../src/server';
 import { toolGetLive, toolGetMarketSignal, toolGetToday } from '../src/tools';
+import { namedFeed } from '../../core/test/named-feed';
 
 const WC_SEASON = { year: 2026, startDate: '2026-06-11T04:00Z', endDate: '2026-12-31T04:59Z', displayName: '2026 FIFA World Cup' };
 const PL = { year: 2026, displayName: '2026-27 English Premier League', startDate: '2026-08-01T04:00Z', endDate: '2027-06-01T03:59Z' };
@@ -38,14 +39,14 @@ const eastern = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York',
 const easternDay = (iso: string) => eastern.format(new Date(iso)).replace(/-/g, '');
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 function feed(competition: string, season: unknown, events: Ev[]): ProviderAdapter {
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     const url = String(input);
     if (url.includes('/standings')) return json({});
     const asked = new URL(url).searchParams.get('dates') ?? '';
     if (asked.includes('-')) return json({ code: 400 }, 400);
     const inBucket = (e: Ev) => (asked.length === 8 ? easternDay(e.date) === asked : asked.length === 6 ? easternDay(e.date).startsWith(asked) : false);
     return json({ leagues: [{ season }], events: events.filter(inBucket).map(event) });
-  }) as unknown as typeof fetch;
+  });
   return new EspnAdapter({ competition, enrichGroups: false, fetchImpl }) as ProviderAdapter;
 }
 /** A league day whose only record is refused, with a readable record the next day. */
@@ -192,12 +193,12 @@ describe('a LIVE list cut on a read that was not whole keeps its attribution lin
   }
   const refused = { ...inPlay(99), id: '9199999', status: { type: { name: 'STATUS_NEW', state: 'limbo' } } };
   function liveFeed(events: unknown[]): ProviderAdapter {
-    const fetchImpl = (async (input: unknown) => {
+    const fetchImpl = namedFeed(async (input: unknown) => {
       const url = String(input);
       if (url.includes('/standings')) return json({});
       const asked = new URL(url).searchParams.get('dates') ?? '';
       return json({ leagues: [{ season: WC_SEASON }], events: asked === '20260611' ? events : [] });
-    }) as unknown as typeof fetch;
+    });
     return new EspnAdapter({ competition: 'fifa.world', enrichGroups: false, fetchImpl }) as ProviderAdapter;
   }
   const NOW = new Date('2026-06-11T20:00:00Z');

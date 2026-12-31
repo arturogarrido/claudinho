@@ -18,6 +18,7 @@ import { EspnAdapter } from '../src/adapters/espn';
 import { attachFetchMeta } from '../src/adapters/meta';
 import { getLiveMatches, getLiveRead, getScheduleAhead, SCHEDULE_AHEAD_DAYS, SCHEDULE_LOOKBACK_DAYS } from '../src/live';
 import type { ProviderAdapter } from '../src/adapters/types';
+import { namedFeed } from './named-feed';
 
 type Season = { year: number; displayName: string };
 const S2025: Season = { year: 2025, displayName: '2025-26 Liga MX' };
@@ -67,7 +68,7 @@ function feed(
   } = {},
 ) {
   const dates: string[] = [];
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     const url = String(input);
     if (url.includes('/standings')) return json({});
     const asked = new URL(url).searchParams.get('dates') ?? '';
@@ -82,7 +83,7 @@ function feed(
       leagues: season ? [{ season }] : [{}],
       events: [...events.filter(inBucket).map(event), ...(opts.extra?.(asked) ?? [])],
     });
-  }) as unknown as typeof fetch;
+  });
   return { fetchImpl, dates };
 }
 const adapterOn = (f: { fetchImpl: typeof fetch }, now: Date) =>
@@ -139,12 +140,12 @@ describe('the span: yesterday to 14 days ahead, in the provider’s calendar day
     });
     let asked = 0;
     const base = feed([oct, nov]);
-    const fetchImpl = (async (input: unknown) => {
+    const fetchImpl = namedFeed(async (input: unknown) => {
       asked++;
       if (asked === 1) await second;
       else release();
       return base.fetchImpl(input as never);
-    }) as unknown as typeof fetch;
+    });
     const r = await getScheduleAhead(adapterOn({ fetchImpl }, now), now);
     expect([...base.dates].sort()).toEqual(['202610', '202611']);
     expect(ids(r.fixtures)).toEqual(['30', '31']);

@@ -33,6 +33,7 @@ import {
 } from '../src/live';
 import { resolveClub, rosterFor } from '../src/teams';
 import type { Team } from '../src/types';
+import { namedFeed } from './named-feed';
 
 const STATS = ['gamesPlayed', 'wins', 'ties', 'losses', 'pointsFor', 'pointsAgainst', 'pointDifferential', 'points', 'rank'];
 /** Saturday Oct 10 2026, 15:00Z: Eastern Oct 10. Discovery's span is Oct 9 to Oct 24: one month. */
@@ -120,7 +121,7 @@ function feed(competition: string, opts: FeedOpts = {}) {
   const urls: string[] = [];
   const dates: string[] = [];
   const events = opts.events ?? [];
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     const url = String(input);
     urls.push(url);
     // The competition's own team list (`/teams`): whole, and empty: it adds nobody to what these tests state.
@@ -139,7 +140,7 @@ function feed(competition: string, opts: FeedOpts = {}) {
     const inBucket = (e: Ev) =>
       asked.length === 8 ? easternDay(e.date) === asked : asked.length === 6 ? easternDay(e.date).startsWith(asked) : false;
     return json({ leagues: [{ season }], events: events.filter(inBucket).map(event) });
-  }) as unknown as typeof fetch;
+  });
   const adapter = new EspnAdapter({ competition, fetchImpl, now: () => NOW.getTime() });
   return { adapter, urls, dates, months: () => dates.filter((d) => d.length === 6), days: () => dates.filter((d) => d.length === 8) };
 }
@@ -750,13 +751,13 @@ describe('a composed season carries its end date only when every stating part ag
     const late = new Date('2026-10-25T15:00:00.000Z');
     const twice: Ev = { id: '60', date: '2026-11-01T15:00Z', home: ARS, away: CHE };
     // Both month responses hold the same fixture (the provider filed it under one day; two months cannot both hold it).
-    const both = (async (input: unknown) => {
+    const both = namedFeed(async (input: unknown) => {
       const url = String(input);
       if (url.includes('/standings')) return json(PL_TABLE);
       const asked = new URL(url).searchParams.get('dates') ?? '';
       if (asked === '202610' || asked === '202611') return json({ leagues: [{ season: S2026 }], events: [event(twice)] });
       return json({ leagues: [{ season: S2026 }], events: [] });
-    }) as unknown as typeof fetch;
+    });
     const adapter = new EspnAdapter({ competition: 'eng.1', fetchImpl: both, now: () => late.getTime() });
     const r = await getScheduleAhead(adapter, late);
     expect(r.complete).toBe(false);

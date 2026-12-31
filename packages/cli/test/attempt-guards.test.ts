@@ -35,6 +35,7 @@ import {
   writeState,
 } from '../src/cache';
 import { refreshWanted, runRefresh } from '../src/refresh';
+import { namedFeed } from '../../core/test/named-feed';
 
 const SOURCE = 'espn';
 const WC = 'fifa.world';
@@ -56,11 +57,11 @@ beforeEach(() => {
   process.env.XDG_CACHE_HOME = dir;
   asked = [];
   onFetch = () => {};
-  vi.stubGlobal('fetch', async (input: unknown) => {
+  vi.stubGlobal('fetch', namedFeed(async (input: unknown) => {
     asked.push(new URL(String(input)).searchParams.get('dates') ?? '');
     onFetch();
     return json({ leagues: [{ season: { year: 2026, displayName: '2026 World Cup' } }], events: [] });
-  });
+  }));
 });
 afterEach(() => {
   vi.unstubAllGlobals();

@@ -52,6 +52,7 @@ import { cachePath, type CacheState, readState, type ScheduleSlice, writeBackoff
 import { refreshWanted, runRefresh } from '../src/refresh';
 import { renderHook } from '../src/hook';
 import { renderPrompt } from '../src/statusline';
+import { namedFeed } from '../../core/test/named-feed';
 
 const SOURCE = 'espn';
 const MEX = 'mex.1';
@@ -149,7 +150,7 @@ beforeEach(() => {
   throwPublishAt = 0;
   publishes = 0;
   onClaim = undefined;
-  vi.stubGlobal('fetch', async (input: unknown) => {
+  vi.stubGlobal('fetch', namedFeed(async (input: unknown) => {
     const url = String(input);
     const dates = new URL(url).searchParams.get('dates') ?? '';
     asked.push(dates);
@@ -160,7 +161,7 @@ beforeEach(() => {
     const s = season(dates);
     const inBucket = (e: Ev) => (dates.length === 8 ? easternDay(e.at) === dates : easternDay(e.at).startsWith(dates));
     return json({ leagues: s ? [{ season: s }] : [{}], events: [...events.filter(inBucket).map(event), ...extra(dates)] });
-  });
+  }));
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -784,10 +785,10 @@ describe('rules the first mutation pass could not see (found by a reviewer’s o
     events = [{ id: '1', at: NOW - 10 * MIN, state: 'in' }];
     seed(NOW, fresh(NOW, [entry('1', NOW - 10 * MIN)], {}, 61 * MIN), { backoffUntil: iso(NOW + 30 * MIN + 50) });
     const real = globalThis.fetch;
-    vi.stubGlobal('fetch', async (input: unknown) => {
+    vi.stubGlobal('fetch', namedFeed(async (input: unknown) => {
       await new Promise((resolve) => setTimeout(resolve, 200));
       return real(input as never);
-    });
+    }));
     await refresh(NOW);
     expect(months()).toEqual(['202610']);
     expect(days()).toEqual([]);
@@ -796,10 +797,10 @@ describe('rules the first mutation pass could not see (found by a reviewer’s o
   it('the live stamp is the moment the read was admitted, after a discovery that took a while', async () => {
     events = [{ id: '1', at: NOW - 10 * MIN, state: 'in' }];
     const real = globalThis.fetch;
-    vi.stubGlobal('fetch', async (input: unknown) => {
+    vi.stubGlobal('fetch', namedFeed(async (input: unknown) => {
       if (/dates=\d{6}(&|$)/.test(String(input))) await new Promise((resolve) => setTimeout(resolve, 200));
       return real(input as never);
-    });
+    }));
     await refresh(NOW); // no cache: discovers (200 ms), then reads live
     expect(days()).toHaveLength(3);
     // A lower bound only: at least the discovery's wait after the cycle began.
@@ -1075,5 +1076,33 @@ describe('full time closes the gate: the read that returns a match finished says
     await refresh(NOW);
     expect(state()?.schedule?.index).toEqual([entry('1', KICKOFF, false), entry('2', LATER)]);
     expect(wanted(NOW + 20_000)).toBe(true);
+  });
+});
+
+describe('an answer that is another league’s changes nothing that is kept', () => {
+  const OTHER = [{ slug: 'eng.1', uid: 's:600~l:700', season: { year: 2026, displayName: '2026-27 English Premier League' } }];
+  /** Every scoreboard the provider answers names the Premier League, and holds a match in play. */
+  const crossed = (at: number) =>
+    vi.stubGlobal('fetch', async (input: unknown) => {
+      asked.push(new URL(String(input)).searchParams.get('dates') ?? '');
+      return json({ leagues: OTHER, events: [event({ id: '99', at, state: 'in' })] });
+    });
+
+  it('discovery fails: the schedule stays, and none of the other league’s fixtures enters it', async () => {
+    seed(NOW, fresh(NOW, [entry('1', NOW + 20 * HOUR)], {}, 2 * HOUR));
+    crossed(NOW - 30 * MIN);
+    await refresh(NOW);
+    expect(months()).toEqual(['202610']);
+    expect(state()?.schedule).toMatchObject({ index: [entry('1', NOW + 20 * HOUR)], failures: 1, updatedAt: iso(NOW - 2 * HOUR) });
+    expect(state()?.live).toEqual([]);
+  });
+
+  it('the live read fails: it is marked degraded, and the other league’s match is on no surface', async () => {
+    seed(NOW, fresh(NOW, [entry('1', NOW - 30 * MIN)]));
+    crossed(NOW - 30 * MIN);
+    await refresh(NOW);
+    expect(liveReads()).toBe(1);
+    expect(state()).toMatchObject({ degraded: true });
+    expect(state()?.live.map((m) => m.id)).not.toContain('99');
   });
 });

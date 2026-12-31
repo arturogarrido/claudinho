@@ -17,6 +17,7 @@ import { getNextFixtureForTeam, getScheduleAhead } from '../src/live';
 import { resolveClub, teamLists } from '../src/teams';
 import { MAX_LISTED_TEAMS, parseEspnTeams } from '../src/trust/espn';
 import { verdictNotice } from '../src/verdict';
+import { namedFeed } from './named-feed';
 
 const recorded = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/teams/${name}.json`, import.meta.url), 'utf8')) as unknown;
 const CCC = recorded('concacaf.champions.default');
@@ -47,7 +48,7 @@ interface Opts {
 function feed(competition: string, opts: Opts) {
   const urls: string[] = [];
   const answer = (v: unknown) => (typeof v === 'function' ? (v as () => Response)() : json(v));
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     const url = String(input);
     urls.push(url);
     const parsed = new URL(url);
@@ -66,7 +67,7 @@ function feed(competition: string, opts: Opts) {
         ...e.raw,
       }));
     return json({ leagues: [year === undefined ? {} : { season: { year, displayName: String(year) } }], events });
-  }) as unknown as typeof fetch;
+  });
   const adapter = new EspnAdapter({ competition, fetchImpl, now: () => NOW.getTime() });
   return { adapter, urls, listed: () => urls.filter((u) => new URL(u).pathname.endsWith('/teams')).map((u) => new URL(u).searchParams.get('season') ?? '') };
 }

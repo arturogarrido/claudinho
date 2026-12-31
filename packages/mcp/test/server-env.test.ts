@@ -18,6 +18,7 @@ import { readFileSync } from 'node:fs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { namedFeed } from '../../core/test/named-feed';
 
 type Record_ = { packages?: Array<{ environmentVariables?: Array<{ name: string }> }> };
 const record = JSON.parse(readFileSync(new URL('../server.json', import.meta.url), 'utf8')) as Record_;
@@ -84,7 +85,7 @@ describe('server.json lists only environment variables the server reads', () => 
   // A fresh import of the server and nine calls: about a second alone, past vitest's 5 s default once in the parallel
   // suite on a loaded machine, so the bound is the slow-runner one.
   it('every listed name is read while the server loads and answers one call to each tool', { timeout: 30_000 }, async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(feed as typeof fetch);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(namedFeed(feed));
     vi.resetModules();
     reads.clear();
     const { buildServer } = await import('../src/server');

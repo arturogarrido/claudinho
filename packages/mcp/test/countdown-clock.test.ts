@@ -11,6 +11,7 @@
 import { EspnAdapter, type Match, type ProviderAdapter } from '@claudinho/core';
 import { describe, expect, it } from 'vitest';
 import { toolGetMatch, toolGetNextFixture, toolGetToday } from '../src/tools';
+import { namedFeed } from '../../core/test/named-feed';
 
 const REQUEST_CLOCK = new Date('2026-10-04T14:50:00.000Z');
 const KICKOFF = '2026-10-10T11:30:00.000Z';
@@ -83,13 +84,13 @@ function feed(events: Ev[]): ProviderAdapter {
     status: { type: { name: 'STATUS_SCHEDULED', state: 'pre' } },
     competitions: [{ competitors: [side('home', '364', 'LIV', 'Liverpool'), side('away', '359', 'ARS', 'Arsenal')] }],
   });
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     const url = String(input);
     if (url.includes('/standings')) return json({ name: 'x', season: { year: 2026 } });
     const asked = new URL(url).searchParams.get('dates') ?? '';
     const held = (e: Ev) => (asked.length === 8 ? easternDay(e.date) === asked : asked.length === 6 ? easternDay(e.date).startsWith(asked) : false);
     return json({ leagues: [{ season: { year: 2026, displayName: '2026-27 English Premier League' } }], events: events.filter(held).map(event) });
-  }) as unknown as typeof fetch;
+  });
   return new EspnAdapter({ competition: 'eng.1', fetchImpl, now: () => ADAPTER_CLOCK.getTime() }) as ProviderAdapter;
 }
 const IN_SPAN: Ev = { id: '41', date: '2026-09-27T14:00:00Z' }; // Sep 20 15:00Z to Sep 27 14:00Z: six days and twenty-three hours

@@ -18,6 +18,7 @@ import { described } from './config-of';
 import { renderHook } from '../src/hook';
 import { makeT } from '../src/i18n';
 import { renderPrompt } from '../src/statusline';
+import { namedFeed } from '../../core/test/named-feed';
 
 const NOW = new Date('2026-10-04T14:50:00.000Z');
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -48,14 +49,14 @@ function feed(slug: string | null, live = false) {
       },
     ],
   };
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     const url = String(input);
     if (url.includes('/standings')) return json({ name: 'x', season: { year: 2026 } });
     const asked = new URL(url).searchParams.get('dates') ?? '';
     const day = easternDay(date);
     const held = asked.length === 8 ? day === asked : asked.length === 6 ? day.startsWith(asked) : false;
     return json({ leagues: [{ season: { year: 2026 } }], events: held ? [event] : [] });
-  }) as unknown as typeof fetch;
+  });
   return new EspnAdapter({ competition: 'uefa.champions', fetchImpl, now: () => NOW.getTime() }) as ProviderAdapter;
 }
 const cfg = (over: Partial<CliConfig> = {}): CliConfig => described({

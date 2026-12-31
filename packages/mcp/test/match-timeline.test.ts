@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod/v3';
 import { OUTPUT_SCHEMAS } from '../src/server';
 import { toolGetMatch } from '../src/tools';
+import { namedFeed } from '../../core/test/named-feed';
 
 const NOW = new Date('2026-10-10T15:00:00.000Z');
 const S2026 = { year: 2026, displayName: '2026-27 English Premier League', startDate: '2026-08-01T04:00Z', endDate: '2027-05-30T03:59Z' };
@@ -47,7 +48,7 @@ const eastern = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York',
 const easternDay = (iso: string) => eastern.format(new Date(iso)).replace(/-/g, '');
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const adapter = (): ProviderAdapter => {
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     const url = String(input);
     if (url.includes('/standings')) return json({ name: 'x', season: { year: 2026 }, seasons: [{ year: 2016 }] });
     const asked = new URL(url).searchParams.get('dates') ?? '';
@@ -55,7 +56,7 @@ const adapter = (): ProviderAdapter => {
     const day = easternDay(finished.date);
     const hit = asked.length === 8 ? day === asked : asked.length === 6 ? day.startsWith(asked) : false;
     return json({ leagues: [{ season: S2026 }], events: hit ? [finished] : [] });
-  }) as unknown as typeof fetch;
+  });
   return new EspnAdapter({ competition: 'eng.1', fetchImpl, now: () => NOW.getTime() }) as ProviderAdapter;
 };
 

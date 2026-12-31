@@ -77,30 +77,6 @@ export function competitionBase(slug: string): string {
 }
 
 /**
- * The competition a bare base URL serves: its last path segment, which is what
- * {@link competitionBase} put there. Only for an adapter constructed from a
- * `baseUrl` alone (tests, a custom host); anything that is not a flat slug
- * reads as `custom`, which is never the bundled competition. The query and
- * fragment are cut by plain scans, not by the one expression `/[?#].*$/` they
- * were cut by, because its work grew with the square of the length on a base
- * holding many `?` or `#` before a line terminator (a code scanning alert); the
- * scans give its answers: the cut starts at the first `?` or `#` that no line
- * terminator follows, and there is no cut when each one has a terminator after it.
- */
-function competitionOfBase(baseUrl: string): string {
-  const lineEnd = Math.max(
-    baseUrl.lastIndexOf('\n'),
-    baseUrl.lastIndexOf('\r'),
-    baseUrl.lastIndexOf('\u2028'),
-    baseUrl.lastIndexOf('\u2029'),
-  );
-  const cut = baseUrl.slice(lineEnd + 1).search(/[?#]/);
-  const kept = cut < 0 ? baseUrl : baseUrl.slice(0, lineEnd + 1 + cut);
-  const last = kept.split('/').filter(Boolean).pop() ?? '';
-  return /^[a-zA-Z0-9._-]{1,64}$/.test(last) ? last : 'custom';
-}
-
-/**
  * Interactive commands must not hang for the old 15s default when the feed
  * black-holes. The requests of one window are sent together, so a window waits
  * one of these, not one per part; a command that chains two reads (`bracket`:
@@ -252,7 +228,8 @@ export function mapEspnEvent(ev: unknown, ctx: MapContext = {}): Match | undefin
 /**
  * Project an ESPN standings payload onto group tables. Exported for tests.
  * `competition` states whose rows these are (its written kind decides whether
- * a row's team is flagged); absent, the teams are clubs.
+ * a row's team is flagged, and a payload of another league, or of none it
+ * states, gives no table); absent, the teams are clubs and nothing is compared.
  */
 export function parseStandings(data: unknown, competition?: string): GroupStandings[] {
   return [...parseEspnStandings(data, 'groups', undefined, competition).items];
@@ -302,10 +279,15 @@ interface ScoreboardPart {
 export interface EspnAdapterOptions {
   /**
    * The competition to fetch (an ESPN slug). Default: the 2026 World Cup. The
-   * base URL is derived from it unless `baseUrl` overrides where to fetch.
+   * base URL is derived from it unless `baseUrl` overrides where to fetch. An
+   * answer that does not name this competition as its league is refused.
    */
   competition?: string;
-  /** Override the base URL (tests, a custom host). Implies a non-default competition. */
+  /**
+   * Override the base URL (tests, a custom host). `competition` must then be
+   * stated too, or the constructor throws: every answer is compared with it,
+   * and an address does not say which competition it serves.
+   */
   baseUrl?: string;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
@@ -370,9 +352,13 @@ export class EspnAdapter implements ProviderAdapter {
 
   constructor(private readonly opts: EspnAdapterOptions = {}) {
     this.clock = opts.now ?? (() => Date.now());
-    this.competition =
-      opts.competition ??
-      (opts.baseUrl === undefined ? DEFAULT_COMPETITION : competitionOfBase(opts.baseUrl));
+    // The default is the default base's alone: beside a `baseUrl`, no value a
+    // caller could leave out (`null` from JavaScript too) becomes the World Cup.
+    const competition = opts.competition ?? (opts.baseUrl === undefined ? DEFAULT_COMPETITION : undefined);
+    if (competition === undefined) {
+      throw new TypeError('EspnAdapter: a `baseUrl` needs its `competition` stated beside it');
+    }
+    this.competition = competition;
     this.base = opts.baseUrl ?? competitionBase(this.competition);
     // By own property, like every written table (`standingsShapeOf`).
     this.standingsShape = standingsShapeOf(this.competition);
@@ -774,7 +760,8 @@ export class EspnAdapter implements ProviderAdapter {
    * One scoreboard response, parsed, with the parser's account of it. The
    * "a non-empty payload with no readable record is a failure" rule is NOT
    * applied here: it belongs to the whole answer, and a window is one answer
-   * made of several of these. An unreadable ENVELOPE is refused here, for
+   * made of several of these. An unreadable ENVELOPE (another league's answer
+   * is one: `trust/league.ts`) is refused here, for
    * every caller: it says nothing about its day, so no sibling can stand in
    * for it (and a single read of one always was a failure).
    */

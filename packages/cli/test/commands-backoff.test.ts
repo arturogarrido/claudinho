@@ -8,6 +8,7 @@ import { cmdToday } from '../src/commands';
 import type { CliConfig } from '../src/config';
 import { described } from './config-of';
 import { makeT } from '../src/i18n';
+import { namedFeed } from '../../core/test/named-feed';
 
 /**
  * Audit A12 (P2), the CLI half: the ambient refresher honoured a persisted
@@ -18,7 +19,6 @@ import { makeT } from '../src/i18n';
  */
 const NOW = new Date('2026-06-11T12:00:00Z');
 const nowMs = NOW.getTime();
-type FetchImpl = typeof fetch;
 const ok = vi.fn(async () => ({ ok: true, status: 200, statusText: 'OK', json: async () => ({ events: [] }) }));
 const throttled = vi.fn(async () => ({
   ok: false,
@@ -63,14 +63,14 @@ describe('interactive commands and the persisted provider backoff', () => {
       competition: 'fifa.world',
       backoffUntil: new Date(nowMs + 10 * 60_000).toISOString(),
     });
-    const adapter = new EspnAdapter({ fetchImpl: ok as unknown as FetchImpl, now: () => nowMs });
+    const adapter = new EspnAdapter({ fetchImpl: namedFeed(ok), now: () => nowMs });
     await cmdToday('2026-06-11', { cfg: cfg(), t: makeT('en'), adapter, now: NOW });
     expect(ok).not.toHaveBeenCalled();
     expect(json().degraded).toBe(true);
   });
 
   it('an interactive throttle is persisted for the next process, honouring Retry-After', async () => {
-    const adapter = new EspnAdapter({ fetchImpl: throttled as unknown as FetchImpl, now: () => nowMs });
+    const adapter = new EspnAdapter({ fetchImpl: namedFeed(throttled), now: () => nowMs });
     await cmdToday('2026-06-11', { cfg: cfg(), t: makeT('en'), adapter, now: NOW });
     expect(json().degraded).toBe(true);
     const until = Date.parse(readState('espn', 'fifa.world')?.backoffUntil ?? '');
@@ -79,7 +79,7 @@ describe('interactive commands and the persisted provider backoff', () => {
   });
 
   it('without a persisted backoff the command fetches as before (no regression)', async () => {
-    const adapter = new EspnAdapter({ fetchImpl: ok as unknown as FetchImpl, now: () => nowMs });
+    const adapter = new EspnAdapter({ fetchImpl: namedFeed(ok), now: () => nowMs });
     await cmdToday('2026-06-11', { cfg: cfg(), t: makeT('en'), adapter, now: NOW });
     expect(ok).toHaveBeenCalled();
     expect(json().degraded).toBe(false);
@@ -110,7 +110,7 @@ describe('persistence follows the retained cooldown, not lastError (review P2 on
     const fetchImpl = vi.fn((url: unknown) =>
       String(url).includes('/standings') ? standings.promise : scoreboard.promise,
     );
-    const adapter = new EspnAdapter({ fetchImpl: fetchImpl as unknown as FetchImpl, now: () => nowMs });
+    const adapter = new EspnAdapter({ fetchImpl: namedFeed(fetchImpl), now: () => nowMs });
     const run = cmdToday('2026-06-11', { cfg: cfg(), t: makeT('en'), adapter, now: NOW });
     standings.resolve(resp(429, '600'));
     await tick();
@@ -127,7 +127,7 @@ describe('persistence follows the retained cooldown, not lastError (review P2 on
     const fetchImpl = vi.fn((url: unknown) =>
       String(url).includes('/standings') ? standings.promise : scoreboard.promise,
     );
-    const adapter = new EspnAdapter({ fetchImpl: fetchImpl as unknown as FetchImpl, now: () => nowMs });
+    const adapter = new EspnAdapter({ fetchImpl: namedFeed(fetchImpl), now: () => nowMs });
     const run = cmdToday('2026-06-11', { cfg: cfg(), t: makeT('en'), adapter, now: NOW });
     scoreboard.resolve(resp(500));
     await run; // the command is done; the enrichment request is still in flight
@@ -193,7 +193,7 @@ describe('persistence bookkeeping (review round 2 on #128)', () => {
       }
       return throttled();
     });
-    const adapter = new EspnAdapter({ fetchImpl: fetchImpl as unknown as FetchImpl, now: () => nowMs, enrichGroups: false });
+    const adapter = new EspnAdapter({ fetchImpl: namedFeed(fetchImpl), now: () => nowMs, enrichGroups: false });
     await cmdToday('2026-06-11', { cfg: cfg(), t: makeT('en'), adapter, now: NOW });
     expect(json().degraded).toBe(true);
     const noted = (readBackoffNote('espn', 'fifa.world', nowMs) ?? Number.NaN) - nowMs;
@@ -214,7 +214,7 @@ describe('persistence bookkeeping (review round 2 on #128)', () => {
       competition: 'fifa.world',
       backoffUntil: new Date(nowMs + 31 * 60_000).toISOString(),
     });
-    const first = new EspnAdapter({ fetchImpl: throttled as unknown as FetchImpl, now: () => nowMs, enrichGroups: false });
+    const first = new EspnAdapter({ fetchImpl: namedFeed(throttled), now: () => nowMs, enrichGroups: false });
     await cmdToday('2026-06-11', { cfg: cfg(), t: makeT('en'), adapter: first, now: NOW });
     // One dated read is three day requests, sent together: all three had gone
     // before the first refusal was read. Nothing after them is sent (below).
@@ -222,7 +222,7 @@ describe('persistence bookkeeping (review round 2 on #128)', () => {
     expect(persistedDelay()).toBeGreaterThanOrEqual(600_000);
     expect(persistedDelay()).toBeLessThanOrEqual(601_000);
     // A fresh invocation now honours the repaired deadline: zero requests.
-    const second = new EspnAdapter({ fetchImpl: ok as unknown as FetchImpl, now: () => nowMs, enrichGroups: false });
+    const second = new EspnAdapter({ fetchImpl: namedFeed(ok), now: () => nowMs, enrichGroups: false });
     await cmdToday('2026-06-11', { cfg: cfg(), t: makeT('en'), adapter: second, now: NOW });
     expect(ok).not.toHaveBeenCalled();
   });

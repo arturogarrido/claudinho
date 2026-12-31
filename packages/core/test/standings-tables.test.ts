@@ -22,6 +22,7 @@ import { type GroupStandings, tableData, tableKeyArg, tableTitle } from '../src/
 import { verdictExtras, verdictQualifiers } from '../src/verdict';
 import { SUPPORTED } from '../src/supported';
 import { MAX_GROUP_ROWS, MAX_GROUPS, parseEspnStandings } from '../src/trust/espn';
+import { leagueUid, namedFeed } from './named-feed';
 
 type RecordedTeam = { id: string; abbreviation: string; displayName: string };
 type RecordedChild = { name: string; standings: { entries: Array<{ team: RecordedTeam }> } };
@@ -40,7 +41,7 @@ function entriesOf(payload: Recorded, i: number) {
 const serving = (competition: string, payload: unknown) =>
   new EspnAdapter({
     competition,
-    fetchImpl: (async () => new Response(JSON.stringify(payload))) as unknown as typeof fetch,
+    fetchImpl: namedFeed(async () => new Response(JSON.stringify(payload))),
   });
 const read = (competition: string, key?: string, payload: unknown = recorded(competition)) =>
   getStandings(serving(competition, payload), key);
@@ -198,10 +199,10 @@ describe('a competition with no table by design', () => {
     const counted = (competition: string, answer: () => Response) =>
       new EspnAdapter({
         competition,
-        fetchImpl: (async () => {
+        fetchImpl: namedFeed(async () => {
           requests++;
           return answer();
-        }) as unknown as typeof fetch,
+        }),
       });
     const none = { tables: [], degraded: false, inapplicable: true, capability: 'standings' };
     const whole = () => new Response(JSON.stringify(recorded('concacaf.champions')));
@@ -232,11 +233,12 @@ describe('a competition with no table by design', () => {
       expect(r.inapplicable, slug).toBe(standings === 'none' ? true : undefined);
     }
     // A slug the table does not hold may have a table: it is asked.
-    expect((await getStandings(serving('usa.1', recorded('eng.1')))).inapplicable).toBeUndefined();
+    expect(await getStandings(serving('usa.1', { ...recorded('uefa.euro'), uid: leagueUid('usa.1') }))).toMatchObject({ degraded: false, source: 'espn' });
   });
 
   it('only there: a missing table list anywhere else is an answer that cannot be read', async () => {
-    const answer = recorded('concacaf.champions');
+    // Each answer names the competition that was asked (`namedFeed`): the missing list is all that is wrong with it.
+    const { uid: _uid, ...answer } = recorded('concacaf.champions') as Recorded & { uid?: string };
     expect(await read('eng.1', undefined, answer)).toEqual({ tables: [], degraded: true });
     expect(await read('uefa.nations', undefined, answer)).toEqual({ tables: [], degraded: true });
     expect((await read('fifa.world', undefined, answer)).degraded).toBe(true);
@@ -495,8 +497,8 @@ describe('a contested group confirms nothing in the bracket', () => {
       getBracket(
         new EspnAdapter({
           competition: 'fifa.world',
-          fetchImpl: (async (input: unknown) =>
-            new Response(JSON.stringify(String(input).includes('/standings') ? standings : { leagues: [{}], events: [] }))) as unknown as typeof fetch,
+          fetchImpl: namedFeed(async (input: unknown) =>
+            new Response(JSON.stringify(String(input).includes('/standings') ? standings : { leagues: [{}], events: [] }))),
         }),
         {},
       );
@@ -777,8 +779,8 @@ describe('a table key is not a fixture’s group', () => {
   const both = (competition: string, standings: unknown, events: unknown[]) =>
     new EspnAdapter({
       competition,
-      fetchImpl: (async (input: unknown) =>
-        new Response(JSON.stringify(String(input).includes('/standings') ? standings : { leagues: [{}], events }))) as unknown as typeof fetch,
+      fetchImpl: namedFeed(async (input: unknown) =>
+        new Response(JSON.stringify(String(input).includes('/standings') ? standings : { leagues: [{}], events }))),
     });
   const teamsOf = (payload: Recorded, i: number) =>
     entriesOf(payload, i).map((e) => [e.team.id, e.team.abbreviation, e.team.displayName] as [string, string, string]);

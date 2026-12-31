@@ -20,6 +20,7 @@ import {
 } from '../src';
 import type { Match, Stage } from '../src/types';
 import { parseCachedMatch, parseEspnEvent, parseEspnEvents } from '../src/trust';
+import { leagueOf } from './named-feed';
 
 const roundTrip = <T>(v: T): Record<string, unknown> => JSON.parse(JSON.stringify(v)) as Record<string, unknown>;
 
@@ -211,7 +212,7 @@ describe('an absent, malformed or oversized slug asserts nothing: OTHER with no 
 
   it('a malformed slug never fails the batch: its record and its siblings are read', () => {
     const list = parseEspnEvents(
-      { events: [event({ deep: ['x'] }, { id: '1' }), event('final', { id: '2' }), event('x'.repeat(5000), { id: '3' })] },
+      { events: [event({ deep: ['x'] }, { id: '1' }), event('final', { id: '2' }), event('x'.repeat(5000), { id: '3' })], leagues: [leagueOf('uefa.champions')] },
       { competition: 'uefa.champions' },
     );
     expect(list.items.map((m) => m.id)).toEqual(['1', '2', '3']);

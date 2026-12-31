@@ -20,6 +20,7 @@ import { type CliConfig, resolveConfig } from '../src/config';
 import { applyDiscovery, scheduleGateOpen, scheduleView } from '../src/scheduleSlice';
 import { makeT } from '../src/i18n';
 import { described } from './config-of';
+import { namedFeed } from '../../core/test/named-feed';
 
 const NOW = new Date('2026-11-11T05:40:00.000Z'); // Tue Nov 10 21:40 in Los Angeles
 const LA = 'America/Los_Angeles';
@@ -44,7 +45,7 @@ function event(e: Ev) {
 interface FeedOpts { season?: Season; fail?: (dates: string) => Response | undefined; competition?: string; now?: Date; month?: Ev[] }
 function feed(events: Ev[], opts: FeedOpts = {}) {
   const urls: string[] = [];
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     const url = String(input);
     urls.push(url);
     const asked = new URL(url).searchParams.get('dates') ?? '';
@@ -55,7 +56,7 @@ function feed(events: Ev[], opts: FeedOpts = {}) {
     // A month asked can be served other records than the day reads (a status that moved between the two reads).
     const served = asked.length === 6 && opts.month ? opts.month : events;
     return json({ leagues: [{ season: opts.season ?? S2026 }], events: served.filter(inBucket).map(event) });
-  }) as unknown as typeof fetch;
+  });
   const at = (opts.now ?? NOW).getTime();
   return { adapter: new EspnAdapter({ competition: opts.competition ?? 'eng.1', fetchImpl, now: () => at }) as ProviderAdapter, urls, fetchImpl };
 }
@@ -620,7 +621,7 @@ describe('round 1 on B2', () => {
     /** One refresher cycle at `now` over the same feed (the refresher builds its own adapter on the global fetch). */
     async function cycle(events: Ev[], now: Date) {
       const { fetchImpl, urls } = feed(events, { now });
-      vi.stubGlobal('fetch', fetchImpl);
+      vi.stubGlobal('fetch', namedFeed(fetchImpl));
       try {
         await runRefresh({ source: 'espn', competition: 'eng.1', now, jitterMs: 0 });
       } finally {

@@ -77,7 +77,9 @@ is the [`AGENTS.md`](AGENTS.md#conventions) "Conventions" bullet "The supported 
    it has one, its standings shape (`league`, `groups` or `none`), what `bracket` and `markets` are
    for it (`offered`, `not-offered-yet`, `not-applicable`; a row may offer a bracket only for the
    bundled competition, whose knockout topology ships with the clients: the derivation refuses any
-   other), and how often it has an edition.
+   other), how often it has an edition, and its `leagueNumber`: the number ESPN states for the
+   league (`s:600~l:700` is 700), read from its scoreboard, also written in
+   `packages/core/test/fixtures/leagues.json`.
 2. **The facts the tests spell per row**: its slug, alias and name in `supported.test.ts`, with the derived expectations the row joins there
    (the standings shape when it is `league` or `none`, the season-slug map when the row has a season
    name, the no-bracket list when its bracket is `not-applicable`, the market list when its markets

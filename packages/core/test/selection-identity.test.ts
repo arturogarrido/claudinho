@@ -27,6 +27,7 @@ import { makeMarketProvider } from '../src/markets/provider';
 import { allFixtures } from '../src/schedule';
 import { parseCachedMatch, parseEspnEvent, parseEspnSeason, parseEspnStandings } from '../src/trust';
 import type { Match } from '../src/types';
+import { namedFeed } from './named-feed';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PACKAGES = join(HERE, '..', '..');
@@ -120,10 +121,10 @@ describe('selection — decided once, at the edge', () => {
   it('an adapter built for one competition never asks the environment again', async () => {
     process.env.CLAUDINHO_COMPETITION = 'esp.1';
     const urls: string[] = [];
-    vi.stubGlobal('fetch', async (url: unknown) => {
+    vi.stubGlobal('fetch', namedFeed(async (url: unknown) => {
       urls.push(String(url));
       return response(scoreboard(SEASON_2026, []));
-    });
+    }));
     const adapter = makeAdapter('espn', { competition: 'eng.1', enrichGroups: false });
     await getMatchesForDate(adapter, '2026-10-10');
     // The environment changes while the "request" is still running.
@@ -426,8 +427,8 @@ describe('identity — the provider’s stable id, on both paths', () => {
       ];
       const adapter = new EspnAdapter({
         competition: 'conmebol.libertadores',
-        fetchImpl: (async (url: unknown) =>
-          response(String(url).includes('/standings') ? standings : scoreboard(SEASON_2026, events))) as unknown as typeof fetch,
+        fetchImpl: namedFeed(async (url: unknown) =>
+          response(String(url).includes('/standings') ? standings : scoreboard(SEASON_2026, events))),
       });
       const matches = await adapter.fetchByDate('2026-04-08');
       expect(matches.map((m) => [m.id, m.group])).toEqual([
@@ -513,8 +514,8 @@ describe('identity — the provider’s stable id, on both paths', () => {
     ];
     const adapter = new EspnAdapter({
       competition: 'conmebol.libertadores',
-      fetchImpl: (async (url: unknown) =>
-        response(String(url).includes('/standings') ? idless : scoreboard(SEASON_2026, events))) as unknown as typeof fetch,
+      fetchImpl: namedFeed(async (url: unknown) =>
+        response(String(url).includes('/standings') ? idless : scoreboard(SEASON_2026, events))),
     });
     const [match] = await adapter.fetchByDate('2026-04-08');
     expect(match?.group).toBe('C');
@@ -559,7 +560,7 @@ describe('season — what the provider reported about ONE response', () => {
     const adapter = new EspnAdapter({
       competition: 'eng.1',
       enrichGroups: false,
-      fetchImpl: (async () => response(scoreboard(SEASON_2026, [event('1', '2026-10-10T11:30Z', ARSENAL, CHELSEA)]))) as unknown as typeof fetch,
+      fetchImpl: namedFeed(async () => response(scoreboard(SEASON_2026, [event('1', '2026-10-10T11:30Z', ARSENAL, CHELSEA)]))),
     });
     const matches = await adapter.fetchByDate('2026-10-10');
     expect(matches).toHaveLength(1);
@@ -582,7 +583,7 @@ describe('season — what the provider reported about ONE response', () => {
     const adapter = new EspnAdapter({
       competition: 'eng.1',
       enrichGroups: false,
-      fetchImpl: (async () => response(scoreboard(SEASON_2026, [liveNow]))) as unknown as typeof fetch,
+      fetchImpl: namedFeed(async () => response(scoreboard(SEASON_2026, [liveNow]))),
     });
     const live = await adapter.fetchLive();
     expect(live).toHaveLength(1);
@@ -597,7 +598,7 @@ describe('season — what the provider reported about ONE response', () => {
     const adapter = new EspnAdapter({
       competition: 'eng.1',
       enrichGroups: false,
-      fetchImpl: (async (url: unknown) => {
+      fetchImpl: namedFeed(async (url: unknown) => {
         const past = String(url).includes('20240914');
         await new Promise<void>((resolve) => {
           release[past ? 'past' : 'now'] = resolve;
@@ -607,7 +608,7 @@ describe('season — what the provider reported about ONE response', () => {
             ? scoreboard(SEASON_2024, [event('24', '2024-09-14T11:30Z', ARSENAL, CHELSEA)])
             : scoreboard(SEASON_2026, [event('26', '2026-10-10T11:30Z', ARSENAL, CHELSEA)]),
         );
-      }) as unknown as typeof fetch,
+      }),
     });
     const pastCall = adapter.fetchByDate('2024-09-14');
     const nowCall = adapter.fetchByDate('2026-10-10');
@@ -625,7 +626,7 @@ describe('season — what the provider reported about ONE response', () => {
     const adapter = new EspnAdapter({
       competition: 'eng.1',
       enrichGroups: false,
-      fetchImpl: (async () => response(scoreboard(SEASON_2024, [event('24', '2024-09-14T11:30Z', ARSENAL, CHELSEA)]))) as unknown as typeof fetch,
+      fetchImpl: namedFeed(async () => response(scoreboard(SEASON_2024, [event('24', '2024-09-14T11:30Z', ARSENAL, CHELSEA)]))),
     });
     const result = await getMatchesForDate(adapter, '2024-09-14');
     expect(result.season).toMatchObject({ year: 2024, label: '2024-25 English Premier League' });

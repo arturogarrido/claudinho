@@ -12,6 +12,7 @@ import {
   shouldRefresh as shouldRefreshFor,
   shouldRefreshFixtures as shouldRefreshFixturesFor,
 } from '../src/refresh';
+import { namedFeed } from '../../core/test/named-feed';
 
 // Since 0.11 (2.0) the refresher is TOLD its competition and never resolves one.
 // These cases predate that and say it through the environment, so the helpers
@@ -124,7 +125,7 @@ describe('runRefresh — windowed live detection (statusline regression)', () =>
   beforeEach(() => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => ({ ok: true, json: async () => SCOREBOARD })),
+      namedFeed(vi.fn(async () => ({ ok: true, json: async () => SCOREBOARD }))),
     );
   });
   afterEach(() => vi.unstubAllGlobals());
@@ -181,7 +182,7 @@ describe('runRefresh — one scoreboard request per poll on EVERY competition', 
     // be in play; the first cycle here discovers, and asks no standings).
     process.env.CLAUDINHO_COMPETITION = 'fifa.friendly';
     const fetchMock = vi.fn(async () => ({ ok: true, json: async () => SCOREBOARD }));
-    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('fetch', namedFeed(fetchMock));
     await runRefresh({ now: DURING, source: 'espn' });
     const urls = fetchMock.mock.calls.map((c) => String((c as unknown[])[0]));
     expect(urls.length).toBeGreaterThan(0);
@@ -270,7 +271,7 @@ describe('knockout fixtures cadence (statusline countdown across the knockouts)'
   it('runRefresh caches the resolved knockout fixtures (no live match on now)', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => ({ ok: true, json: async () => KO_SCOREBOARD })),
+      namedFeed(vi.fn(async () => ({ ok: true, json: async () => KO_SCOREBOARD }))),
     );
     try {
       await runRefresh({ now: new Date(KO_NOW), source: 'espn' });
@@ -289,7 +290,7 @@ describe('knockout fixtures cadence (statusline countdown across the knockouts)'
     // The ATTEMPT clock now throttles retries to the same short cadence as an
     // empty result.
     const fetchSpy = vi.fn(async () => ({ ok: false, status: 500, statusText: 'oops' }));
-    vi.stubGlobal('fetch', fetchSpy);
+    vi.stubGlobal('fetch', namedFeed(fetchSpy));
     try {
       await runRefresh({ now: new Date(KO_NOW), source: 'espn' }); // attempt #1 fails
       const afterFirst = fetchSpy.mock.calls.length;
@@ -312,7 +313,7 @@ describe('knockout fixtures cadence (statusline countdown across the knockouts)'
     // every fetch here is a fixtures fetch — count them across three cycles.
     // One ask of the knockout span is two requests: the two months it touches.
     const fetchSpy = vi.fn(async () => ({ ok: true, json: async () => ({ day: {}, events: [] }) }));
-    vi.stubGlobal('fetch', fetchSpy);
+    vi.stubGlobal('fetch', namedFeed(fetchSpy));
     try {
       await runRefresh({ now: new Date(KO_NOW), source: 'espn' }); // ask #1 → empty
       expect(readState('espn', 'fifa.world')?.fixtures).toEqual([]);
@@ -335,7 +336,7 @@ describe('post-tournament: the refresher goes quiet, never a spawn loop (F5 PERF
 
   it('writes an idle snapshot ONCE with zero fetches, then never re-triggers', async () => {
     const fetchSpy = vi.fn();
-    vi.stubGlobal('fetch', fetchSpy);
+    vi.stubGlobal('fetch', namedFeed(fetchSpy));
     try {
       // Fresh install (empty cache): nothing to fetch, but a scope-stamped
       // snapshot must still be written — the statusline spawns a refresher
@@ -371,7 +372,7 @@ describe('unknown source on the refresher path (PR #78 review P2)', () => {
 
   it('never fetches, writes ONE idle degraded snapshot, and goes quiet', async () => {
     const fetchSpy = vi.fn();
-    vi.stubGlobal('fetch', fetchSpy);
+    vi.stubGlobal('fetch', namedFeed(fetchSpy));
     try {
       await runRefresh({ now: DURING, source: 'foo' });
       expect(fetchSpy).not.toHaveBeenCalled();
@@ -401,7 +402,7 @@ describe('provider backoff on 429/403 (F5 PERF-2)', () => {
       status: 429,
       statusText: 'Too Many Requests',
     }));
-    vi.stubGlobal('fetch', fetchSpy);
+    vi.stubGlobal('fetch', namedFeed(fetchSpy));
     try {
       await runRefresh({ now: DURING, source: 'espn' });
       const state = readState('espn', 'fifa.world');
@@ -430,7 +431,7 @@ describe('provider backoff on 429/403 (F5 PERF-2)', () => {
   it('an ordinary failure (500) degrades WITHOUT setting a backoff', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => ({ ok: false, status: 500, statusText: 'oops' })),
+      namedFeed(vi.fn(async () => ({ ok: false, status: 500, statusText: 'oops' }))),
     );
     try {
       await runRefresh({ now: DURING, source: 'espn' });
@@ -457,12 +458,12 @@ describe('runRefresh — publication is fenced by lock ownership (audit A10)', (
     };
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => {
+      namedFeed(vi.fn(async () => {
         // While A is mid-fetch its lease goes stale; B reclaims the lock and publishes.
         claimLock(Date.now() + 61_000);
         writeState(successor);
         return { ok: true, json: async () => SCOREBOARD };
-      }),
+      })),
     );
     await runRefresh({ now: DURING, source: 'espn' });
     expect(readState('espn', 'fifa.world')).toEqual({ ...successor, version: CACHE_VERSION });
@@ -476,12 +477,12 @@ describe('runRefresh — the persisted backoff honours Retry-After (audit A12)',
   it('a 429 with Retry-After 900 persists a ~15 min backoff, not the flat 5–6 min', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => ({
+      namedFeed(vi.fn(async () => ({
         ok: false,
         status: 429,
         statusText: 'Too Many Requests',
         headers: { get: (k: string) => (k.toLowerCase() === 'retry-after' ? '900' : null) },
-      })),
+      }))),
     );
     await runRefresh({ now: DURING, source: 'espn' });
     const until = Date.parse(readState('espn', 'fifa.world')?.backoffUntil ?? '');
@@ -510,7 +511,7 @@ describe('runRefresh — the persisted backoff is the provider\'s ABSOLUTE deadl
           headers: { get: (k: string) => (k.toLowerCase() === 'retry-after' ? '900' : null) },
         };
       });
-      vi.stubGlobal('fetch', asked);
+      vi.stubGlobal('fetch', namedFeed(asked));
       const refreshed = runRefresh({ now: DURING, source: 'espn', jitterMs: 0 });
       await vi.advanceTimersByTimeAsync(1200);
       await refreshed;

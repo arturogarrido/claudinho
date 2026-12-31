@@ -2,6 +2,7 @@ import type { ProviderAdapter } from '@claudinho/core';
 import { EspnAdapter } from '@claudinho/core';
 import { describe, expect, it } from 'vitest';
 import { toolGetLive, toolGetMatch, toolGetToday } from '../src/tools';
+import { namedFeed } from '../../core/test/named-feed';
 
 /**
  * The LIVE path, end to end: a poisoned provider event (ANSI in a team's name,
@@ -38,14 +39,14 @@ function event(state: 'pre' | 'in') {
 }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 function feed(state: 'pre' | 'in'): ProviderAdapter {
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     const url = String(input);
     if (url.includes('/standings')) return json({ code: 404 }, 404);
     const asked = new URL(url).searchParams.get('dates') ?? '';
     if (asked.includes('-')) return json({ code: 400 }, 400);
     const hit = asked === '20261117' || asked === '202611';
     return json({ leagues: [{ season: SEASON }], events: hit ? [event(state)] : [] });
-  }) as unknown as typeof fetch;
+  });
   return new EspnAdapter({ competition: 'uefa.nations', fetchImpl, now: () => NOW.getTime() }) as ProviderAdapter;
 }
 function clean(text: string, data: unknown, label: string) {

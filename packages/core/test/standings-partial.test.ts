@@ -5,6 +5,7 @@ import type { BracketTopology } from '../src/bracket/types';
 import { getStandings } from '../src/live';
 import type { GroupStandings } from '../src/standings';
 import { parseEspnStandings } from '../src/trust/espn';
+import { namedFeed } from './named-feed';
 
 /**
  * Audit A01 (P1): a PARTIAL standings table — rows the parser refused — must not
@@ -73,12 +74,12 @@ const TOPOLOGY: BracketTopology = {
 
 async function domainTables(payload: unknown) {
   const adapter = new EspnAdapter({
-    baseUrl: competitionBase('synthetic'),
+    baseUrl: competitionBase('uefa.euro'),
     // A nations competition off the bundle: its rows' teams are flagged (a
     // club competition's are not; 0.11 · 2.2).
     competition: 'uefa.euro',
     expectedStandingsGroups: ['A'],
-    fetchImpl: (async () => new Response(JSON.stringify(payload))) as typeof fetch,
+    fetchImpl: namedFeed(async () => new Response(JSON.stringify(payload))),
   });
   return getStandings(adapter);
 }

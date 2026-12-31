@@ -11,6 +11,7 @@ import { cmdMatch, cmdNext } from '../src/commands';
 import type { CliConfig } from '../src/config';
 import { described } from './config-of';
 import { makeT } from '../src/i18n';
+import { namedFeed } from '../../core/test/named-feed';
 
 const STATS = ['gamesPlayed', 'wins', 'ties', 'losses', 'pointsFor', 'pointsAgainst', 'pointDifferential', 'points', 'rank'];
 const NOW = new Date('2026-10-10T15:00:00.000Z');
@@ -40,7 +41,7 @@ interface FeedOpts { events?: Ev[]; season?: (dates: string) => Season | undefin
 function feed(competition: string, opts: FeedOpts = {}) {
   const urls: string[] = [];
   const events = opts.events ?? [];
-  const fetchImpl = (async (input: unknown) => {
+  const fetchImpl = namedFeed(async (input: unknown) => {
     const url = String(input);
     urls.push(url);
     if (url.includes('/standings')) return json(opts.standings ?? PL_TABLE);
@@ -51,7 +52,7 @@ function feed(competition: string, opts: FeedOpts = {}) {
     const season = opts.season ? opts.season(asked) : S2026;
     const inBucket = (e: Ev) => (asked.length === 8 ? easternDay(e.date) === asked : asked.length === 6 ? easternDay(e.date).startsWith(asked) : false);
     return json({ leagues: [{ season }], events: events.filter(inBucket).map(event) });
-  }) as unknown as typeof fetch;
+  });
   return { adapter: new EspnAdapter({ competition, fetchImpl, now: () => NOW.getTime() }) as ProviderAdapter, urls };
 }
 
