@@ -455,7 +455,7 @@ const FR: Dict = {
   'team.roster': 'Sélections de la Coupe du monde',
   'team.unknown': 'Aucune équipe nommée {team} dans le classement de la compétition, dans sa liste d’équipes ni dans ses matchs des {days} prochains jours.',
   'team.unknownNation': 'Aucune nation nommée {team} parmi celles de la Coupe du monde.',
-  'roster.incomplete': 'Toutes les équipes de la compétition ne sont pas connues : {team} n’a pas pu être identifié ; si c’est un code ou une partie du nom, essayez le nom complet.',
+  'roster.incomplete': 'Les équipes de la compétition ne sont pas toutes connues : {team} n’a pas pu être identifié ; si c’est un code ou une partie du nom, essayez le nom complet.',
   'edition.between': 'Entre deux éditions : l’édition {label} s’est terminée le {date}.',
   'next.horizon': 'Aucun match pour {team} dans les {days} prochains jours.',
   'match.notFoundBetween': 'Introuvable entre le {from} et le {to} : aucun match avec l’id {id} sur cette période.',

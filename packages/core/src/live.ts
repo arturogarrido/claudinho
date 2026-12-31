@@ -731,18 +731,20 @@ export interface NextFixtureResult {
   candidates?: Team[];
   /**
    * The roster the competition has holds no team by that name (a replacement
-   * verdict): off the bundle the table and the team lists read whole and a
-   * whole read of the span; on the World Cup the bundled nations (`nationArg`).
+   * verdict): off the bundle the table and the team lists read whole, one of
+   * them naming somebody, and a whole read of the span; on the World Cup the bundled nations (`nationArg`).
    */
   unknownTeam?: true;
   /** What `unknownTeam` rests on, which its sentence names (see `VerdictSource.rosterEvidence`). */
   rosterEvidence?: 'table' | 'bundle';
   /**
    * Off the bundle: the roster is not known whole (a table or a team list
-   * missing or partial, nobody in either, a team with no id in a table or a fixture, or no
-   * answer), and the query matched no club, or only one with no id, or only by
-   * a code or a fuzzy name that the unread rest may share. A replacement
-   * verdict, not an outage: the provider answered.
+   * missing or partial, nobody in either, a team with no id in a table or a
+   * fixture, or no answer), and the query matched no club, or only one with no
+   * id, or only by a code or a fuzzy name that the unknown rest may share. (No
+   * table, and lists read whole that hold nobody: a query that matched no club
+   * answers the horizon.) A replacement verdict, not an outage: the provider
+   * answered.
    */
   rosterIncomplete?: true;
   /**
@@ -833,15 +835,15 @@ function canBeNext(m: Match, now: Date): boolean {
 /**
  * `next <club>` off the bundled competition, in this order:
  *   1. the schedule ahead (discovery: one or two month requests; ONE read per
- *      command, reused for the roster of a competition with no table and for
- *      the fixture). Failed: `degraded`, never "no fixture";
+ *      command, reused for the clubs its fixtures name and for the fixture). Failed: `degraded`, never "no fixture";
  *   2. between editions, asked of that read BEFORE any club is resolved: a
  *      fixture of ANY club still to be played means it is not;
  *   3. the roster (`rosterFor`, after discovery: the adapter's shared
  *      standings read serves both) and the resolution (`resolveClub`). Only
  *      when that is `unknown` or `unresolved`, the provider's team lists
  *      (`teamLists`: one or two requests) and the resolution ONCE more, over
- *      the table's teams, then the lists', then the fixtures': a team can be in
+ *      the table's teams, then the lists', then the fixtures' (the one the
+ *      first look matched stays, under the name it matched): a team can be in
  *      the competition and in neither its table nor its fixtures ahead. Then:
  *      `ambiguous` is the candidates and no fixture; `unknown` is a
  *      replacement verdict; `unresolved` with a table asked for (the table or
@@ -876,12 +878,14 @@ async function nextOffBundle(adapter: ProviderAdapter, asked: string, now: Date)
   let resolution = resolveClub(query, roster, discovery.fixtures);
   let listsWhole = true;
   if (resolution.outcome === 'unknown' || resolution.outcome === 'unresolved') {
+    const matched = resolution.outcome === 'unresolved' ? resolution.unproven : undefined;
     const lists = await teamLists(adapter, discovery);
     listsWhole = lists.complete;
     resolution = resolveClub(
       query,
       { ...roster, teams: [...roster.teams, ...lists.teams], complete: roster.complete && listsWhole, listsWhole },
       discovery.fixtures,
+      matched,
     );
   }
   if (resolution.outcome === 'ambiguous') {

@@ -31,7 +31,8 @@
  *       `unknownTeam`      the roster the competition has holds no team by
  *                          that name (`query` names it): the bundled nations
  *                          on the World Cup, elsewhere the table and the
- *                          team list, both read whole, and the fixtures over
+ *                          team list, both read whole and one of them
+ *                          naming somebody, and the fixtures over
  *                          discovery's span. The sentence names that evidence
  *                          (`rosterEvidence`), not the competition;
  *       `rosterIncomplete` the roster is not known whole, and the name
@@ -108,10 +109,12 @@ export interface VerdictSource {
   readonly rosterEvidence?: 'table' | 'bundle';
   /**
    * The competition's roster is not known whole (a table or a team list
-   * missing or partial, nobody in either, a team with no id in a table or a fixture, no answer),
-   * and the name could not be answered without it: no club matched, or only
-   * one with no id, or only by a code or a fuzzy name the unread rest may
-   * share. Not "no such team", and not an outage.
+   * missing or partial, nobody in either, a team with no id in a table or a
+   * fixture, no answer), and the name could not be answered without it: no club
+   * matched, or only one with no id, or only by a code or a fuzzy name the
+   * unknown rest may share. (Where there is no table and the lists were read
+   * whole and hold nobody, a name no club matched has another answer: no
+   * fixture in the span.) Not "no such team", and not an outage.
    */
   readonly rosterIncomplete?: boolean;
   /**

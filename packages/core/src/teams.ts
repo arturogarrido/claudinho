@@ -145,8 +145,8 @@ export function lookupTeam(query: string, fixtures: Match[] = allFixtures()): Te
 /**
  * A competition's roster and what the reads it came from can PROVE. Off the
  * bundled competition there is no static roster: the clubs are whoever the
- * provider's tables hold (`rosterFor`) and, once a name was not settled by them
- * and the fixtures ahead, whoever its team lists hold too (`teamLists`, joined
+ * provider's tables hold (`rosterFor`) and, when they and the fixtures ahead do
+ * not settle a name, whoever its team lists hold too (`teamLists`, joined
  * by `next`: `listsWhole` is then stated).
  */
 export interface Roster {
@@ -308,13 +308,21 @@ export type ClubResolution =
  * or more are `ambiguous` (never a silent pick); none is `unknown` only when
  * the roster can prove it (`complete`, with somebody in it), and
  * `unresolved` otherwise.
+ *
+ * `matched` is for a second look over a roster that holds more: the team the
+ * first look matched and could not prove (its `unproven`). It stays a candidate
+ * under the name it matched, whatever the roster calls its id: a roster that
+ * spells the club another way would lose the hit, and the answer would be that
+ * it has no match, or another club that matches. It proves nothing itself (it
+ * is not somebody the roster names).
  */
-export function resolveClub(query: string, roster: Roster, schedule: readonly Match[]): ClubResolution {
+export function resolveClub(query: string, roster: Roster, schedule: readonly Match[], matched?: Team): ClubResolution {
   const candidates: Team[] = [];
   const add = (team: Team) => {
     if (!candidates.some((c) => sameLabels(c, team))) candidates.push(team);
   };
   for (const team of roster.teams) add(team);
+  if (matched) add(matched);
   // A fixture only adds a club: it never renames one whose id is known, since a side can carry the wrong club's id.
   for (const side of schedule.flatMap((m) => [m.home, m.away])) {
     if (side.id === undefined || !candidates.some((c) => c.id === side.id)) add(side);
