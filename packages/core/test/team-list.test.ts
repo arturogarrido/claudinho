@@ -388,8 +388,10 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
     const third = list('concacaf.champions', [MARATHON, OLIMPIA, { id: '9020', abbreviation: 'SAP', displayName: 'Deportivo Saprissa' }]);
     expect(names((await ask('deportivo', { lists: { '': third, 2027: third } })).r)).toEqual([...PAIR, 'Deportivo Saprissa']);
     // The clubs ahead stay, named as their match spells them, whatever the lists call them.
-    const renamed = list('concacaf.champions', [{ ...MARATHON, displayName: 'Marat\u00f3n' }, { ...OLIMPIA, displayName: 'CD Olimpia Deportivo' }, HAITI]);
-    expect(names((await ask('deportivo', { lists: { '': renamed, 2027: renamed } })).r)).toEqual(PAIR);
+    for (const spelt of ['Marat\u00f3n', 'CD Marat\u00f3n Deportivo']) {
+      const renamed = list('concacaf.champions', [{ ...MARATHON, displayName: spelt }, { ...OLIMPIA, displayName: 'CD Olimpia Deportivo' }, HAITI]);
+      expect(names((await ask('deportivo', { lists: { '': renamed, 2027: renamed } })).r), spelt).toEqual(PAIR);
+    }
     // Lists that failed, or hold nobody, take nothing from the question.
     const EMPTY = list('concacaf.champions', []);
     for (const lists of [{ '': () => json({}, 503), 2027: () => json({}, 503) }, { '': EMPTY, 2027: EMPTY }]) {
