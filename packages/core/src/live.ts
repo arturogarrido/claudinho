@@ -878,7 +878,9 @@ async function nextOffBundle(adapter: ProviderAdapter, asked: string, now: Date)
   let resolution = resolveClub(query, roster, discovery.fixtures);
   let listsWhole = true;
   if (resolution.outcome === 'unknown' || resolution.outcome === 'unresolved') {
-    const matched = resolution.outcome === 'unresolved' ? resolution.unproven : undefined;
+    // The club a FIXTURE names, never a table's copy: a table not read whole may spell it a way no fixture does.
+    const unproven = resolution.outcome === 'unresolved' ? resolution.unproven : undefined;
+    const matched = unproven && !roster.teams.includes(unproven) ? unproven : undefined;
     const lists = await teamLists(adapter, discovery);
     listsWhole = lists.complete;
     resolution = resolveClub(

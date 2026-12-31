@@ -309,8 +309,9 @@ export type ClubResolution =
  * the roster can prove it (`complete`, with somebody in it), and
  * `unresolved` otherwise.
  *
- * `matched` is for a second look over a roster that holds more: the team the
- * first look matched and could not prove (its `unproven`). It stays a candidate
+ * `matched` is for a second look over a roster that holds more: the FIXTURE's
+ * team the first look matched and could not prove (its `unproven`, when that is
+ * not one of the table's). It stays a candidate
  * under the name it matched, whatever the roster calls its id: a roster that
  * spells the club another way would lose the hit, and the answer would be that
  * it has no match, or another club that matches. Its club is answered as this
