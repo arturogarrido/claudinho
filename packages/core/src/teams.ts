@@ -37,6 +37,18 @@ function norm(s: string): string {
 }
 
 /**
+ * A club's name as it is told from another's: {@link norm}, but the digits and every letter stay (`Schalke 04`,
+ * `東京`). Two real names can differ in nothing else, so this is what an exact name is, and `norm` a tolerant one.
+ */
+function wholeName(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\p{L}\p{N}\p{M}]/gu, '');
+}
+
+/**
  * The 48-team roster from the bundled group-stage fixtures, sorted by name.
  * Placeholder/knockout slots (non-3-letter code or 🏳️) are skipped.
  */
@@ -277,8 +289,8 @@ export type ClubResolution =
        */
       idless: Team[];
       /**
-       * The one team the query matched, only by its code or a part of its
-       * name, that is not known to be the only one. Absent when it matched
+       * The one team the query matched, only by its code, a part of its name or
+       * its name without the digits, that is not known to be the only one. Absent when it matched
        * nothing, or matched an exact name whose team has no id.
        */
       unproven?: Team;
@@ -299,8 +311,11 @@ export type ClubResolution =
  * carry the wrong club's id. A team with no id is a candidate only while no team with an id has its code and name
  * (`sameTeam` as written: the same code and name are the same team), and it can
  * never be the answer: identity needs an id. Precedence as {@link lookupTeam}, with no alias table for clubs:
- * exact code (any case), exact name (normalized), then the name by prefix or
- * substring for a query of 3+ letters. One hit with an id resolves (one hit
+ * exact code (any case), exact name (`wholeName`: case, accents, spaces and
+ * punctuation aside), then the name by prefix or substring of its letters a to
+ * z, for a query of 3+ of them. A fuzzy hit whose name does not hold the query
+ * with its digits (`Norte 1907` for a club called `Norte`) may be another
+ * club's full name, so it is a hit only once the team lists were read whole. One hit with an id resolves (one hit
  * by CODE or by a FUZZY name only when what proves it unique was read whole
  * and names somebody: the table, and any team list that was asked for; in a
  * competition with no table, the lists. It is `unproven` otherwise; an exact
@@ -338,7 +353,8 @@ export function resolveClub(query: string, roster: Roster, schedule: readonly Ma
   const raw = query.trim();
   const q = norm(raw);
   const byCode = raw ? pool.filter((t) => t.code.toLowerCase() === raw.toLowerCase()) : [];
-  const byName = q ? pool.filter((t) => norm(t.name) === q) : [];
+  const whole = wholeName(raw);
+  const byName = whole ? pool.filter((t) => wholeName(t.name) === whole) : [];
   // Which pass found the hits: an exact code, an exact name, or the fuzzy pass.
   const byExactName = byCode.length === 0 && byName.length > 0;
   let hits = byCode.length > 0 ? byCode : byName;
@@ -351,6 +367,10 @@ export function resolveClub(query: string, roster: Roster, schedule: readonly Ma
   hits = hits
     .filter((t, i) => t.id === undefined || hits.findIndex((o) => o.id === t.id) === i)
     .map((t) => (matched?.id !== undefined && t.id === matched.id ? matched : t));
+  // Agreeing only without its digits or its other letters, a name may be another club's whole one, which the lists hold.
+  if (!byExactName && byCode.length === 0 && roster.listsWhole !== true && hits.some((t) => !wholeName(t.name).includes(whole))) {
+    return { outcome: 'unresolved', idless: [], ...(hits.length === 1 && hits[0] ? { unproven: hits[0] } : {}) };
+  }
   if (hits.length > 1) return { outcome: 'ambiguous', candidates: hits };
   const hit = hits[0];
   // A code is shared by real clubs (two Libertadores clubs are both `CAR`),

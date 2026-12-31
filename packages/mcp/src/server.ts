@@ -78,19 +78,20 @@ export const groupArg = z
 export const teamArg = z.string().regex(/^[A-Za-z]{3}$/, 'a 3-letter team code, e.g. MEX');
 /**
  * A team as a reader names it: a code or a name ("ARS", "Arsenal", "O&M"),
- * bounded as a team's own name is (1 to 100 characters, core's
- * `MAX_LABEL_COLUMNS`; no control or invisible character: `isHumanLabel`). The team-taking tools that resolve a club take it; the market
+ * bounded as a team's own name is (core's `MAX_LABEL_COLUMNS`; no control or
+ * invisible character: `isHumanLabel`). The bound is in columns, so the schema
+ * states no `maxLength`: Zod counts UTF-16 units, and would refuse a name core
+ * takes. The team-taking tools that resolve a club take it; the market
  * tool keeps `teamArg` (markets cover the World Cup's nations only).
  */
 export const clubArg = z
   .string()
   .min(1)
-  .max(MAX_LABEL_COLUMNS)
   .refine(
     // Core's human-label grammar, asked as a question: a value it would have
     // to repair (an invisible, control or emoji character) is refused.
     (v) => isHumanLabel(v),
-    `a team name or code (1 to ${MAX_LABEL_COLUMNS} characters, no invisible or control characters), e.g. Arsenal or ARS`,
+    `a team name or code (at most ${MAX_LABEL_COLUMNS} columns wide, no invisible or control characters), e.g. Arsenal or ARS`,
   );
 export const flavorArg = z.enum(['off', 'subtle', 'full']);
 /**
@@ -1168,7 +1169,7 @@ export function buildServer(): McpServer {
   // team is the empty string or ordinary spaces only (U+0020): it is dropped
   // before `clubArg`, whose `min(1)` would refuse it. Anything else, a tab, a
   // no-break space or an invisible character included, goes to `clubArg` as
-  // it is, so a 41-character or an invisible-character team is still refused.
+  // it is, so a team longer than a name can be, or with an invisible character, is still refused.
   //
   // This replaces the schema the SDK built from `myTeamArgs`, and relies on
   // three SDK internals (1.31.0, `server/mcp.js` and `server/zod-compat.js`),

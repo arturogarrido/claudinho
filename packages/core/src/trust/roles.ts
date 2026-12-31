@@ -216,6 +216,8 @@ function sealLabelOnce(value: string, maxColumns: number): string {
       lastPassDropped = true;
       continue;
     }
+    // Trimmed below, so it takes no column: it would push the label's own end out.
+    if (out === '' && piece.trim() === '') continue;
     const w = displayWidth(piece);
     const cps = [...piece].length;
     if (width + w > maxColumns || points + cps > maxCodePoints) break;
