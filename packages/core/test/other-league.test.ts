@@ -200,7 +200,13 @@ describe('a standings answer that is another league’s', () => {
 describe('the competition an adapter is told', () => {
   it('is never guessed from an address: a base URL with none stated beside it is refused at construction', () => {
     for (const baseUrl of ['https://example.test/soccer/eng.1', 'https://example.test/soccer/fifa.world', 'https://example.test', '']) {
+      // `null`: what `searchParams.get` gives a JavaScript caller for a missing value.
+      for (const competition of [undefined, null as unknown as undefined]) {
+        expect(() => new EspnAdapter({ baseUrl, competition }), `${baseUrl} ${competition}`).toThrow(/`baseUrl` needs its `competition`/);
+      }
       expect(() => new EspnAdapter({ baseUrl }), baseUrl).toThrow(/`baseUrl` needs its `competition`/);
+      // An empty one is stated, and is no competition: never the World Cup.
+      expect(new EspnAdapter({ baseUrl, competition: '' }).competition).toBe('');
     }
     expect(new EspnAdapter().competition).toBe('fifa.world');
   });
@@ -211,11 +217,15 @@ describe('the competition an adapter is told', () => {
       if (url.includes('/teams')) return { sports: [{ slug: 'soccer', leagues: [{ slug: 'fifa.cwc', teams: [] }] }] };
       return scoreboard(of('fifa.cwc'));
     };
+    const hosts = new Set<string>();
     const at = (competition: string) =>
       new EspnAdapter({
         baseUrl: 'https://example.test/soccer/eng.1',
         competition,
-        fetchImpl: (async (input: unknown) => new Response(JSON.stringify(answerOf(String(input))))) as unknown as typeof fetch,
+        fetchImpl: (async (input: unknown) => {
+          hosts.add(new URL(String(input)).host);
+          return new Response(JSON.stringify(answerOf(String(input))));
+        }) as unknown as typeof fetch,
         now: () => NOW.getTime(),
       });
     expect(await at('fifa.cwc').fetchByDate('2026-12-30')).toHaveLength(1);
@@ -224,6 +234,10 @@ describe('the competition an adapter is told', () => {
     await refusal(at('eng.1').fetchByDate('2026-12-30'));
     await refusal(at('eng.1').fetchTeams());
     await refusal(at('eng.1').fetchStandings());
+    // The address given is the one asked, and none but the default one has the bundled roster to fall back on.
+    expect([...hosts]).toEqual(['example.test']);
+    expect(at('fifa.world').standingsFallbackGroups).toBeUndefined();
+    expect(new EspnAdapter().standingsFallbackGroups).toHaveLength(12);
   });
 
   it('reads no answer when it is no slug: longer than a slug may be, or of another form', async () => {

@@ -352,10 +352,13 @@ export class EspnAdapter implements ProviderAdapter {
 
   constructor(private readonly opts: EspnAdapterOptions = {}) {
     this.clock = opts.now ?? (() => Date.now());
-    if (opts.baseUrl !== undefined && opts.competition === undefined) {
+    // The default is the default base's alone: beside a `baseUrl`, no value a
+    // caller could leave out (`null` from JavaScript too) becomes the World Cup.
+    const competition = opts.competition ?? (opts.baseUrl === undefined ? DEFAULT_COMPETITION : undefined);
+    if (competition === undefined) {
       throw new TypeError('EspnAdapter: a `baseUrl` needs its `competition` stated beside it');
     }
-    this.competition = opts.competition ?? DEFAULT_COMPETITION;
+    this.competition = competition;
     this.base = opts.baseUrl ?? competitionBase(this.competition);
     // By own property, like every written table (`standingsShapeOf`).
     this.standingsShape = standingsShapeOf(this.competition);
