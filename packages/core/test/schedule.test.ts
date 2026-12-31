@@ -161,5 +161,8 @@ describe('sanitizeBundledFixture', () => {
     expect(sanitizeBundledFixture(tie)).toMatchObject({ stage: 'QF', round: 'conference-semifinals' });
     expect(sanitizeBundledFixture(tie, node)).toMatchObject({ stage: 'QF', round: 'conference-semifinals' });
     expect(sanitizeBundledFixture(fx('none', '2026-06-13T19:00Z'))).not.toHaveProperty('round');
+    // Another stage's round is not this fixture's, as everywhere else.
+    expect(sanitizeBundledFixture({ ...tie, round: 'mls-cup' })).not.toHaveProperty('round');
+    expect(sanitizeBundledFixture({ ...tie, round: 'mls-cup' }, node)).not.toHaveProperty('round');
   });
 });

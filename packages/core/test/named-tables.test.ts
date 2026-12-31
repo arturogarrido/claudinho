@@ -283,6 +283,8 @@ describe('the title', () => {
   it('a season is a label: controls and invisible characters do not reach it, and the title is bounded', () => {
     expect(labelWith('2026\u001b[31m MLS')).not.toContain('\u001b');
     expect(labelWith('x'.repeat(500))?.length).toBeLessThanOrEqual(60);
+    // Narrow, and more code points than a label may hold: the whole title is a label, or it is the name.
+    expect(labelWith(`x${'\u0301'.repeat(7)}`.repeat(30))).toBe('Eastern Conference');
     // The bound takes the season away, never the name the reader selects by.
     expect(labelWith('x'.repeat(500))).toContain('Eastern Conference');
   });

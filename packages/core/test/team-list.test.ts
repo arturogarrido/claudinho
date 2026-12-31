@@ -251,6 +251,43 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
     expect((await getNextFixtureForTeam(nations().adapter, 'USA', NOW)).team?.id).toBe('espn:660');
   });
 
+  it('a table with nobody in it proves nothing: a code or a part of a name asks the list before one club ahead is picked', async () => {
+    const CITY: Side = { id: '382', abbreviation: 'MNC', displayName: 'Manchester City' };
+    const UNITED: Side = { id: '360', abbreviation: 'MAN', displayName: 'Manchester United' };
+    const LEEDS: Side = { id: '357', abbreviation: 'LEE', displayName: 'Leeds United' };
+    // A season with no table served yet, and one Manchester club in the fifteen days ahead.
+    const league = (teams: unknown) =>
+      feed('eng.1', { lists: { '': teams, 2026: teams }, standings: { children: [] }, events: [{ id: '31', date: '2026-12-28T15:00Z', home: CITY, away: LEEDS }] });
+    const both = list('eng.1', [CITY, UNITED, LEEDS]);
+    const ask = async (teams: unknown, query: string) => {
+      const f = league(teams);
+      return { r: await getNextFixtureForTeam(f.adapter, query, NOW), listed: f.listed().length };
+    };
+    const two = await ask(both, 'Manchester');
+    expect(two.r.candidates?.map((t) => t.name)).toEqual(['Manchester City', 'Manchester United']);
+    expect(two.r.fixture).toBeUndefined();
+    expect(two.listed).toBeGreaterThan(0);
+    // Unique once the list was read whole: by a part of its name, or by its code.
+    for (const query of ['Leeds', 'lee']) {
+      const one = await ask(both, query);
+      expect(one.r.fixture?.id, query).toBe('31');
+      expect(one.listed, query).toBeGreaterThan(0);
+    }
+    // An exact name is specific enough: answered at once, no list asked.
+    expect(await ask(both, 'Manchester City')).toMatchObject({ r: { fixture: { id: '31' } }, listed: 0 });
+    // A club of the list with no match ahead is known; a name nowhere is "no such team".
+    expect((await ask(both, 'Manchester United')).r).toMatchObject({ team: { id: 'espn:360' }, horizon: { days: 14 } });
+    expect((await ask(both, 'Atlantis')).r).toMatchObject({ unknownTeam: true });
+    // Nobody could be proved the only one, or missing: the list failed, or holds nobody either.
+    for (const teams of [() => json({}, 500), list('eng.1', [])]) {
+      for (const query of ['Manchester', 'Atlantis']) {
+        const { r } = await ask(teams, query);
+        expect(r, query).toMatchObject({ rosterIncomplete: true, degraded: false });
+        expect(r.fixture, query).toBeUndefined();
+      }
+    }
+  });
+
   it('a team the table or the fixtures hold costs no list request', async () => {
     const inTable = nations();
     expect((await getNextFixtureForTeam(inTable.adapter, 'Cuba', NOW)).team?.id).toBe('espn:209');

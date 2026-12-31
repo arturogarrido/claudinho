@@ -27,7 +27,6 @@
 import { competitionKind, seasonSlugOf, standingsTablesOf, type TeamKind, teamKind } from '../kinds';
 import { isFinished } from '../normalize';
 import type { GroupStandings, StandingRow } from '../standings';
-import { displayWidth } from '../text';
 import type { Match, MatchEvent, Stage, Status, Team } from '../types';
 import { type BoundedList, MAX_GROUPS, takeBounded } from './bounded';
 import { definitiveNone, malformed, type ParseResult, valid } from './result';
@@ -872,15 +871,15 @@ function writtenKey(tables: Readonly<Record<string, string>> | undefined, name: 
 /**
  * A named table's label: its season, then its name (`2026 MLS, Eastern
  * Conference`). The name alone when the table states no season that can be
- * printed, or when the two pass the label's bound: the bound takes the season
- * away, never the name a reader selects by (printable whole: `deriveTables`
- * refuses a written name that is not).
+ * printed, or when the two together are no label (they pass a bound of it): it
+ * takes the season away, never the name a reader selects by (printable whole:
+ * `deriveTables` refuses a written name that is not).
  */
 function namedTableLabel(name: unknown, standings: unknown): string {
   const own = humanLabel(name);
   const season = humanLabel((standings as { seasonDisplayName?: unknown }).seasonDisplayName);
   const label = `${season}, ${own}`;
-  return season && displayWidth(label) <= MAX_TABLE_LABEL_COLUMNS ? label : own;
+  return season && isHumanLabel(label, MAX_TABLE_LABEL_COLUMNS) ? label : own;
 }
 
 /** A child that will have its rows read: its key, its label (if it has one), its rows. */

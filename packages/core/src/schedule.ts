@@ -10,6 +10,7 @@ import { slotRefToTeam } from './bracket/placeholders';
 import type { Match, Stage } from './types';
 import { byKickoff } from './normalize';
 import { localDate } from './time';
+import { roundAt } from './trust/match';
 import type { ScheduleEntry } from './trust/schedule';
 
 const SCHEDULE = scheduleData as unknown as Match[];
@@ -38,10 +39,11 @@ export function isKnockoutStage(stage: Stage): boolean {
  * roster-at-zero, not a stale snapshot table.
  */
 export function sanitizeBundledFixture(m: Match, node?: BracketMatchNode): Match {
+  const round = roundAt(m.stage, m.round);
   const base: Match = {
     id: m.id,
     stage: m.stage,
-    ...(m.round ? { round: m.round } : {}),
+    ...(round ? { round } : {}),
     group: m.group,
     kickoff: m.kickoff,
     venue: m.venue,
