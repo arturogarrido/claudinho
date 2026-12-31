@@ -278,6 +278,46 @@ describe('club rendering (MCP) — the stage grammar reaches the tools', () => {
     expect(today.text).not.toMatch(/·\s*·|·\s*(\n|$)/);
   });
 
+  it('a round with its own name: in text in the request\'s language, `round` beside the stage in data, on today, match and next', async () => {
+    // The adapter states the round: no competition's grammar does yet. The array is the adapter's own, with its account.
+    const NAMED = () => {
+      const a = feed('uefa.champions', [{ id: '800000023', date: SAT, home: ARS, away: CHE }], 'quarterfinals', table([ARS, CHE]));
+      for (const method of ['fetchByDate', 'fetchLive', 'fetchWindow'] as const) {
+        const ask = (a[method] as (...args: unknown[]) => Promise<Match[]>).bind(a);
+        Object.assign(a, {
+          [method]: async (...args: unknown[]) => {
+            const read = await ask(...args);
+            for (const m of read) (m as { round?: string }).round = 'conference-semifinals';
+            return read;
+          },
+        });
+      }
+      return a;
+    };
+    for (const [lang, name] of [
+      ['en', 'Conference semi-final'],
+      ['es', 'Semifinal de conferencia'],
+      ['pt', 'Semifinal de conferência'],
+      ['fr', 'Demi-finale de conférence'],
+    ] as const) {
+      const common = { competition: 'uefa.champions', lang, now: CLUB_NOW };
+      const today = await toolGetToday({ ...common, date: '2026-10-10', adapter: NAMED() });
+      const match = await toolGetMatch({ ...common, id: '800000023', adapter: NAMED() });
+      const next = await toolGetNextFixture({ ...common, team: 'Arsenal', adapter: NAMED() });
+      for (const [tool, r, record] of [
+        ['get_today', today, ((today.data as Rec).matches as Rec[])[0]],
+        ['get_match', match, (match.data as Rec).match],
+        ['get_next_fixture', next, (next.data as Rec).fixture],
+      ] as const) {
+        expect(r.text, `${tool} ${lang}`).toContain(name);
+        expect(r.text, `${tool} ${lang}`).not.toMatch(/Quarter-final|Cuartos|Quartas|Quarts/);
+        expect(record, `${tool} ${lang}`).toMatchObject({ stage: 'QF', round: 'conference-semifinals' });
+        strict(tool, r.data);
+        noLeak(r.text, `${tool} ${lang}`);
+      }
+    }
+  });
+
   it('the carried label is declared on the match shapes: a client is told the key exists', () => {
     for (const tool of ['get_today', 'get_live', 'get_match', 'get_next_fixture'] as const) {
       const shape = OUTPUT_SCHEMAS[tool] as Record<string, z.ZodTypeAny>;
@@ -285,6 +325,7 @@ describe('club rendering (MCP) — the stage grammar reaches the tools', () => {
       expect(matchShape, tool).toBeTruthy();
       const described = JSON.stringify(unwrapKeys(matchShape));
       expect(described, tool).toContain('stageLabel');
+      expect(described, tool).toContain('round');
     }
   });
 });
