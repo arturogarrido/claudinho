@@ -345,7 +345,10 @@ export function resolveClub(query: string, roster: Roster, schedule: readonly Ma
     if (!candidates.some((c) => sameLabels(c, team))) candidates.push(team);
   };
   for (const team of roster.teams) add(team);
-  for (const team of matched) add(team);
+  // But not under a name the roster gives another club: its side carries the wrong club's id.
+  const others = (m: Team) => roster.teams.filter((t) => m.id !== undefined && t.id !== undefined && t.id !== m.id);
+  const kept = matched.filter((m) => !others(m).some((t) => wholeName(t.name) === wholeName(m.name)));
+  for (const team of kept) add(team);
   // A fixture only adds a club: it never renames one whose id is known, since a side can carry the wrong club's id.
   for (const side of schedule.flatMap((m) => [m.home, m.away])) {
     if (side.id === undefined || !candidates.some((c) => c.id === side.id)) add(side);
@@ -371,7 +374,7 @@ export function resolveClub(query: string, roster: Roster, schedule: readonly Ma
   // One hit per club: the first of its copies that matched, or the first look's.
   hits = hits
     .filter((t, i) => t.id === undefined || hits.findIndex((o) => o.id === t.id) === i)
-    .map((t) => matched.find((m) => m.id !== undefined && m.id === t.id) ?? t);
+    .map((t) => kept.find((m) => m.id !== undefined && m.id === t.id) ?? t);
   // Agreeing only without its digits or its other letters, a name may be another club's whole one, which the lists hold.
   if (!byExactName && byCode.length === 0 && roster.listsWhole !== true && hits.some((t) => !wholeName(t.name).includes(whole))) {
     return { outcome: 'unresolved', idless: hits.filter((t) => t.id === undefined), unproven: hits };

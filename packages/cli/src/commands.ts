@@ -110,6 +110,7 @@ import {
   readAhead,
   scheduleSpan,
   todayCommand,
+  typedTeam,
   type AheadRead,
 } from '@claudinho/core';
 import Table from 'cli-table3';
@@ -538,8 +539,8 @@ type TeamEnv =
 function teamEnvOf(): TeamEnv {
   const raw = process.env.CLAUDINHO_TEAM;
   if (!raw) return { kind: 'unset' };
-  const label = humanLabel(raw);
-  return label ? { kind: 'set', query: raw, label } : { kind: 'refused', label };
+  const label = typedTeam(raw);
+  return label ? { kind: 'set', query: raw, label } : { kind: 'refused', label: humanLabel(raw) };
 }
 
 /** CLAUDINHO_TEAM set with nothing readable in it (English, like the usage sentences). */
@@ -584,9 +585,9 @@ function resolveTeamArg(raw: string, usage: string, t: Translator, competition: 
   // `next` takes the query as typed instead (`teamQuery`).
   if (!bundleApplies(competition)) {
     if (/^[A-Za-z]{3}$/.test(raw)) return raw.toUpperCase();
-    const label = humanLabel(raw);
-    // Nothing readable to pass through (invisible characters only): that is
-    // the same as no team at all.
+    const label = typedTeam(raw);
+    // Nothing readable to pass through (invisible characters only), or more
+    // than a name can hold: that is the same as no team at all.
     if (!label) throw new InputError(usage);
     return label;
   }
@@ -605,14 +606,14 @@ function ambiguousTeams(t: Translator, query: string, teams: ReadonlyArray<{ nam
 
 /**
  * The team a `next` is about. On the bundled competition, a nation resolved as
- * {@link resolveTeamArg} resolves it. Off it, the query AS TYPED, bounded as
- * a team's own name is (a shorter bound could make it exactly another club's): core resolves a club against the competition's own roster
+ * {@link resolveTeamArg} resolves it. Off it, the query AS TYPED, whole or
+ * refused (`typedTeam`): core resolves a club against the competition's own roster
  * (by name or code, any case: `Arsenal`, `ars`, `O&M`), and answers with the
  * candidates when several match.
  */
 function teamQuery(raw: string, usage: string, t: Translator, competition: string): string {
   if (bundleApplies(competition)) return resolveTeamArg(raw, usage, t, competition);
-  const label = humanLabel(raw);
+  const label = typedTeam(raw);
   if (!label) throw new InputError(usage);
   return label;
 }
@@ -2442,7 +2443,7 @@ function competitionNamed({ cfg, t }: Ctx, value: string): SelectedCompetition {
  */
 async function pinFor(ctx: Ctx, competition: string, query: string): Promise<Pin> {
   const { cfg, t } = ctx;
-  const label = humanLabel(query);
+  const label = typedTeam(query);
   if (!label) throw new InputError(t('follow.usage'));
   if (bundleApplies(competition)) {
     const { team, matches } = lookupTeam(query);

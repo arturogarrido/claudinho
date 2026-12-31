@@ -18,13 +18,13 @@ import {
   BUNDLE_COMPETITION,
   competitionLabel,
   fixturesByDate,
-  humanLabel,
   isHumanLabel,
   MAX_LABEL_COLUMNS,
   isLang,
   isValidDate,
   isValidTimeZone,
   TABLE_KEY_ARG,
+  typedTeam,
 } from '@claudinho/core';
 import { DISCLAIMER, matchList } from './format';
 import {
@@ -1123,7 +1123,7 @@ export function buildServer(): McpServer {
     ({ team: asked }) => {
       // The bounded label, never the raw argument, goes into the prompt. No
       // team: the server's CLAUDINHO_TEAM, else the pinned one.
-      const team = asked === undefined ? '' : humanLabel(asked);
+      const team = asked === undefined ? '' : typedTeam(asked);
       // Every step after the fixture is written for ONE team's answer and bound
       // to that answer's own data (its fixture, its competition's slug): with no
       // team named there can be several, and the user's saved choice can change

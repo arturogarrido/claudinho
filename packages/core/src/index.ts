@@ -277,6 +277,7 @@ export {
   isTeam,
   humanLabel,
   isHumanLabel,
+  typedTeam,
   malformed,
   parsedValue,
   parseCachedMarketSignal,

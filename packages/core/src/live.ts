@@ -31,7 +31,7 @@ import { takeBounded } from './trust/bounded';
 import { LEAGUE_TABLE_KEY } from './trust/espn';
 import { agreedSeason } from './trust/season';
 import { isTeam, sealTeam } from './trust/match';
-import { humanLabel } from './trust/roles';
+import { typedTeam } from './trust/roles';
 import type { Pin } from './userConfig';
 import { SCHEDULE_AHEAD_DAYS, SCHEDULE_LOOKBACK_DAYS } from './span';
 import { type BetweenEditions, partialOfRead } from './verdict';
@@ -865,8 +865,7 @@ function canBeNext(m: Match, now: Date): boolean {
  * credits the provider (`source`), with a fixture to show or not.
  */
 async function nextOffBundle(adapter: ProviderAdapter, asked: string, now: Date): Promise<NextFixtureResult> {
-  // Bounded as a team's own name is (`sealTeam`): cut shorter, a long name could be exactly another club's.
-  const query = humanLabel(asked);
+  const query = typedTeam(asked);
   const named = query ? { query } : {};
   const discovery = await getScheduleAhead(adapter, now);
   if (discovery.degraded) return { degraded: true, ...named };
