@@ -364,6 +364,50 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
     expect(await getNextFixtureForTeam(cup(AMERICA, { '': EMPTY, 2027: EMPTY }).adapter, 'Club Am', NOW)).toMatchObject({ rosterIncomplete: true });
   });
 
+  it('two clubs ahead that fit are not the whole question: the lists name the others, or the one whose code it is', async () => {
+    const MARATHON: Side = { id: '7249', abbreviation: 'MAR', displayName: 'Club Deportivo Marath\u00f3n' };
+    const OLIMPIA: Side = { id: '884', abbreviation: 'OLI', displayName: 'Club Deportivo Olimpia' };
+    const PORTMORE: Side = { id: '8671', abbreviation: 'PORT', displayName: 'Portmore Utd' };
+    const events = [{ id: '48', date: '2027-01-05T02:00Z', home: OLIMPIA, away: MARATHON }];
+    const ask = async (query: string, over: Opts = {}) => {
+      const f = champions({ events, ...over });
+      return { r: await getNextFixtureForTeam(f.adapter, query, NOW), listed: f.listed().length };
+    };
+    const names = (r: { candidates?: { name: string }[] }) => r.candidates?.map((t) => t.name).sort();
+    const PAIR = [MARATHON.displayName, OLIMPIA.displayName];
+    // The recorded lists: `PORT` is Portmore's code, and a part of both `Deportivo`.
+    expect(await ask('PORT')).toMatchObject({ r: { team: { id: 'espn:8671' }, horizon: { days: 14 } }, listed: 2 });
+    expect(names((await ask('portm')).r)).toBeUndefined();
+    // A part of a name: every club that fits, each once.
+    const third = list('concacaf.champions', [MARATHON, OLIMPIA, { id: '9020', abbreviation: 'SAP', displayName: 'Deportivo Saprissa' }]);
+    expect(names((await ask('deportivo', { lists: { '': third, 2027: third } })).r)).toEqual([...PAIR, 'Deportivo Saprissa']);
+    // The clubs ahead stay, named as their match spells them, whatever the lists call them.
+    const renamed = list('concacaf.champions', [{ ...MARATHON, displayName: 'Marat\u00f3n' }, { ...OLIMPIA, displayName: 'CD Olimpia Deportivo' }, HAITI]);
+    expect(names((await ask('deportivo', { lists: { '': renamed, 2027: renamed } })).r)).toEqual(PAIR);
+    // Lists that failed, or hold nobody, take nothing from the question.
+    const EMPTY = list('concacaf.champions', []);
+    for (const lists of [{ '': () => json({}, 503), 2027: () => json({}, 503) }, { '': EMPTY, 2027: EMPTY }]) {
+      expect(names((await ask('deportivo', { lists })).r)).toEqual(PAIR);
+    }
+    // Two that their match names with no id are two clubs, not one.
+    const unnamed = [{ ...events[0]!, home: { ...OLIMPIA, id: undefined }, away: { ...MARATHON, id: undefined } }];
+    expect(names((await ask('deportivo', { events: unnamed, lists: { '': EMPTY, 2027: EMPTY } })).r)).toEqual(PAIR);
+    // One list of two: the code's club is found, and it is not known to be the only one.
+    expect((await ask('PORT', { lists: { '': () => json({}, 503), 2027: list('concacaf.champions', [PORTMORE]) } })).r).toMatchObject({ rosterIncomplete: true });
+    // Beside a table: empty, the lists are the roster; not read whole, one code is not known to be the only one, and
+    // a part of a name keeps its question; read whole, it holds every club, and no list is asked.
+    const partial = table([MARATHON, OLIMPIA]);
+    (partial.children[0]!.standings.entries as unknown[]).push({ team: { displayName: '' }, stats: [] });
+    const both = list('concacaf.nations.league', [PORTMORE, MARATHON, OLIMPIA]);
+    const beside = (standings: unknown, query: string) => getNextFixtureForTeam(nations({ standings, lists: { '': both, 2026: both }, events }).adapter, query, NOW);
+    expect((await beside({ children: [] }, 'PORT')).team?.id).toBe('espn:8671');
+    expect(await beside(partial, 'PORT')).toMatchObject({ rosterIncomplete: true });
+    expect(names(await beside(partial, 'deportivo'))).toEqual(PAIR);
+    const full = nations({ standings: table([MARATHON, OLIMPIA]), lists: { '': both, 2026: both }, events });
+    expect(names(await getNextFixtureForTeam(full.adapter, 'PORT', NOW))).toEqual(PAIR);
+    expect(full.listed()).toEqual([]);
+  });
+
   it('a table not read whole that lacks the club, a list that spells it another way, and a second club that matches: two candidates', async () => {
     const partial = table([HAITI]);
     (partial.children[0]!.standings.entries as unknown[]).push({ team: { displayName: '' }, stats: [] });
@@ -426,7 +470,7 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
     // A team its fixture names with no id is still told as one, before the lists give it.
     const NO_ID = { code: 'UNO', name: 'Universidad Norte', flag: undefined } as never;
     const roster = { teams: [], complete: false, tableAsked: false } as never;
-    expect(resolveClub(LONG.displayName, roster, [{ home: NO_ID, away: { id: 'espn:2654', code: 'HAI', name: 'Haiti' } } as never])).toMatchObject({ outcome: 'unresolved', idless: [{ code: 'UNO' }], unproven: { code: 'UNO' } });
+    expect(resolveClub(LONG.displayName, roster, [{ home: NO_ID, away: { id: 'espn:2654', code: 'HAI', name: 'Haiti' } } as never])).toMatchObject({ outcome: 'unresolved', idless: [{ code: 'UNO' }], unproven: [{ code: 'UNO' }] });
     // Typed without its accents, a name is exact all the same: no list is asked.
     const exact = cup(AMERICA, renamed);
     expect(await getNextFixtureForTeam(exact.adapter, 'club america', NOW)).toMatchObject({ team: { id: 'espn:227' }, fixture: { id: '73' } });
@@ -576,7 +620,7 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
 
   it('two clubs with no id are two, not one', () => {
     const roster = { teams: [{ code: 'NTA', name: 'North A' }, { code: 'NTB', name: 'North B' }], complete: false, tableAsked: true };
-    expect(resolveClub('north', roster, [])).toEqual({ outcome: 'ambiguous', candidates: roster.teams });
+    expect(resolveClub('north', roster, [])).toEqual({ outcome: 'ambiguous', candidates: roster.teams, unproven: roster.teams });
   });
 
   it('a fixture never renames a club whose id is known: the club that has the name is the one found', async () => {
