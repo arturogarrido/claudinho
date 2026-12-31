@@ -423,6 +423,14 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
     const pair = nations({ standings: table([SHORT, SOUTH, HAITI]), lists: { '': () => json({}, 503), 2026: () => json({}, 503) }, events: event(SHORT) });
     const unread = await getNextFixtureForTeam(pair.adapter, LONG.displayName, NOW);
     expect([unread.rosterIncomplete, unread.candidates]).toEqual([true, undefined]);
+    // A team its fixture names with no id is still told as one, before the lists give it.
+    const NO_ID = { code: 'UNO', name: 'Universidad Norte', flag: undefined } as never;
+    const roster = { teams: [], complete: false, tableAsked: false } as never;
+    expect(resolveClub(LONG.displayName, roster, [{ home: NO_ID, away: { id: 'espn:2654', code: 'HAI', name: 'Haiti' } } as never])).toMatchObject({ outcome: 'unresolved', idless: [{ code: 'UNO' }], unproven: { code: 'UNO' } });
+    // Typed without its accents, a name is exact all the same: no list is asked.
+    const exact = cup(AMERICA, renamed);
+    expect(await getNextFixtureForTeam(exact.adapter, 'club america', NOW)).toMatchObject({ team: { id: 'espn:227' }, fixture: { id: '73' } });
+    expect(exact.listed()).toEqual([]);
     // The digits left out are a part of the name, as any other: `Schalke`, and a word between them.
     const S04: Side = { id: '133', abbreviation: 'S04', displayName: 'Schalke 04 Verein' };
     const listed = list('concacaf.champions', [S04, HAITI]);

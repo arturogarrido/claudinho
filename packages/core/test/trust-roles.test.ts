@@ -158,6 +158,15 @@ describe('property: a human label carries nothing invisible and no emoji', () =>
     }
     expect(humanLabel(`${whole}  `)).toBe(whole);
     expect(humanLabel('   ')).toBe('');
+    // Cut by the bound on what is read, a label's end is unknown, and `Van` is another club's code: nothing, not a part.
+    for (const lead of [' ', '\u200b', ' \u200b']) {
+      const cut = lead.repeat(4096).slice(0, 4093);
+      expect(humanLabel(`${cut}Vancouver FC`), JSON.stringify(lead)).toBe('');
+      expect(humanLabel(`${cut.slice(12)}Vancouver FC`), JSON.stringify(lead)).toBe('Vancouver FC');
+    }
+    // One that filled its columns before that is cut there, as before.
+    expect(humanLabel('x'.repeat(5000))).toBe('x'.repeat(100));
+    expect(humanLabel(` \u200b${'x'.repeat(5000)}`)).toBe('x'.repeat(100));
   });
 
   it('is TOTAL and IDEMPOTENT over anything JSON can hold', () => {

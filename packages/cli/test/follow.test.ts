@@ -266,6 +266,10 @@ describe('the pin', () => {
       await cmdFollow('concacaf-champions-cup', { team: ` ${first}` }, ctxOf(cup([sides[1]!, sides[0]!])));
       expect(read().team, `${first}, the other one ahead`).toEqual({ id: 'espn:9101', code: 'ONE', name: first });
     }
+    // Thousands of spaces before it leave only a part to read, and a part is no name: refused, and the saved team stays.
+    const saved = read().team;
+    await expect(cmdFollow('concacaf-champions-cup', { team: `${' '.repeat(4093)}TWO Town` }, ctxOf(cup([{ id: '9102', abbr: 'TWO', name: 'Two Rivers' }, PLAIN])))).rejects.toThrow();
+    expect(read().team).toEqual(saved);
     // A name nobody has is said back whole: cut, the sentence would deny a club that is there.
     await expect(cmdFollow('concacaf-champions-cup', { team: NORTE.name }, ctxOf(cup([PLAIN])))).rejects.toThrow(NORTE.name);
   });
