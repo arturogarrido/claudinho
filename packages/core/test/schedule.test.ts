@@ -154,4 +154,12 @@ describe('sanitizeBundledFixture', () => {
     expect(clean.id).toBe(raw.id);
     expect(clean.home).toEqual(raw.home);
   });
+
+  it('keeps a round’s own name, a fact of the fixture and no result; a match with none has no key', () => {
+    const tie = { ...fx('tie', '2026-11-29T01:00Z'), stage: 'QF' as const, group: undefined, round: 'conference-semifinals' as const };
+    const node = { id: 'tie', stage: 'QF', home: { kind: 'group', position: 1, group: 'A' }, away: { kind: 'group', position: 2, group: 'B' } } as never;
+    expect(sanitizeBundledFixture(tie)).toMatchObject({ stage: 'QF', round: 'conference-semifinals' });
+    expect(sanitizeBundledFixture(tie, node)).toMatchObject({ stage: 'QF', round: 'conference-semifinals' });
+    expect(sanitizeBundledFixture(fx('none', '2026-06-13T19:00Z'))).not.toHaveProperty('round');
+  });
 });

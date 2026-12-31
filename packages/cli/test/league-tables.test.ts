@@ -70,6 +70,27 @@ describe('`table` shows the table the competition has', () => {
     expect(text().indexOf('Manchester City')).toBeLessThan(text().indexOf('Arsenal'));
   });
 
+  it('an empty list of tables: LEAGUE is unavailable in four languages, never "no group"; every table is none yet', async () => {
+    for (const [lang, sentence] of [
+      ['en', 'Live standings unavailable.'],
+      ['es', 'Tabla en vivo no disponible.'],
+      ['pt', 'Classificação ao vivo indisponível.'],
+      ['fr', 'Classement en direct indisponible.'],
+    ] as const) {
+      writes = [];
+      await cmdTable('league', ctx('eng.1', { lang }, { children: [] }));
+      expect(text(), lang).toContain(sentence);
+      expect(text(), lang).not.toContain('"LEAGUE"');
+      expect(text(), lang).not.toContain('ESPN');
+    }
+    writes = [];
+    await cmdTable('LEAGUE', ctx('eng.1', { json: true }, { children: [] }));
+    expect(json()).toMatchObject({ degraded: true, source: null });
+    writes = [];
+    await cmdTable(undefined, ctx('eng.1', {}, { children: [] }));
+    expect(text()).toContain('No standings available.');
+  });
+
   it('a league, structured: the key, the label, twenty rows, no verdict', async () => {
     await cmdTable(undefined, ctx('eng.1', { json: true }));
     const data = json();

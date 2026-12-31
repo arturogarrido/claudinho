@@ -63,3 +63,12 @@ export function takeBounded<T>(value: unknown, max: number): T[] {
   if (!Array.isArray(value)) return [];
   return value.length > max ? (value.slice(0, max) as T[]) : (value as T[]);
 }
+
+/**
+ * Tables whose ROWS are processed: sixteen slots, each taken before the first
+ * row of a table is parsed and never given back (a World Cup has 12 tables,
+ * the UEFA Nations League 14). With `MAX_GROUP_ROWS` (`espn.ts`) this bounds
+ * the row work at 640 parses whatever the payload holds.
+ * A row of the supported table may write no more names than this.
+ */
+export const MAX_GROUPS = 16;

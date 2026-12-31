@@ -29,7 +29,7 @@ import { isFinished } from '../normalize';
 import type { GroupStandings, StandingRow } from '../standings';
 import { displayWidth } from '../text';
 import type { Match, MatchEvent, Stage, Status, Team } from '../types';
-import { type BoundedList, takeBounded } from './bounded';
+import { type BoundedList, MAX_GROUPS, takeBounded } from './bounded';
 import { definitiveNone, malformed, type ParseResult, valid } from './result';
 import {
   MAX_GOALS,
@@ -49,6 +49,7 @@ import {
   flag as boolFlag,
   humanLabel,
   isHumanLabel,
+  MAX_TABLE_LABEL_COLUMNS,
   member,
   opaqueId,
   providerTeamId,
@@ -68,19 +69,11 @@ export const MAX_LISTED_TEAMS = 128;
  * claim a key that was accepted (see `parseEspnStandings`).
  */
 export const MAX_TABLE_CHILDREN = 64;
-/**
- * Tables whose ROWS are processed: sixteen slots, each taken before the first
- * row of a table is parsed and never given back (a World Cup has 12 tables,
- * the UEFA Nations League 14). With `MAX_GROUP_ROWS` this bounds the row work
- * at 640 parses whatever the payload holds.
- */
-export const MAX_GROUPS = 16;
+export { MAX_GROUPS };
 /** Rows per table. A group is 4; the Champions League's league phase is 36. */
 export const MAX_GROUP_ROWS = 40;
 /** A table's raw name is matched whole, and only up to this length. */
 const MAX_TABLE_NAME_UNITS = 64;
-/** Display columns of a table's label. */
-const MAX_TABLE_LABEL_COLUMNS = 60;
 
 /**
  * How a competition's standings payload is read. `groups`: every table is
@@ -1083,7 +1076,8 @@ export function parseEspnStandings(
     candidates.push({ key, ...(label ? { label } : {}), entries: entries as unknown[] });
   }
   // A written table no child carried is missing. An empty list is not that: no
-  // table is served yet, and it answers as it does for every other shape.
+  // table is served yet, as for every other shape (asked by its key, the table
+  // is unavailable: `getStandings`).
   if (shape === 'named' && children.length > 0 && Object.values(tables ?? {}).some((key) => !claims.has(key))) {
     refuseTable();
   }

@@ -41,6 +41,7 @@ export function sanitizeBundledFixture(m: Match, node?: BracketMatchNode): Match
   const base: Match = {
     id: m.id,
     stage: m.stage,
+    ...(m.round ? { round: m.round } : {}),
     group: m.group,
     kickoff: m.kickoff,
     venue: m.venue,

@@ -611,8 +611,8 @@ function sentProblem(adapter, parts) {
 }
 
 /**
- * Every table in a standings payload, at any depth: a league has one, a cup one
- * per group, and some competitions nest groups under a phase. A node that is
+ * Every table in a standings payload, at any depth: a league has one or a few
+ * with names, a cup one per group, and some competitions nest groups under a phase. A node that is
  * not what a table tree is made of is reported, never skipped.
  */
 function collectTables(node, depth, tables) {

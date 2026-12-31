@@ -13,7 +13,7 @@
  * source changes.
  *
  * A LEAF module: it imports only the label rule (`trust/roles.ts`, whose own
- * two imports import nothing). The trust layer reads the derived kinds
+ * two imports import nothing) and a bound (`trust/bounded.ts`, no import). The trust layer reads the derived kinds
  * at parse time (through `kinds.ts`), and `competition.ts` imports the adapter,
  * which imports the trust layer; a table with an import that leads back here
  * could be read uninitialized on one of those paths.
@@ -22,7 +22,8 @@
  * competition reaches the code from a flag, an environment variable or a tool
  * argument, and `constructor` is not one.
  */
-import { humanLabel } from './trust/roles';
+import { MAX_GROUPS } from './trust/bounded';
+import { humanLabel, MAX_TABLE_LABEL_COLUMNS } from './trust/roles';
 
 /** Whether a competition fields nations (a flag is generated from the name) or clubs (no flag). */
 export type TeamKind = 'nation' | 'club';
@@ -290,8 +291,9 @@ export interface DerivedTables {
 
 /**
  * Refuses a row whose written tables do not hold, naming it: the `named` shape
- * with none, tables beside any other shape, a name a surface could not print
- * whole (it must be its own label, at most 64 units), a key outside its
+ * with none, or with more than are read (`MAX_GROUPS`), tables beside any
+ * other shape, a name a surface could not print whole (it must be its own
+ * label, at most 64 units and a table title's columns), a key outside its
  * grammar, or one key for two names.
  */
 function checkTables(e: CompetitionEntry): void {
@@ -301,12 +303,13 @@ function checkTables(e: CompetitionEntry): void {
     return;
   }
   if (tables.length === 0) throw new Error(`${e.slug}'s standings are named tables, and it writes no name down`);
+  if (tables.length > MAX_GROUPS) throw new Error(`${e.slug} writes ${tables.length} table names down, and a payload's first ${MAX_GROUPS} are read`);
   const keys = new Set<string>();
   for (const [name, key] of tables) {
-    if (name === '' || name.length > MAX_NAME_UNITS || humanLabel(name) !== name) {
-      throw new Error(`${e.slug}'s table name ${JSON.stringify(name.slice(0, MAX_NAME_UNITS))} cannot be printed whole as a label of at most ${MAX_NAME_UNITS} units`);
+    if (name === '' || name.length > MAX_NAME_UNITS || humanLabel(name, MAX_TABLE_LABEL_COLUMNS) !== name) {
+      throw new Error(`${e.slug}'s table name ${JSON.stringify(name.slice(0, MAX_NAME_UNITS))} cannot be printed whole as a label of at most ${MAX_TABLE_LABEL_COLUMNS} columns`);
     }
-    if (!TABLE_KEY.test(key)) throw new Error(`${e.slug}'s table key "${key}" is not 2 to 12 upper-case letters, digits or hyphens, a letter first`);
+    if (typeof key !== 'string' || !TABLE_KEY.test(key)) throw new Error(`${e.slug}'s table key "${key}" is not 2 to 12 upper-case letters, digits or hyphens, a letter first`);
     if (keys.has(key)) throw new Error(`${e.slug}'s table key "${key}" belongs to two names`);
     keys.add(key);
   }

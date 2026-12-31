@@ -94,9 +94,19 @@ describe('the row writes the names down', () => {
       { '': 'EAST' },
       { 'Eastern\u200b Conference': 'EAST' },
       { [`E${'a'.repeat(64)}`]: 'EAST' },
+      // Wider than a table's title: 31 characters, 62 columns.
+      { ['東'.repeat(31)]: 'EAST' },
+      // A key that is no string, though it reads as one.
+      { 'Eastern Conference': ['EAST'] },
     ]) {
       expect(() => withRow({ tables }), JSON.stringify(tables)).toThrow(/usa\.1/);
     }
+  });
+
+  it('as many tables as the parser reads, and no more: a row it could never read whole is refused', () => {
+    const many = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`Table ${i}`, `T${i + 10}`]));
+    expect(Object.keys(withRow({ tables: many(16) }).standingsTables['usa.1'] ?? {})).toHaveLength(16);
+    expect(() => withRow({ tables: many(17) })).toThrow(/usa\.1/);
   });
 });
 
@@ -172,8 +182,32 @@ describe('a written table that did not arrive is said', () => {
     }
   });
 
-  it('an empty list of tables is a season with none yet, as for every other shape', async () => {
-    expect(await read(changed((x) => x.children.splice(0)))).toEqual({ tables: [], degraded: false, source: 'espn' });
+  it('an empty list of tables is a season with none yet, as for every other shape: whole, and the roster is the team list', async () => {
+    const empty = changed((x) => x.children.splice(0));
+    expect(parse(empty)).toMatchObject({ items: [], complete: true, inventory: 'complete' });
+    expect(await read(empty)).toEqual({ tables: [], degraded: false, source: 'espn' });
+    const adapter = new EspnAdapter({ competition: 'usa.1', fetchImpl: namedFeed(async () => new Response(JSON.stringify(empty))) });
+    expect(await rosterFor(adapter)).toMatchObject({ teams: [], complete: true, tableAsked: true });
+  });
+
+  it('asked by its key in an empty list, a written table is unavailable; a key nobody wrote down is no such table', async () => {
+    const empty = changed((x) => x.children.splice(0));
+    for (const key of ['EAST', 'west']) expect(await read(empty, key), key).toEqual({ tables: [], degraded: true });
+    // The league's key is another shape's: this competition writes no such table.
+    for (const key of ['NORTH', 'A', 'LEAGUE', 'CONSTRUCTOR']) expect(await read(empty, key), key).toEqual({ tables: [], degraded: false, source: 'espn' });
+  });
+
+  it('the one table of a league is written down too: LEAGUE in an empty list is unavailable, any other key no such table', async () => {
+    const league = (slug: string, key?: string) =>
+      getStandings(new EspnAdapter({ competition: slug, fetchImpl: namedFeed(async () => new Response(JSON.stringify({ children: [] }))) }), key);
+    for (const slug of ['eng.1', 'uefa.champions']) {
+      expect(await league(slug, 'league'), slug).toEqual({ tables: [], degraded: true });
+      expect(await league(slug, 'EAST'), slug).toEqual({ tables: [], degraded: false, source: 'espn' });
+      expect(await league(slug), slug).toEqual({ tables: [], degraded: false, source: 'espn' });
+    }
+    // Which groups a cup draws is written nowhere: a letter nobody sent is no such group, as before.
+    expect(await league('conmebol.libertadores', 'A')).toEqual({ tables: [], degraded: false, source: 'espn' });
+    expect(await league('conmebol.libertadores', 'LEAGUE')).toEqual({ tables: [], degraded: false, source: 'espn' });
   });
 });
 

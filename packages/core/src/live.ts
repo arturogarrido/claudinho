@@ -25,9 +25,10 @@ import { buildBracketView } from './bracket/resolve';
 import { loadBracketTopology } from './bracket/topology';
 import type { BracketResult, BracketView } from './bracket/types';
 
-import { bracketCapability, bundleApplies, standingsShapeOf, teamKind } from './competition';
+import { bracketCapability, bundleApplies, standingsShapeOf, standingsTablesOf, teamKind } from './competition';
 import { resolveClub, rosterFor, teamLists } from './teams';
 import { takeBounded } from './trust/bounded';
+import { LEAGUE_TABLE_KEY } from './trust/espn';
 import { agreedSeason } from './trust/season';
 import { isTeam, sealTeam } from './trust/match';
 import { humanLabel } from './trust/roles';
@@ -313,7 +314,7 @@ export async function getMatchesForDate(
 }
 
 export interface StandingsResult {
-  /** The tables, sorted by key (`A`, `A1`, `A-B`, `LEAGUE`); each table's rows in standings order. */
+  /** The tables, sorted by key (`A`, `A1`, `A-B`, `LEAGUE`, or a written one); each table's rows in standings order. */
   tables: GroupStandings[];
   /** True when no authoritative table was available; tables may be a static roster or empty. */
   degraded: boolean;
@@ -324,13 +325,25 @@ export interface StandingsResult {
    * not be read: `tables` holds the ones that were, and is not the whole
    * competition. Never set on a keyed read: a table that was found was read
    * (it says `partial` itself if rows are missing), and one that was not found
-   * while a table may be missing is `degraded`, not "no such group".
+   * is `degraded`, not "no such group", while a table may be missing or when
+   * the competition writes that key down.
    */
   incomplete?: true;
   /** The competition is written down as having no table (`STANDINGS_SHAPE` `none`): nothing was asked. */
   inapplicable?: true;
   /** Beside `inapplicable`: what it is said of, for its sentence (core `verdictNotice`). */
   capability?: 'standings';
+}
+
+/**
+ * Whether a competition is WRITTEN DOWN as having the table of this key: a
+ * named one, or a league's one table. Groups are drawn, not written: a letter
+ * nobody sent may be a group that does not exist.
+ */
+function writesTable(competition: string, key: string): boolean {
+  return standingsShapeOf(competition) === 'league'
+    ? key === LEAGUE_TABLE_KEY
+    : Object.values(standingsTablesOf(competition) ?? {}).includes(key);
 }
 
 /**
@@ -357,7 +370,8 @@ export interface StandingsResult {
  * explicit bundled-roster compatibility stays empty and degraded; it must
  * never borrow the bundled World Cup roster.
  *
- * `group` is a table KEY (`A`, `A1`, `A-B`, `LEAGUE`), matched in any case.
+ * `group` is a table KEY (`A`, `A1`, `A-B`, `LEAGUE`, or one written down for its
+ * name), matched in any case.
  *
  * A competition written down as having no table answers `inapplicable` for any
  * key, with no request and no attribution, as `getBracket` does for a league
@@ -373,6 +387,9 @@ export interface StandingsResult {
  *     says `incomplete` (when NO table was read it is `degraded`: there is
  *     nothing to qualify); a keyed read returns the table if it was read, and
  *     is `degraded` if it was not: the missing table may be the one asked for.
+ * An EMPTY list is whole (no table is served yet): an all-tables read is empty
+ * and healthy, and a keyed one is "no such table" only for a key the
+ * competition does not write down ({@link writesTable}).
  */
 export async function getStandings(
   adapter: ProviderAdapter,
@@ -409,8 +426,11 @@ export async function getStandings(
         // the batch: it was read, and says `partial` itself if rows are
         // missing). NOTHING read while a table is missing is neither "no such
         // group" nor an empty answer that says it is not whole: it is
-        // unavailable, for any adapter, and takes the fallback below.
-        if (tables.length > 0 || inventoryComplete) {
+        // unavailable, for any adapter, and takes the fallback below. So is a
+        // table the competition writes down, whatever the provider sent: it
+        // exists, and it was not served.
+        const unserved = want !== undefined && tables.length === 0 && writesTable(adapter.competition, want);
+        if (!unserved && (tables.length > 0 || inventoryComplete)) {
           return {
             tables,
             degraded: false,
