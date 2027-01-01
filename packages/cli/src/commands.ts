@@ -518,7 +518,7 @@ type TeamAsked = { readonly query: string; readonly from: 'argument' | 'env' } |
 function teamAsked(team: string | undefined, cfg: CliConfig): TeamAsked | undefined {
   if (team !== undefined) return { query: team, from: 'argument' };
   const env = teamEnvOf();
-  // Set with nothing readable in it: it names no team, and says so (it is
+  // Refused (`TeamEnv`): it names no team, and says so (it is
   // still the override: never the pin).
   if (env.kind === 'refused') throw new InputError(ENV_TEAM_UNREADABLE);
   if (env.kind === 'set') return { query: env.query, from: 'env' };
@@ -2732,8 +2732,8 @@ interface FollowFacts {
  *     at most one of `sources` and `refused`). A refused competition is said
  *     in the text by its refusal's sentence: as the headline when it decides
  *     what is reported, else (the environment's, under a flag) on its own
- *     line after it. `CLAUDINHO_TEAM` set with nothing readable is `team: ''` (its
- *     bounded label is empty: presence is the signal), which the
+ *     line after it. `CLAUDINHO_TEAM` set with nothing readable is `team: ''`
+ *     (presence is the signal), and wider than a name its start, which the
  *     team-taking commands refuse, said by its own sentence;
  *   - the team in effect (`Team:`), right after the competition reported: the
  *     one the file pins in THAT competition (core `pinUnder`: the main team,
@@ -2789,7 +2789,7 @@ interface FollowFacts {
  *         `'env'`,
  *         `teamEnvAfterEnv`; `'envOrChoice'`, `teamEnvAfterEnvOrChoice`;
  *         `'choice'`, `teamEnvLater`;
- *       - set with nothing readable (in `refused.team`): selected, the
+ *       - set and refused (in `refused.team`): selected, the
  *         team-taking commands refuse it, whatever the pin
  *         (`teamEnvRefused`); `'env'`, `teamEnvRefusedAfterEnv`;
  *         `'envOrChoice'`, `teamEnvRefusedAfterEnvOrChoice`; `'choice'`,
@@ -2909,7 +2909,7 @@ function followReport(ctx: Ctx, mode: 'show' | 'write' | 'off', facts: FollowFac
   // The team override's, in its three states and the tense the next command
   // allows: unset, nothing; set and readable, over the saved team when a
   // pin applies to the next command's competition, else the team-taking
-  // commands' team; set with nothing readable, refused by the team-taking
+  // commands' team; set and refused (`TeamEnv`), refused by the team-taking
   // commands, whatever the pins. When the next selection is not selected,
   // those commands stop before the team, and the sentence names what lifts
   // the stop: a refused CLAUDINHO_COMPETITION (with no believed saved choice,

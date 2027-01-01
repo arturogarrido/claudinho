@@ -1144,7 +1144,7 @@ export function buildServer(): McpServer {
               "With no team it answers for my team: the server's CLAUDINHO_TEAM when it is set, else the team I pinned for this competition with claudinho follow --team.",
               'When its data holds also, I follow other teams too, and each item of also is one more answer, for its own team in its own competition: do every step below for each answer on its own, the main one (the data beside also) and each item of also, the soonest match first.',
               'When team is empty beside also, there is no main team: skip the main answer, say nothing of it, and go on with the items of also.',
-              "When it answers an error because it has no team to answer for (none was given, the server's CLAUDINHO_TEAM is unset and none is pinned for this competition) or because CLAUDINHO_TEAM holds nothing readable, ask me which team and stop.",
+              "When it answers an error because it has no team to answer for (none was given, the server's CLAUDINHO_TEAM is unset and none is pinned for this competition) or because CLAUDINHO_TEAM names no team, ask me which team and stop.",
             ]),
         "Always state the fixture's date and its state (scheduled, in play or finished), and call it in play only when the state says so: a next fixture is not a match happening now.",
         'If an answer holds no fixture, relay that answer as it is, with its horizon or its verdict when it carries one, and never invent a fixture.',

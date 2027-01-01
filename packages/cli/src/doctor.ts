@@ -89,7 +89,7 @@ export interface DoctorInput {
   readonly cfg: CliConfig;
   readonly t: Translator;
   readonly now: Date;
-  /** `CLAUDINHO_TEAM`: unset, set with a readable label, or set with nothing readable. */
+  /** `CLAUDINHO_TEAM`: unset, set with a readable label, or refused (nothing readable, or wider than a name). */
   readonly teamEnv: 'unset' | 'set' | 'refused';
   /** The extra saved teams in effect. */
   readonly also: readonly FollowedTeam[];

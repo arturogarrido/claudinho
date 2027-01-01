@@ -18,7 +18,7 @@ import { standingsShapeOf } from './kinds';
 import { fetchMeta } from './adapters/meta';
 import type { ProviderAdapter } from './adapters/types';
 import { getStandings, type NextFixtureResult, type ScheduleAheadResult } from './live';
-import { humanLabel, typedTeam } from './trust/roles';
+import { typedTeam, widerThanATeam } from './trust/roles';
 import { allFixtures } from './schedule';
 import type { Match, Team } from './types';
 
@@ -129,11 +129,12 @@ export interface TeamLookup {
  * exact name, alias, then prefix/substring fuzzy on the name (fuzzy only for
  * queries of 3+ letters, so a 1–2 char query can't substring-match noise). A
  * unique fuzzy hit resolves; multiple hits return as candidates with `team: null`.
- * What is wider than a team's own name can be names none (`typedTeam`).
+ * What is wider than a team's own name can be names none (`widerThanATeam`);
+ * of anything else every letter is read, as it was typed.
  */
 export function lookupTeam(query: string, fixtures: Match[] = allFixtures()): TeamLookup {
   const roster = allTeams(fixtures);
-  const q = norm(typedTeam(query));
+  const q = widerThanATeam(query) ? '' : norm(query);
   if (!q) return { query, team: null, matches: [] };
 
   const byCode = roster.find((t) => norm(t.code) === q);
@@ -423,7 +424,7 @@ export function nationArg(query: string): { code: string } | { answer: NextFixtu
   if (/^[A-Za-z]{3}$/.test(raw)) return { code: raw.toUpperCase() };
   const { team, matches } = lookupTeam(raw);
   if (team) return { code: team.code };
-  const named = humanLabel(raw);
+  const named = typedTeam(raw);
   return matches.length > 1
     ? { answer: { degraded: false, ...(named ? { query: named } : {}), candidates: matches } }
     : { answer: { degraded: false, ...(named ? { query: named } : {}), unknownTeam: true, rosterEvidence: 'bundle' } };

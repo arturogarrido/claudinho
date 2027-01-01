@@ -1155,7 +1155,7 @@ function noTeamError(choice: RequestChoice): Error {
   return new Error(NO_TEAM);
 }
 
-/** The server's CLAUDINHO_TEAM, set with nothing readable in it: named as such. */
+/** The server's CLAUDINHO_TEAM, refused (nothing readable in it, or wider than a name): named as such. */
 const ENV_TEAM_UNREADABLE =
   "The server's CLAUDINHO_TEAM names no team: pass `team`, or set CLAUDINHO_TEAM to a team's name or code.";
 
@@ -1272,7 +1272,7 @@ async function nextAnswer(
   // competition does not apply it). None: a tool error.
   const teamAsked = nextAsked(args);
   if (teamAsked === undefined) throw noTeamError(choiceOf(args));
-  // The server's CLAUDINHO_TEAM with nothing readable in it names no team (it
+  // The server's CLAUDINHO_TEAM with nothing readable in it, or wider than a name, names no team (it
   // is not schema-checked, unlike the argument): said so, before any read.
   if ('from' in teamAsked && teamAsked.from === 'env' && !typedTeam(teamAsked.query)) throw new Error(ENV_TEAM_UNREADABLE);
   const pin = 'pin' in teamAsked ? teamAsked.pin : undefined;
@@ -1289,7 +1289,7 @@ async function nextAnswer(
       ? pin.code
       : pin.name
     : typedTeam('query' in teamAsked ? teamAsked.query : '');
-  // An argument with nothing readable in it (a direct call, past the schema) names no team.
+  // Such an argument (a direct call, past the schema) names no team either.
   if (!query) throw new Error(NO_TEAM);
   const asked = pin
     ? { code: query }

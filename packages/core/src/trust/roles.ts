@@ -96,17 +96,24 @@ export function humanLabel(value: unknown, maxColumns = MAX_LABEL_COLUMNS): stri
 }
 
 /**
- * A team as a person typed it: its {@link humanLabel}, spaces at its ends
- * aside, or '' when that would cut it. A provider's label is cut for display;
- * what is typed SELECTS a team, and the start of a name can be another's
- * (`LA`, then a hundred spaces, then `FC`). As wide as a team's name can be.
+ * Is what a person typed for a team wider than a team's own name can be, the
+ * spaces at its ends aside? Then it is no team's: its label would be cut, and
+ * the start of a name can be another team's (`LA`, a hundred spaces, `FC`).
+ */
+export function widerThanATeam(value: string): boolean {
+  const typed = value.trim();
+  if (typed.length > MAX_LABEL_INPUT_UNITS || displayWidth(typed) > MAX_LABEL_COLUMNS) return true;
+  // What takes no column here can take one in a label (a tab is a space there).
+  return humanLabel(typed, MAX_LABEL_INPUT_UNITS * 2) !== humanLabel(typed);
+}
+
+/**
+ * A team as a person typed it: its {@link humanLabel}, whole, the spaces at its
+ * ends aside, or '' when it is {@link widerThanATeam}. A provider's label is
+ * cut for display; what is typed SELECTS a team.
  */
 export function typedTeam(value: unknown): string {
-  const typed = typeof value === 'string' ? value.trim() : '';
-  if (typed.length > MAX_LABEL_INPUT_UNITS) return '';
-  const label = humanLabel(typed);
-  // The same with no bound to reach: a unit takes at most two columns.
-  return humanLabel(typed, MAX_LABEL_INPUT_UNITS * 2) === label ? label : '';
+  return typeof value === 'string' && !widerThanATeam(value) ? humanLabel(value.trim()) : '';
 }
 
 /**
