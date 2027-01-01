@@ -1086,7 +1086,7 @@ export async function standingsResourceText(
   if (!g) {
     return named(
       disclaimed(
-        'Not a table. Use standings://A for a group, or a key such as standings://A1, standings://A-B or standings://LEAGUE.',
+        'Not a table. Use standings://A for a group, or a key such as standings://A1, standings://A-B, standings://LEAGUE or standings://EAST.',
         undefined,
       ).text,
     );

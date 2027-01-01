@@ -1,7 +1,7 @@
 # Claudinho: Cursor Marketplace plugin
 
 **A read-only MCP server with live football scores and fixtures for the competition you
-follow: the World Cup, the Premier League, LALIGA, the Champions League and 12 more.** No API
+follow: the World Cup, the Premier League, LALIGA, the Champions League and 13 more.** No API
 key. Pairs with the Claudinho Cursor CLI statusline.
 
 **MCP-only.** This folder is the Cursor Marketplace manifest for the
@@ -24,7 +24,7 @@ security level: run a patched release of the Node 22 or 24 line.
 - `get_today`: fixtures for a date (default today), live overlay
 - `get_live`: matches in play now
 - `get_match`: one match by id
-- `get_standings`: standings (every table, or one by its key: a group letter, or `A1`, `A-B`, `LEAGUE`)
+- `get_standings`: standings (every table, or one by its key: a group letter, or `A1`, `A-B`, `LEAGUE`, `EAST`)
 - `get_bracket`: knockout tree (optional stage filter)
 - `get_next_fixture`: a team's next match, by name or code (a club, or a nation in a national-team competition); with no team and no competition, every team you follow (while the server sets neither `CLAUDINHO_TEAM` nor `CLAUDINHO_COMPETITION`)
 - `get_market_signal`: read-only market-implied % (informational only)

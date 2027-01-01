@@ -12,7 +12,7 @@ This guide holds the narration behind the `AGENTS.md` "Conventions" bullets "Off
 
 ## The team list (Dec 25, 2026)
 
-`<slug>/teams` lists a competition's teams, `?season=<year>` one edition's. It was added because a table and fourteen days of fixtures do not hold every team: the Concacaf Champions Cup has no table, and the Concacaf Nations League's table lacks Canada, Mexico, Panama and the United States, who enter at the quarter-finals. Measured on all sixteen competitions on Dec 25, 2026:
+`<slug>/teams` lists a competition's teams, `?season=<year>` one edition's. It was added because a table and fourteen days of fixtures do not hold every team: the Concacaf Champions Cup has no table, and the Concacaf Nations League's table lacks Canada, Mexico, Panama and the United States, who enter at the quarter-finals. Measured on Dec 25, 2026, on every competition supported then, sixteen (MLS was measured on Jan 1, 2027: its table, its default list and its 2027 list hold the same thirty clubs, and no side of 419 matches disagrees with them):
 
 - The default list and the table hold the same teams in twelve of the sixteen. Where they differ either can be the shorter one (the Club World Cup's table has LAFC and its list does not), so the list only adds teams.
 - With no season the provider answers its current edition, which can be the finished one: on that day the Champions Cup's default list was the 2026 edition's, while its January scoreboard stated 2027. So the list of the latest season the discovery's months stated is asked beside it.

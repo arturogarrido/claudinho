@@ -69,6 +69,10 @@
  *              the default list, and the list of the latest season discovery
  *              stated (the default alone when it stated none or had no
  *              answer). Every list must be read whole; an empty one is whole
+ * In every scoreboard question, one season number stated with two end dates is
+ * a changed feed (two editions the product would take for one), and so is a
+ * phase nobody wrote down, for a competition whose row writes its own phases
+ * (the live question returns only matches in play, so there only one of those).
  * A test fails when the adapter gains a fetch method this list does not ask.
  *
  * Verdicts
@@ -153,6 +157,34 @@ const cadenceOf = (core, competition) => core.entryOf(competition, core.SUPPORTE
 function notATurn(core, competition, years) {
   const steps = years.slice(1).map((year, i) => year - years[i]).filter((step) => step !== 0);
   return steps.length !== 1 || steps[0] < 1 || steps[0] > cadenceOf(core, competition);
+}
+/**
+ * A phase the provider files under a slug nobody wrote down, in a competition
+ * whose row writes its own phases (`phases`: MLS's season and its play-off
+ * rounds): the product shows the provider's words, and a person writes the new
+ * name down. Nothing for a competition that writes none (a cup may serve a
+ * round the grammar does not know), nor for a match whose slug is not stated.
+ */
+function unwrittenPhase(core, competition, matches) {
+  if (core.entryOf(competition, core.SUPPORTED)?.phases === undefined) return undefined;
+  return matches.find((m) => m.stage === 'OTHER' && m.stageLabel !== undefined)?.stageLabel;
+}
+/**
+ * One season number stated with two end dates by the responses of a question,
+ * as its year and the two dates: two editions under one number, which the
+ * product, comparing numbers, takes for one. Nothing for a season whose end is
+ * not stated.
+ */
+function twoEnds(parts) {
+  const ends = new Map();
+  for (const part of parts) {
+    const season = part.json?.leagues?.[0]?.season;
+    if (!Number.isInteger(season?.year) || typeof season.endDate !== 'string') continue;
+    const first = ends.get(season.year);
+    if (first !== undefined && first !== season.endDate) return `the season ${season.year} is stated with two end dates (${first} and ${season.endDate})`;
+    ends.set(season.year, season.endDate);
+  }
+  return undefined;
 }
 /** An error body is read for its message only. */
 const ERROR_BODY_BYTES = 64 * 1024;
@@ -310,6 +342,10 @@ function checkScoreboard(core, adapter, parts, matches) {
       return { verdict: 'changed', detail: `the parts state seasons that are not a turn (${stated.join(', ')})` };
     }
   }
+  const ends = twoEnds(parts);
+  if (ends) return { verdict: 'changed', detail: ends };
+  const phase = unwrittenPhase(core, adapter.competition, matches);
+  if (phase) return { verdict: 'changed', detail: `a phase its row does not write: "${phase}"` };
   const turn = meta.season ? '' : `; across a season turn (${seasons.map((s) => s.year).join(' and ')})`;
   return {
     verdict: 'ok',
@@ -469,6 +505,8 @@ async function judgeDiscovery(core, competition, parts, result, which, span) {
   if (years.length > 1 && notATurn(core, competition, stated)) {
     return { verdict: 'changed', detail: `the months state seasons that are not a turn (${stated.join(', ')})` };
   }
+  const ends = twoEnds(parts);
+  if (ends) return { verdict: 'changed', detail: ends };
   const fixtures = Array.isArray(result.fixtures) ? result.fixtures.length : 0;
   const seasons = years.length > 1 ? `; the months state seasons ${years.join(' and ')}` : '';
   return { verdict: 'ok', detail: `${fixtures} fixture(s) in the span ${span.start} to ${span.end}${seasons}` };
