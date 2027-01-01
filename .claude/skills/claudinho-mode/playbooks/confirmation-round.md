@@ -18,7 +18,7 @@ The head is read again after a fix. Who reads it depends on the PR's tier (AGENT
 
 1. The inputs as files with a manifest of their hashes: the delta patch since the previous reviewed head
    (`git diff <previous-head> <head>`), the full patch against the base, the PR body (which states the review's
-   threat model), and, for each reader, that reader's own previous report (never another reader's) with the
+   threat model and the PR's scope), and, for each reader, that reader's own previous report (never another reader's) with the
    disposition of each of its findings from the triage.
 2. A detached checkout at the head for the readers; the runner (`.claude/agents/claudinho-runner.md`) on the head in
    its own worktree, under one rule: when the head changed code, a test or executable configuration (commands,
@@ -31,7 +31,8 @@ The head is read again after a fix. Who reads it depends on the PR's tier (AGENT
    is asked when it raised one.
 4. Each verdict read from its verdict line by name, its inputs matched against the manifest. A verdict is CONFIRMED
    only with nothing pending, P3 included; a deferral counts only as a tracked row the raising reader accepted in
-   writing; a note (outside the threat model, AGENTS.md "Reviewing PRs") is not pending.
+   writing; a note (outside the threat model) and a finding outside the scope the PR body states are not pending
+   (AGENTS.md "Reviewing PRs").
 5. A new finding opens a fix list (`.claude/skills/claudinho-mode/playbooks/review-round.md`, steps 6 to 9) and
    another confirmation round, within the cap; the round count is recorded. After round 3 the coordinator stops and
    asks the maintainer.
