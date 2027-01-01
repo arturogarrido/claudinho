@@ -178,6 +178,13 @@ export interface Roster {
    * or by a part of a name is not known to be the only one.
    */
   listsWhole?: boolean;
+  /**
+   * Whether the table, or the list of the latest season, names somebody, once
+   * the lists were read; absent before, when `teams` says it. False with
+   * `teams` in it: they are all a past edition's, and prove nothing about who
+   * is in this one.
+   */
+  current?: boolean;
 }
 
 /**
@@ -216,12 +223,27 @@ function sameLabels(a: Team, b: Team): boolean {
   return a.id === b.id && a.code === b.code && a.name === b.name;
 }
 
+/**
+ * Whether the roster contradicts a fixture's side: it holds the side's id under
+ * another code or name (the case and the accents of a name aside), or does not
+ * hold it and gives the name to another id. Nothing says which of the two is
+ * right, so nothing is answered from either. The provider was never seen to do it.
+ */
+export function contradicted(side: Team, roster: readonly Team[]): boolean {
+  if (side.id === undefined) return false;
+  const own = roster.filter((t) => t.id === side.id);
+  if (own.length > 0) return own.some((t) => t.code !== side.code || norm(t.name) !== norm(side.name));
+  return roster.some((t) => t.id !== undefined && norm(t.name) === norm(side.name));
+}
+
 /** The provider's team lists of a competition, as one (see {@link teamLists}). */
 export interface TeamLists {
   /** The lists' teams, the default list's first; a team two lists name differently is here under both names. */
   teams: Team[];
   /** True only when every list asked for was read whole. */
   complete: boolean;
+  /** Whether the list of the latest season asked for (the default one, when no season was stated) names somebody. */
+  current: boolean;
 }
 
 /**
@@ -240,7 +262,7 @@ export async function teamLists(
   adapter: ProviderAdapter,
   ahead: Pick<ScheduleAheadResult, 'seasons'>,
 ): Promise<TeamLists> {
-  if (!adapter.fetchTeams) return { teams: [], complete: false };
+  if (!adapter.fetchTeams) return { teams: [], complete: false, current: false };
   const years = (ahead.seasons ?? []).map((season) => season.year);
   const asks = years.length > 0 ? [undefined, Math.max(...years)] : [undefined];
   const settled = await Promise.allSettled(
@@ -248,6 +270,8 @@ export async function teamLists(
   );
   const teams: Team[] = [];
   let complete = true;
+  const latest = settled.at(-1);
+  const current = latest?.status === 'fulfilled' && latest.value.some((team) => team.id !== undefined);
   for (const read of settled) {
     if (read.status === 'rejected') {
       complete = false;
@@ -261,7 +285,7 @@ export async function teamLists(
       else if (!teams.some((t) => sameLabels(t, team))) teams.push(team);
     }
   }
-  return { teams, complete };
+  return { teams, complete, current };
 }
 
 /** What a club query resolves to (see {@link resolveClub}). */
@@ -313,26 +337,13 @@ export type ClubResolution =
  * or more are `ambiguous` (never a silent pick); none is `unknown` only when
  * the roster can prove it (`complete`, with somebody in it), and
  * `unresolved` otherwise.
- *
- * `matched` is for a second look over a roster that holds more: the FIXTURES'
- * teams the first look matched and could not prove (those of its `unproven`
- * that are not the table's). Each stays a candidate under the name it matched,
- * whatever the roster calls its id, unless the roster gives that name to
- * another club (the side then carries the wrong club's id): a roster that
- * spells a club another way would lose the hit, and the answer would be that
- * it has no match, or another club that matches. Its club is answered as this
- * copy, the fixtures' own code and name, which a fixture that names it with no
- * id is found by. It proves nothing itself (it is not somebody the roster
- * names).
  */
-export function resolveClub(query: string, roster: Roster, schedule: readonly Match[], matched: readonly Team[] = []): ClubResolution {
+export function resolveClub(query: string, roster: Roster, schedule: readonly Match[]): ClubResolution {
   const candidates: Team[] = [];
   const add = (team: Team) => {
     if (!candidates.some((c) => sameLabels(c, team))) candidates.push(team);
   };
   for (const team of roster.teams) add(team);
-  const kept = matched.filter((m) => !roster.teams.some((t) => t.id !== undefined && m.id !== undefined && t.id !== m.id && norm(t.name) === norm(m.name)));
-  for (const team of kept) add(team);
   // A fixture only adds a club: it never renames one whose id is known, since a side can carry the wrong club's id.
   for (const side of schedule.flatMap((m) => [m.home, m.away])) {
     if (side.id === undefined || !candidates.some((c) => c.id === side.id)) add(side);
@@ -354,10 +365,8 @@ export function resolveClub(query: string, roster: Roster, schedule: readonly Ma
     const substr = pool.filter((t) => norm(t.name).includes(q) && !prefix.includes(t));
     hits = [...prefix, ...substr];
   }
-  // One hit per club: the first of its copies that matched, or the first look's.
-  hits = hits
-    .filter((t, i) => t.id === undefined || hits.findIndex((o) => o.id === t.id) === i)
-    .map((t) => kept.find((m) => m.id !== undefined && m.id === t.id) ?? t);
+  // One hit per club: the first of its copies that matched.
+  hits = hits.filter((t, i) => t.id === undefined || hits.findIndex((o) => o.id === t.id) === i);
   // A code is shared by real clubs (two Libertadores clubs are both `CAR`),
   // and a fuzzy name by clubs whose names share a word, so ONE hit by code or
   // by a fuzzy name proves it unique only against a roster that was read
@@ -369,8 +378,9 @@ export function resolveClub(query: string, roster: Roster, schedule: readonly Ma
   // alone holds the hit, and it proves nothing about who is not in it.
   // A roster with NOBODY in it, however whole (a season whose table and list
   // are not served yet), proves nothing either way: not that a hit is the only
-  // one, nor that a name is no team's.
-  const somebody = roster.teams.length > 0;
+  // one, nor that a name is no team's. Nor does one that holds a past edition's
+  // teams alone.
+  const somebody = roster.current ?? roster.teams.length > 0;
   const complete = roster.complete && somebody;
   // (`complete` already asks the lists, when they were read: see `Roster`.)
   const unique = roster.tableAsked ? complete : roster.listsWhole === true && somebody;

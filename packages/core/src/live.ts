@@ -26,7 +26,7 @@ import { loadBracketTopology } from './bracket/topology';
 import type { BracketResult, BracketView } from './bracket/types';
 
 import { bracketCapability, bundleApplies, standingsShapeOf, standingsTablesOf, teamKind } from './competition';
-import { resolveClub, rosterFor, teamLists } from './teams';
+import { contradicted, resolveClub, rosterFor, teamLists } from './teams';
 import { takeBounded } from './trust/bounded';
 import { LEAGUE_TABLE_KEY } from './trust/espn';
 import { agreedSeason } from './trust/season';
@@ -843,9 +843,11 @@ function canBeNext(m: Match, now: Date): boolean {
  *      when that is `unknown` or `unresolved`, or `ambiguous` over a roster not
  *      known whole, the provider's team lists
  *      (`teamLists`: one or two requests) and the resolution ONCE more, over
- *      the table's teams, then the lists', then the fixtures' (those the first
- *      look matched stay, under the names they matched): a team can be in
- *      the competition and in neither its table nor its fixtures ahead. Then:
+ *      the table's teams, then the lists', then the fixtures': a team can be in
+ *      the competition and in neither its table nor its fixtures ahead. A
+ *      fixture's team the first look matched and could not prove, which the
+ *      table or the lists contradict (`contradicted`), ends it before: that is
+ *      `rosterIncomplete`, whatever the second look would find. Then:
  *      `ambiguous` is the candidates and no fixture; `unknown` is a
  *      replacement verdict; `unresolved` with a table asked for (the table or
  *      a list not read whole, both empty, or a row with no id) is the
@@ -880,15 +882,17 @@ async function nextOffBundle(adapter: ProviderAdapter, asked: string, now: Date)
   let listsWhole = true;
   const unproven = 'unproven' in resolution ? (resolution.unproven ?? []) : [];
   if (resolution.outcome === 'unknown' || resolution.outcome === 'unresolved' || unproven.length > 0) {
-    // The clubs a FIXTURE names, never a table's copy: a table not read whole may spell one a way no fixture does.
-    const matched = unproven.filter((team) => !roster.teams.includes(team));
     const lists = await teamLists(adapter, discovery);
     listsWhole = lists.complete;
+    const teams = [...roster.teams, ...lists.teams];
+    // Asked of the teams a FIXTURE names, never of a table's own copy, which the lists may spell another way.
+    if (unproven.some((team) => !roster.teams.includes(team) && contradicted(team, teams))) {
+      return { ...read, rosterIncomplete: true };
+    }
     resolution = resolveClub(
       query,
-      { ...roster, teams: [...roster.teams, ...lists.teams], complete: roster.complete && listsWhole, listsWhole },
+      { ...roster, teams, complete: roster.complete && listsWhole, listsWhole, current: roster.teams.length > 0 || lists.current },
       discovery.fixtures,
-      matched,
     );
   }
   if (resolution.outcome === 'ambiguous') {
