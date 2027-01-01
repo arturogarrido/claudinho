@@ -95,6 +95,7 @@ import {
   pointerExtras,
   pointerWanted,
   readAhead,
+  readableTeam,
   typedTeam,
 } from '@claudinho/core';
 import {
@@ -1272,31 +1273,26 @@ async function nextAnswer(
   // competition does not apply it). None: a tool error.
   const teamAsked = nextAsked(args);
   if (teamAsked === undefined) throw noTeamError(choiceOf(args));
-  // The server's CLAUDINHO_TEAM with nothing readable in it, or wider than a name, names no team (it
-  // is not schema-checked, unlike the argument): said so, before any read.
-  if ('from' in teamAsked && teamAsked.from === 'env' && !typedTeam(teamAsked.query)) throw new Error(ENV_TEAM_UNREADABLE);
   const pin = 'pin' in teamAsked ? teamAsked.pin : undefined;
   const adapter = resolveAdapter(args);
+  const bundled = bundleApplies(adapter.competition);
   // The World Cup: a nation's code, or a name resolved against the bundled
-  // roster (`nationArg`); a name that is no single nation is answered without
-  // a request (the candidates, or no such team). Off the bundled competition
-  // the query goes through as asked: core resolves the club against the
-  // competition's roster and the schedule ahead. Never the RAW argument: a
-  // direct call bypasses the input schema, and what is carried into the text
-  // is the bounded label.
-  const query = pin
-    ? bundleApplies(adapter.competition)
-      ? pin.code
-      : pin.name
-    : typedTeam('query' in teamAsked ? teamAsked.query : '');
-  // Such an argument (a direct call, past the schema) names no team either.
-  if (!query) throw new Error(NO_TEAM);
+  // roster (`nationArg`, which reads every letter of it as typed); a name that
+  // is no single nation is answered without a request (the candidates, or no
+  // such team). Off the bundled competition the query is read whole or refused
+  // (`typedTeam`): core resolves the club against the competition's roster and
+  // the schedule ahead. What is carried into the text is a bounded label either
+  // way, never the raw value (a direct call bypasses the input schema).
+  const typed = 'query' in teamAsked ? teamAsked.query : '';
   const asked = pin
-    ? { code: query }
-    : bundleApplies(adapter.competition)
-      ? nationArg(query)
-      : { code: query };
-  const code = 'code' in asked ? asked.code : query;
+    ? { code: bundled ? pin.code : pin.name }
+    : bundled
+      ? readableTeam(typed) && nationArg(typed)
+      : typedTeam(typed) && { code: typedTeam(typed) };
+  // Nothing readable, or more than a name can be, names no team: said so before
+  // any read (the server's CLAUDINHO_TEAM is not schema-checked, nor is a direct call).
+  if (!asked) throw new Error('from' in teamAsked && teamAsked.from === 'env' ? ENV_TEAM_UNREADABLE : NO_TEAM);
+  const code = 'code' in asked ? asked.code : (asked.answer.query ?? '');
   // Overlay the live knockout window so a confirmed R32+ tie resolves: the
   // bundled knockout slots are placeholders, so a static lookup goes blind once
   // a team's group games pass (it would answer "no upcoming fixture" even after

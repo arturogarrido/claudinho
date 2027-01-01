@@ -107,13 +107,25 @@ export function widerThanATeam(value: string): boolean {
   return humanLabel(typed, MAX_LABEL_INPUT_UNITS * 2) !== humanLabel(typed);
 }
 
+/** Does a typed team say something a label can show, and no more than a team's own name can? */
+export function readableTeam(value: string): boolean {
+  return !widerThanATeam(value) && humanLabel(value.trim()) !== '';
+}
+
+/** The letters and digits of a text, accents aside: what a name is told from another by. */
+const letters = (s: string): string => s.normalize('NFD').replace(/[^\p{L}\p{N}]/gu, '');
+
 /**
  * A team as a person typed it: its {@link humanLabel}, whole, the spaces at its
- * ends aside, or '' when it is {@link widerThanATeam}. A provider's label is
- * cut for display; what is typed SELECTS a team.
+ * ends aside, or '' when it is {@link widerThanATeam} or the label lost a
+ * letter or a digit of it (one under a mark no name has). A provider's label is
+ * cut and cleaned for display; what is typed SELECTS a team, and what is left
+ * of a name can be another team's.
  */
 export function typedTeam(value: unknown): string {
-  return typeof value === 'string' && !widerThanATeam(value) ? humanLabel(value.trim()) : '';
+  if (typeof value !== 'string' || widerThanATeam(value)) return '';
+  const label = humanLabel(value.trim());
+  return letters(label) === letters(value) ? label : '';
 }
 
 /**

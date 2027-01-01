@@ -110,6 +110,7 @@ import {
   readAhead,
   scheduleSpan,
   todayCommand,
+  readableTeam,
   typedTeam,
   type AheadRead,
 } from '@claudinho/core';
@@ -528,9 +529,10 @@ function teamAsked(team: string | undefined, cfg: CliConfig): TeamAsked | undefi
 /**
  * `CLAUDINHO_TEAM` in one of three states, the ONE reading the team-taking
  * commands and `follow`'s report share: unset (or empty); set with a readable
- * label, read whole (`typedTeam`); set with nothing readable (blanks, a tab,
+ * label (`readableTeam`); set with nothing readable (blanks, a tab,
  * an invisible character, an emoji) or with more than a team's name can be,
- * which the team-taking commands refuse. The refused label, what `follow`
+ * which the team-taking commands refuse (off the World Cup they also refuse a
+ * name whose label lost a letter: `typedTeam`). The refused label, what `follow`
  * reports, is the value cut for display.
  */
 type TeamEnv =
@@ -540,8 +542,7 @@ type TeamEnv =
 function teamEnvOf(): TeamEnv {
   const raw = process.env.CLAUDINHO_TEAM;
   if (!raw) return { kind: 'unset' };
-  const label = typedTeam(raw);
-  return label ? { kind: 'set', query: raw, label } : { kind: 'refused', label: humanLabel(raw) };
+  return readableTeam(raw) ? { kind: 'set', query: raw, label: humanLabel(raw.trim()) } : { kind: 'refused', label: humanLabel(raw) };
 }
 
 /** CLAUDINHO_TEAM refused: nothing readable in it, or wider than a name can be (English, like the usage sentences). */
@@ -669,7 +670,7 @@ async function nextAsked(ctx: Ctx, team: string | undefined, usage: string): Pro
     const now = requestClock(adapter, ctx.now);
     return { answer: await pinnedAnswer(adapter, cfg, asked.pin, now), now };
   }
-  const code = teamQuery(asked.query, usage, t, cfg.competition);
+  const code = teamQuery(asked.query, asked.from === 'env' ? ENV_TEAM_UNREADABLE : usage, t, cfg.competition);
   const adapter = adapterFor(ctx);
   const now = requestClock(adapter, ctx.now);
   const next = await getNextFixtureForTeam(adapter, code, now);
@@ -2107,7 +2108,7 @@ export async function cmdMarkets(
     // A saved pin is a team already resolved: its code is what a market read
     // selects by (the World Cup's nations, the sidecar's one competition);
     // off the World Cup the sidecar answers "not available" for it, as for any.
-    const code = 'pin' in asked ? asked.pin.code : resolveTeamArg(asked.query, usage, t, cfg.competition);
+    const code = 'pin' in asked ? asked.pin.code : resolveTeamArg(asked.query, asked.from === 'env' ? ENV_TEAM_UNREADABLE : usage, t, cfg.competition);
     const adapter = adapterFor(ctx);
     // The request's clock (the one given, else the adapter's read clock), read
     // once: the pick, the relevance and the no-signal line.
@@ -2444,14 +2445,16 @@ function competitionNamed({ cfg, t }: Ctx, value: string): SelectedCompetition {
  */
 async function pinFor(ctx: Ctx, competition: string, query: string): Promise<Pin> {
   const { cfg, t } = ctx;
-  const label = typedTeam(query);
-  if (!label) throw new InputError(t('follow.usage'));
   if (bundleApplies(competition)) {
+    if (!readableTeam(query)) throw new InputError(t('follow.usage'));
+    // Read as it was typed, every letter of it (`lookupTeam`).
     const { team, matches } = lookupTeam(query);
     if (team) return { code: team.code, name: team.name };
     if (matches.length > 1) throw new InputError(ambiguousTeams(t, query, matches));
-    throw new InputError(t('team.none', { query: askedAs(label) }));
+    throw new InputError(t('team.none', { query: askedAs(query.trim()) }));
   }
+  const label = typedTeam(query);
+  if (!label) throw new InputError(t('follow.usage'));
   if (!isKnownSource(cfg.source)) {
     throw new InputError(t('err.source', { source: tilde(cfg.source), sources: KNOWN_SOURCES.join(', ') }));
   }

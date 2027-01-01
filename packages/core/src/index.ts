@@ -278,6 +278,7 @@ export {
   humanLabel,
   isHumanLabel,
   isTypedTeam,
+  readableTeam,
   typedTeam,
   malformed,
   parsedValue,

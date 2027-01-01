@@ -18,7 +18,7 @@ import { standingsShapeOf } from './kinds';
 import { fetchMeta } from './adapters/meta';
 import type { ProviderAdapter } from './adapters/types';
 import { getStandings, type NextFixtureResult, type ScheduleAheadResult } from './live';
-import { typedTeam, widerThanATeam } from './trust/roles';
+import { humanLabel, typedTeam, widerThanATeam } from './trust/roles';
 import { allFixtures } from './schedule';
 import type { Match, Team } from './types';
 
@@ -424,7 +424,9 @@ export function nationArg(query: string): { code: string } | { answer: NextFixtu
   if (/^[A-Za-z]{3}$/.test(raw)) return { code: raw.toUpperCase() };
   const { team, matches } = lookupTeam(raw);
   if (team) return { code: team.code };
-  const named = typedTeam(raw);
+  // Not read whole, it is said as the start of something: what is left of it can be a nation's whole name.
+  const shown = humanLabel(raw);
+  const named = typedTeam(raw) || (shown && `${shown}\u2026`);
   return matches.length > 1
     ? { answer: { degraded: false, ...(named ? { query: named } : {}), candidates: matches } }
     : { answer: { degraded: false, ...(named ? { query: named } : {}), unknownTeam: true, rosterEvidence: 'bundle' } };
