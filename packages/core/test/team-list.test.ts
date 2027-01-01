@@ -436,11 +436,22 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
       if (query !== 'PORT' || events.length === 1) await held(query, events);
     }
     for (const id of ['999', '219']) await held('OLI', [on('05', { ...OLIMPIA, id }, TOLUCA)]);
+    // That name in capitals is theirs too.
+    for (const query of ['OLX', 'OLI']) await held(query, [on('05', { id: '999', abbreviation: 'OLX', displayName: 'CLUB DEPORTIVO OLIMPIA' }, TOLUCA)]);
     await held('OLP', [on('05', { ...OLIMPIA, id: '999', abbreviation: 'OLP' }, { ...MARATHON, id: '8671', abbreviation: 'OLP' })]);
     await held('Gamma', [on('05', { id: '219', abbreviation: 'GAM', displayName: 'Gamma Town' }, TOLUCA)]);
-    // What is no disagreement: the case or an accent of a name; two clubs of one name, each under its own id and code;
-    // a club the lists do not hold, under a name they give nobody.
-    expect(await ask('olimp', [on('05', { ...OLIMPIA, displayName: 'CLUB DEPORTIVO OL\u00cdMPIA' }, TOLUCA)])).toMatchObject({ team: { id: 'espn:884' }, fixture: { id: '05' } });
+    // The case or an accent of a name is a difference too, also between the lists: a side with no id is found by its
+    // literal name, so the other spelling would pass over it.
+    for (const displayName of ['TOLUCA', 'Tol\u00faca']) {
+      await held('TOL', [on('05', { ...TOLUCA, displayName }, HAITI)]);
+      for (const raw of [undefined, POSTPONED]) {
+        const lists = { '': list('concacaf.champions', [{ ...TOLUCA, displayName }]), 2027: CCC_2027 };
+        const events = [on('05', { ...TOLUCA, id: undefined }, HAITI), on('08', TOLUCA, HAITI, raw)];
+        expect(await getNextFixtureForTeam(champions({ events, lists }).adapter, 'TOL', NOW)).toMatchObject({ rosterIncomplete: true });
+      }
+    }
+    // What is no disagreement: two clubs of one name, each under its own id and code; a club the lists do not hold,
+    // under a name they give nobody.
     expect(await ask('NTW', [on('05', NORTH, TOLUCA)], [NORTH, TWIN, TOLUCA])).toMatchObject({ team: { id: 'espn:7001' }, fixture: { id: '05' } });
     expect(await ask('Gamma', [on('05', { id: '999', abbreviation: 'GAM', displayName: 'Gamma Town' }, TOLUCA)])).toMatchObject({ team: { id: 'espn:999' }, fixture: { id: '05' } });
     // The same where the table is empty; and lists that hold nobody still prove nothing.
@@ -448,6 +459,12 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
     const league = nations({ standings: { children: [] }, lists: { '': kuba, 2026: kuba }, events: [{ id: '43', date: '2027-01-05T02:00Z', home: CUBA, away: HAITI }] });
     expect(await getNextFixtureForTeam(league.adapter, 'Cub', NOW)).toMatchObject({ rosterIncomplete: true });
     await held('Club Am', AHEAD, []);
+    // A table not read whole contradicts a side as the lists do: it gives `Port Town` to another id.
+    const partial = table([{ id: '41', abbreviation: 'PTN', displayName: 'Port Town' }]);
+    (partial.children[0]!.standings.entries as unknown[]).push({ team: { displayName: '' }, stats: [] });
+    const towns = [on('05', { id: '51', abbreviation: 'PTO', displayName: 'Port Town' }, { id: '52', abbreviation: 'PTC', displayName: 'Port City' })];
+    const beside = await getNextFixtureForTeam(nations({ standings: partial, events: towns }).adapter, 'port', NOW);
+    expect([beside.rosterIncomplete, beside.candidates]).toEqual([true, undefined]);
   });
 
   it('a new season whose list is empty: the last edition\'s list proves nothing about it', async () => {
