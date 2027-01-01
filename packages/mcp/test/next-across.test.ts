@@ -351,9 +351,9 @@ describe('`list_competitions` says whose teams they are', () => {
   it('one team, or an extra one alone; a slug the table does not hold is named by its slug', () => {
     put(MAIN);
     expect(list().followed).toEqual([ALL[0]]);
-    put({ version: 1, competition: 'mex.1', also: [{ competition: 'usa.1', team: OSA }] });
-    expect(list().followed).toEqual([{ competition: { slug: 'usa.1', name: 'usa.1', experimental: true }, team: OSA }]);
-    expect(list().text).toContain('\nFollowing: Osasuna · usa.1\n');
+    put({ version: 1, competition: 'mex.1', also: [{ competition: 'ned.1', team: OSA }] });
+    expect(list().followed).toEqual([{ competition: { slug: 'ned.1', name: 'ned.1', experimental: true }, team: OSA }]);
+    expect(list().text).toContain('\nFollowing: Osasuna · ned.1\n');
   });
   it('empty, with no line, when nothing is saved or the server’s environment decides', () => {
     const none = (args?: { competition?: string }) => {

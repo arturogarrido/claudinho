@@ -3,32 +3,12 @@
  * lettered or numbered groups (Major League Soccer's two conferences). The row writes down each table's exact name and
  * the key it is asked for by; nothing is inferred from a name's form, so the groups' grammar stays as it is.
  *
- * No supported competition has this shape yet. The end-to-end cases run on a supported table with one row more, over
- * the payload the provider served for `usa.1` on Dec 30, 2026 (slimmed as its neighbours are, with each table's season).
+ * The end-to-end cases run on MLS's row, over the payload the provider served for `usa.1` on Dec 30, 2026 (slimmed as
+ * its neighbours are, with each table's season).
  */
 import { readFileSync } from 'node:fs';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { CompetitionEntry } from '../src/supported';
-
-const NAMES = { 'Eastern Conference': 'EAST', 'Western Conference': 'WEST' };
-const ROW = vi.hoisted(() => ({
-  slug: 'usa.1',
-  alias: 'test-conferences',
-  name: 'Test Conferences',
-  teams: 'club',
-  kind: 'league',
-  standings: 'named',
-  tables: { 'Eastern Conference': 'EAST', 'Western Conference': 'WEST' },
-  bracket: 'not-offered-yet',
-  markets: 'not-offered-yet',
-  cadenceYears: 1,
-  leagueNumber: 770,
-}));
-vi.mock('../src/supported', async (original) => {
-  const m = await original<typeof import('../src/supported')>();
-  const SUPPORTED = [...m.SUPPORTED.filter((e) => e.slug !== ROW.slug), ROW as unknown as CompetitionEntry];
-  return { ...m, SUPPORTED, SUPPORTED_TABLES: m.deriveTables(SUPPORTED) };
-});
 
 import { EspnAdapter } from '../src/adapters/espn';
 import { standingsShapeOf, standingsTablesOf } from '../src/kinds';
@@ -39,6 +19,9 @@ import { resolveClub, rosterFor } from '../src/teams';
 import { parseEspnStandings } from '../src/trust/espn';
 import { verdictQualifiers } from '../src/verdict';
 import { namedFeed } from './named-feed';
+
+const NAMES = { 'Eastern Conference': 'EAST', 'Western Conference': 'WEST' };
+const ROW = SUPPORTED.find((e) => e.slug === 'usa.1') as CompetitionEntry;
 
 type Child = { name?: unknown; children?: unknown; standings?: Record<string, unknown> };
 type Payload = { children: Child[] } & Record<string, unknown>;

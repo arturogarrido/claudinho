@@ -254,7 +254,7 @@ describe('just installed', () => {
     program('claude');
     const { text, ok } = await run();
     expect(ok).toBe(true);
-    expect(text).toContain('  - Following     nothing yet\n                  → claudinho follow premier-league   (--list shows all 16)');
+    expect(text).toContain('  - Following     nothing yet\n                  → claudinho follow premier-league   (--list shows all 17)');
     expect(text).toContain('  - Scores        nothing read yet');
     expect(text).toContain('  - Claude Code   not set up   → claudinho init claude');
     expect(text).toContain('  - Cursor CLI    not found');
@@ -1735,7 +1735,7 @@ describe('the whole of it', () => {
 
   it('`--json` gives a fix its remark, as the text does', async () => {
     program('claudinho');
-    expect((await rows()).following).toEqual({ id: 'following', status: 'off', message: 'nothing yet', fix: 'claudinho follow premier-league', note: '--list shows all 16' });
+    expect((await rows()).following).toEqual({ id: 'following', status: 'off', message: 'nothing yet', fix: 'claudinho follow premier-league', note: '--list shows all 17' });
     follow(LIGA);
     snapshot('mex.1', { schedule: { index: [], attemptedAt: ago(5), failures: 3, complete: true } });
     const { all, scores } = await rows();

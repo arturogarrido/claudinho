@@ -17,9 +17,9 @@ import {
   teamKind,
 } from '../src';
 
-/** The supported set, one slug per row, by the kind each is written down as (the Liga AUF Uruguaya a league since Oct 2026). */
+/** The supported set, one slug per row, by the kind each is written down as (the Liga AUF Uruguaya a league since Oct 2026, MLS since Jan 2027). */
 const NATIONS = ['fifa.world', 'uefa.euro', 'conmebol.america', 'uefa.nations', 'concacaf.nations.league', 'concacaf.gold'];
-const LEAGUES = ['eng.1', 'esp.1', 'ita.1', 'ger.1', 'mex.1', 'uru.1'];
+const LEAGUES = ['eng.1', 'esp.1', 'ita.1', 'ger.1', 'mex.1', 'uru.1', 'usa.1'];
 const CLUB_CUPS = ['uefa.champions', 'conmebol.libertadores', 'concacaf.champions', 'fifa.cwc'];
 const SUPPORTED = [...NATIONS, ...LEAGUES, ...CLUB_CUPS];
 
@@ -40,7 +40,7 @@ describe('TEAM_KIND: which competitions field nations', () => {
 
   it('an unlisted competition fields clubs: no flag is generated from a name nobody vouched for', () => {
     expect(teamKind('fra.1')).toBe('club');
-    expect(teamKind('usa.1')).toBe('club');
+    expect(teamKind('ned.1')).toBe('club');
     expect(teamKind('fifa.wwc')).toBe('club');
     expect(teamKind('')).toBe('club');
   });

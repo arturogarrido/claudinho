@@ -313,7 +313,7 @@ describe('the text: one block per saved team, the soonest first', () => {
     expect(said.split('Live data: ESPN')).toHaveLength(2);
   });
 
-  it('a competition outside the sixteen says it is experimental', async () => {
+  it('a competition outside the supported set says it is experimental', async () => {
     put({ ...PL, also: [{ competition: 'esp.copa_del_rey', team: RMA }] });
     const copa = match({ id: '800000009', stage: 'OTHER', home: RMA, away: BOU, kickoff: '2026-12-10T20:00:00.000Z' });
     expect(await run(ctxOf([epl(), serving('esp.copa_del_rey', [copa])]))).toContain('Next up for Real Madrid\n  esp.copa_del_rey · experimental\n');

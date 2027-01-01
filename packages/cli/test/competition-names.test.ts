@@ -104,9 +104,9 @@ describe('follow by a name or a short form', () => {
     expect(read()).toEqual({ version: 1, competition: 'esp.1' });
   });
 
-  it('`follow mls`: no near alias, the list alone', async () => {
-    const msg = await refusalOf(() => cmdFollow('mls', {}, ctxOf()));
-    expect(msg.startsWith('Unknown competition "mls".\nAliases: ')).toBe(true);
+  it('`follow nwsl`: no near alias, the list alone', async () => {
+    const msg = await refusalOf(() => cmdFollow('nwsl', {}, ctxOf()));
+    expect(msg.startsWith('Unknown competition "nwsl".\nAliases: ')).toBe(true);
     expect(msg).not.toContain('Did you mean');
   });
 

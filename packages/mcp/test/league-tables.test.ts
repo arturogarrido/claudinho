@@ -260,9 +260,9 @@ describe('the contract says so', () => {
         const group = input?.properties?.group;
         expect(group?.pattern, name).toBeDefined();
         const pattern = new RegExp(group?.pattern ?? '$^');
-        for (const key of ['A', 'l', 'A1', 'A-B', 'LEAGUE']) expect(pattern.test(key), `${name} ${key}`).toBe(true);
+        for (const key of ['A', 'l', 'A1', 'A-B', 'LEAGUE', 'EAST', 'west']) expect(pattern.test(key), `${name} ${key}`).toBe(true);
         for (const junk of ['', 'A B', 'Group A', 'A/B', 'ABCDEFGHIJKLM']) expect(pattern.test(junk), `${name} ${junk}`).toBe(false);
-        expect(group?.description, name).toMatch(/A1.*A-B.*LEAGUE/);
+        expect(group?.description, name).toMatch(/A1.*A-B.*LEAGUE.*EAST/);
         // The sentences an agent follows no longer say "A–L or all 12".
         expect(tool?.description, name).not.toMatch(/all 12/);
       }

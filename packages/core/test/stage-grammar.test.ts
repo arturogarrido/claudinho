@@ -58,7 +58,7 @@ const MEASURED: Array<[slug: string, competition: string, stage: Stage]> = [
   ['2026-27-german-bundesliga', 'ger.1', 'REGULAR'],
   ['torneo-apertura', 'mex.1', 'REGULAR'],
   ['torneo-clausura', 'mex.1', 'REGULAR'],
-  // `regular-season` was measured on usa.1 (outside the set); the slug's
+  // `regular-season` was measured on usa.1 alone; the slug's
   // meaning is the provider's, and it is kept under every league.
   ['regular-season', 'mex.1', 'REGULAR'],
   ['clausura---quarterfinals', 'mex.1', 'QF'],
@@ -157,7 +157,7 @@ describe('a slug the grammar does not know is OTHER, with the provider\'s own wo
 
   it('an unlisted competition is a cup: its slugs are the exact ones or OTHER', () => {
     expect(parsed('2026-27-ligue-1', 'fra.1').stage).toBe('OTHER');
-    expect(parsed('regular-season', 'usa.1').stage).toBe('OTHER');
+    expect(parsed('regular-season', 'ned.1').stage).toBe('OTHER');
     expect(parsed('final', 'fra.1').stage).toBe('F');
   });
 });

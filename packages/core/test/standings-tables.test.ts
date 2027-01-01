@@ -71,7 +71,7 @@ const child = (name: string, n = 2, extra: Record<string, unknown> = {}) => ({
 });
 
 describe('the shapes are written down, per competition', () => {
-  it('a league is authorised to serve ONE table; everything else is groups, or has no table', () => {
+  it('a league is authorised to serve ONE table, or tables written down by name; everything else is groups, or has no table', () => {
     expect(STANDINGS_SHAPE).toEqual({
       'eng.1': 'league',
       'esp.1': 'league',
@@ -79,6 +79,7 @@ describe('the shapes are written down, per competition', () => {
       'ger.1': 'league',
       'mex.1': 'league',
       'uru.1': 'league',
+      'usa.1': 'named',
       'uefa.champions': 'league',
       'concacaf.champions': 'none',
     });
@@ -233,7 +234,7 @@ describe('a competition with no table by design', () => {
       expect(r.inapplicable, slug).toBe(standings === 'none' ? true : undefined);
     }
     // A slug the table does not hold may have a table: it is asked.
-    expect(await getStandings(serving('usa.1', { ...recorded('uefa.euro'), uid: leagueUid('usa.1') }))).toMatchObject({ degraded: false, source: 'espn' });
+    expect(await getStandings(serving('ned.1', { ...recorded('uefa.euro'), uid: leagueUid('ned.1') }))).toMatchObject({ degraded: false, source: 'espn' });
   });
 
   it('only there: a missing table list anywhere else is an answer that cannot be read', async () => {

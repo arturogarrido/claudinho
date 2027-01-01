@@ -39,6 +39,7 @@ const ACCEPTED: Record<string, string[]> = {
   'ger.1': ['bundesliga', 'Bundesliga', 'buli'],
   'mex.1': ['liga-mx', 'Liga MX', 'lmx'],
   'uru.1': ['liga-auf', 'Liga AUF Uruguaya', 'auf'],
+  'usa.1': ['mls', 'usa.1', 'MLS', 'Mls', 'Major League Soccer', 'major league soccer', 'major-league-soccer'],
   'uefa.champions': ['champions-league', 'Champions League', 'UEFA Champions League', 'ucl', 'cl'],
   'conmebol.libertadores': ['libertadores', 'Libertadores', 'Copa Libertadores', 'CONMEBOL Libertadores'],
   'concacaf.champions': ['concacaf-champions-cup', 'Concacaf Champions Cup', 'ccc'],
@@ -49,14 +50,14 @@ const ACCEPTED: Record<string, string[]> = {
 const SHORT: Record<string, string[]> = {
   'fifa.world': ['wc'], 'uefa.euro': ['euros'], 'conmebol.america': [], 'uefa.nations': ['unl'],
   'concacaf.nations.league': ['cnl'], 'concacaf.gold': ['gold'], 'eng.1': ['epl', 'pl'], 'esp.1': [], 'ita.1': [],
-  'ger.1': ['buli'], 'mex.1': ['lmx'], 'uru.1': ['auf'], 'uefa.champions': ['ucl', 'cl'], 'conmebol.libertadores': [],
+  'ger.1': ['buli'], 'mex.1': ['lmx'], 'uru.1': ['auf'], 'usa.1': [], 'uefa.champions': ['ucl', 'cl'], 'conmebol.libertadores': [],
   'concacaf.champions': ['ccc'], 'fifa.cwc': ['cwc'],
 };
 /** The other names, per row (the `otherNames` column). */
 const OTHER: Record<string, string[]> = {
   'fifa.world': ['FIFA World Cup'], 'uefa.euro': ['European Championship'], 'conmebol.america': [], 'uefa.nations': [],
   'concacaf.nations.league': [], 'concacaf.gold': ['Concacaf Gold Cup'], 'eng.1': ['English Premier League'], 'esp.1': [],
-  'ita.1': [], 'ger.1': [], 'mex.1': [], 'uru.1': [], 'uefa.champions': ['UEFA Champions League'],
+  'ita.1': [], 'ger.1': [], 'mex.1': [], 'uru.1': [], 'usa.1': ['Major League Soccer'], 'uefa.champions': ['UEFA Champions League'],
   'conmebol.libertadores': ['Copa Libertadores', 'CONMEBOL Libertadores'], 'concacaf.champions': [], 'fifa.cwc': ['FIFA Club World Cup'],
 };
 
@@ -139,7 +140,7 @@ describe('competitionValue: one grammar for every source', () => {
   });
 
   it('refuses a prefix, a near miss, a nation\'s name, a league the table does not hold, and anything outside the characters a name is made of', () => {
-    for (const v of ['premier', 'champions', 'nations', 'liga', 'copa', 'uruguay', 'bundesliag', 'mls', 'foo', 'constructor', 'toString', '__proto__',
+    for (const v of ['premier', 'champions', 'nations', 'liga', 'copa', 'uruguay', 'bundesliag', 'nwsl', 'foo', 'constructor', 'toString', '__proto__',
       'premier\tleague', 'premier\u00a0league', 'premier\u200bleague', 'pre\u0007mier', 'epl\u202e', '', 'x'.repeat(200), 'premier league'.repeat(10)]) {
       expect(slugOf(v), JSON.stringify(v)).toBeUndefined();
     }
@@ -160,18 +161,20 @@ describe('suggestCompetitions: at most two aliases, nearest first, by three writ
     ['serie', ['serie-a']],
     ['copa', ['copa-america', 'libertadores']],
     ['liga', ['liga-mx', 'liga-auf']],
+    ['major', ['mls']],
     // Step 2: a later WORD of an alias, a name or an other name starts with it (after every step-1 row).
     ['champions', ['champions-league', 'concacaf-champions-cup']],
     ['nations', ['nations-league', 'concacaf-nations-league']],
     ['world', ['world-cup', 'club-world-cup']],
     ['uruguay', ['liga-auf']],
+    ['soccer', ['mls']],
     ['cup', ['world-cup', 'gold-cup']],
     // Step 3: within 2 edits of a whole key (5 characters or more), nearest first.
     ['bundesliag', ['bundesliga']],
     ['premeir league', ['premier-league']],
     ['bundeslga', ['bundesliga']],
     // Nothing near: no suggestion.
-    ['mls', []],
+    ['nwsl', []],
     ['foo', []],
     ['pr', []],
     ['ENG.1', []],
@@ -204,7 +207,7 @@ describe('suggestCompetitions: at most two aliases, nearest first, by three writ
     const r = resolveCompetition('premier');
     expect(r.kind).toBe('refused');
     if (r.kind === 'refused') expect(r.suggestions).toEqual(['premier-league']);
-    const m = resolveCompetition(undefined, 'mls');
+    const m = resolveCompetition(undefined, 'nwsl');
     if (m.kind === 'refused') expect(m.suggestions).toEqual([]);
   });
 });
@@ -216,8 +219,8 @@ describe('the refusal: the value echoed as a label, the suggestion, then the ali
   it('one suggestion, two, none (en)', () => {
     expect(refusal('premier', 'en')).toBe(`Unknown competition "premier". Did you mean premier-league?\nAliases: ${aliases}. Or an ESPN slug such as eng.1.`);
     expect(refusal('champions', 'en')).toBe(`Unknown competition "champions". Did you mean champions-league or concacaf-champions-cup?\nAliases: ${aliases}. Or an ESPN slug such as eng.1.`);
-    expect(refusal('mls', 'en')).toBe(`Unknown competition "mls".\nAliases: ${aliases}. Or an ESPN slug such as eng.1.`);
-    expect(refusal('mls')).toBe(refusal('mls', 'en'));
+    expect(refusal('nwsl', 'en')).toBe(`Unknown competition "nwsl".\nAliases: ${aliases}. Or an ESPN slug such as eng.1.`);
+    expect(refusal('nwsl')).toBe(refusal('nwsl', 'en'));
   });
 
   it('es, pt, fr', () => {
@@ -227,7 +230,7 @@ describe('the refusal: the value echoed as a label, the suggestion, then the ali
     expect(refusal('champions', 'pt')).toContain('Você quis dizer champions-league ou concacaf-champions-cup?');
     expect(refusal('premier', 'fr')).toBe(`Compétition inconnue « premier ». Vouliez-vous dire premier-league ?\nAlias : ${aliases}. Ou un slug ESPN comme eng.1.`);
     expect(refusal('champions', 'fr')).toContain('Vouliez-vous dire champions-league ou concacaf-champions-cup ?');
-    expect(refusal('mls', 'fr')).toBe(`Compétition inconnue « mls ».\nAlias : ${aliases}. Ou un slug ESPN comme eng.1.`);
+    expect(refusal('nwsl', 'fr')).toBe(`Compétition inconnue « nwsl ».\nAlias : ${aliases}. Ou un slug ESPN comme eng.1.`);
   });
 
   it('the typed value goes through the human-label rule before it is echoed: bounded, no control or format character', () => {

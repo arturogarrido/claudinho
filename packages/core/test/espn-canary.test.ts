@@ -151,6 +151,51 @@ const run = (handler: Handler, competitions = ['eng.1']) => {
 const verdicts = (r: { rows: Array<{ request: string; verdict: string }> }) =>
   Object.fromEntries(r.rows.map((row) => [row.request, row.verdict]));
 
+describe('a phase nobody wrote down, in a competition whose row writes its own (MLS)', () => {
+  const MLS_TABLES = { children: ['Eastern Conference', 'Western Conference'].map((name, i) => ({ ...groupStandings(['A']).children[0], name, standings: { entries: groupStandings(['A', 'B']).children[i]?.standings.entries } })) };
+  const filedUnder = (season: unknown): Handler => (url) =>
+    isList(url) ? json(listOf(url)) : json(url.includes('/standings') ? MLS_TABLES : scoreboard(url, [event('1', { season }), event('2', { season: { slug: 'sprint-season' } })]));
+
+  it('is red wherever it is returned (the live question returns matches in play alone), and names the words; the phases its row writes are not', async () => {
+    const r = await run(filedUnder({ slug: 'mls-cup-playoffs---round-one' }), ['usa.1']);
+    expect(verdicts(r)).toEqual({ live: 'ok', day: 'changed', window: 'changed', discovery: 'changed', standings: 'ok', teams: 'ok' });
+    for (const row of r.rows.filter((x) => x.verdict === 'changed')) expect(row.detail).toContain('a phase its row does not write: "Mls cup playoffs round one"');
+    const playing = filedUnder({ slug: 'mls-cup-playoffs---round-one' });
+    const inPlay: Handler = async (url) => json(JSON.parse((await (await playing(url)).text()).replaceAll('"STATUS_SCHEDULED","state":"pre"', '"STATUS_FIRST_HALF","state":"in"')));
+    expect(verdicts(await run(inPlay, ['usa.1'])).live).toBe('changed');
+    for (const slug of ['sprint-season', 'regular-season', 'eastern-conference-playoffs---final', 'mls-cup']) {
+      expect((await run(filedUnder({ slug }), ['usa.1'])).red, slug).toBe(false);
+    }
+  });
+
+  it('a match that states no phase is not one, and a competition whose row writes none is not asked', async () => {
+    expect((await run(filedUnder({}), ['usa.1'])).red).toBe(false);
+    expect((await run((url) => json(isList(url) ? listOf(url) : url.includes('/standings') ? standingsOf(url) : scoreboard(url, [event('1', { season: { slug: 'something-new' } })])))).red).toBe(false);
+  });
+});
+
+describe('one season number with two end dates: two editions the product would take for one', () => {
+  const OTHER_END = { ...SEASON, endDate: '2026-12-20T04:59Z' };
+  const at = (when: string, odd: string): Handler => (url) =>
+    isList(url) ? json(listOf(url)) : url.includes('/standings') ? json(standings()) : json({ leagues: [{ season: asked(url) === odd ? OTHER_END : SEASON }], events: filed(url, [event('1', { date: when })]) });
+
+  it('within a window’s days, and between discovery’s months: red, and the two dates are named', async () => {
+    const window = await run(at('2026-10-10T11:30Z', '20261011'));
+    expect(verdicts(window)).toMatchObject({ day: 'ok', window: 'changed', discovery: 'ok' });
+    const said = window.rows.find((x) => x.request === 'window')?.detail;
+    for (const part of ['2026', SEASON.endDate, OTHER_END.endDate]) expect(said).toContain(part);
+    const f = feed(at('2026-10-25T11:30Z', '202611'));
+    const months = await runCanary({ core, competitions: ['eng.1'], fetchImpl: f.fetchImpl, now: new Date('2026-10-25T12:00:00Z'), pauseMs: 0 });
+    expect(verdicts(months)).toMatchObject({ window: 'ok', discovery: 'changed' });
+    expect(months.rows.find((x) => x.request === 'discovery')?.detail).toContain('two end dates');
+  });
+
+  it('a turn has two numbers, each with its own end, and is no finding', async () => {
+    const turn: Handler = (url) => isList(url) ? json(listOf(url)) : url.includes('/standings') ? json(standings()) : json({ leagues: [{ season: asked(url) === '20261011' ? { ...OTHER_END, year: 2027 } : SEASON }], events: filed(url, [event('1')]) });
+    expect(verdicts(await run(turn)).window).toBe('ok');
+  });
+});
+
 describe('a healthy feed', () => {
   it('asks the six questions the product asks off the bundle, per competition, and is green', async () => {
     const r = await run(healthy, ['eng.1', 'uefa.nations']);
@@ -1125,11 +1170,12 @@ describe('found in review: absence is a finding, and the product’s own parser 
   });
 
   it('the shape of every competition the canary watches is written down in core, and the canary reads it there', () => {
-    // A league serves one table; one competition has none; the rest are groups.
+    // A league serves one table, or the tables its row names; one competition has none; the rest are groups.
     for (const c of Object.keys(core.STANDINGS_SHAPE)) expect(CANARY_COMPETITIONS, c).toContain(c);
     expect(CANARY_COMPETITIONS.filter((c) => core.STANDINGS_SHAPE[c] === 'league').sort()).toEqual(
       ['eng.1', 'esp.1', 'ger.1', 'ita.1', 'mex.1', 'uru.1', 'uefa.champions'].sort(),
     );
+    expect(CANARY_COMPETITIONS.filter((c) => core.STANDINGS_SHAPE[c] === 'named')).toEqual(['usa.1']);
   });
 
   describe('found in review (round 2): the product’s parser is asked wherever it reads the tables, not only for the bundle', () => {
@@ -1442,6 +1488,7 @@ describe('what it watches and how it reports', () => {
         'ger.1',
         'mex.1',
         'uru.1',
+        'usa.1',
         'uefa.champions',
         'concacaf.champions',
         'fifa.cwc',

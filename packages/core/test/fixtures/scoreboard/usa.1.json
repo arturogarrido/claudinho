@@ -1,0 +1,814 @@
+{
+ "2026": {
+  "leagues": [
+   {
+    "uid": "s:600~l:770",
+    "slug": "usa.1",
+    "season": {
+     "year": 2026,
+     "startDate": "2026-01-01T10:00Z",
+     "endDate": "2026-12-31T04:59Z",
+     "displayName": "2026 MLS"
+    }
+   }
+  ],
+  "events": [
+   {
+    "id": "761927",
+    "date": "2026-11-01T20:30Z",
+    "season": {
+     "year": 2026,
+     "type": 13846,
+     "slug": "regular-season"
+    },
+    "status": {
+     "displayClock": "90'+5'",
+     "period": 2,
+     "type": {
+      "name": "STATUS_FULL_TIME",
+      "state": "post",
+      "completed": true
+     }
+    },
+    "competitions": [
+     {
+      "venue": {
+       "fullName": "BC Place",
+       "address": {
+        "city": "Vancouver",
+        "country": "Canada"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "winner": true,
+        "score": "5",
+        "team": {
+         "id": "9727",
+         "abbreviation": "VAN",
+         "displayName": "Vancouver Whitecaps"
+        }
+       },
+       {
+        "homeAway": "away",
+        "winner": false,
+        "score": "1",
+        "team": {
+         "id": "9726",
+         "abbreviation": "SEA",
+         "displayName": "Seattle Sounders FC"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401933535",
+    "date": "2026-11-20T00:30Z",
+    "season": {
+     "year": 2026,
+     "type": 13844,
+     "slug": "eastern-conference-playoffs---wild-card"
+    },
+    "status": {
+     "displayClock": "90'+8'",
+     "period": 2,
+     "type": {
+      "name": "STATUS_FULL_TIME",
+      "state": "post",
+      "completed": true
+     }
+    },
+    "competitions": [
+     {
+      "venue": {
+       "fullName": "Inter&Co Stadium",
+       "address": {
+        "city": "Orlando, Florida",
+        "country": "USA"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "winner": false,
+        "score": "1",
+        "team": {
+         "id": "12011",
+         "abbreviation": "ORL",
+         "displayName": "Orlando City SC"
+        }
+       },
+       {
+        "homeAway": "away",
+        "winner": true,
+        "score": "3",
+        "team": {
+         "id": "18267",
+         "abbreviation": "CIN",
+         "displayName": "FC Cincinnati"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401933555",
+    "date": "2026-11-20T03:00Z",
+    "season": {
+     "year": 2026,
+     "type": 13843,
+     "slug": "western-conference-playoffs---wild-card"
+    },
+    "status": {
+     "displayClock": "102'",
+     "period": 5,
+     "type": {
+      "name": "STATUS_FINAL_PEN",
+      "state": "post",
+      "completed": true
+     }
+    },
+    "competitions": [
+     {
+      "venue": {
+       "fullName": "Lumen Field",
+       "address": {
+        "city": "Seattle, Washington",
+        "country": "USA"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "winner": false,
+        "score": "1",
+        "shootoutScore": 2,
+        "team": {
+         "id": "9726",
+         "abbreviation": "SEA",
+         "displayName": "Seattle Sounders FC"
+        }
+       },
+       {
+        "homeAway": "away",
+        "winner": true,
+        "score": "1",
+        "shootoutScore": 4,
+        "team": {
+         "id": "4771",
+         "abbreviation": "RSL",
+         "displayName": "Real Salt Lake"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401933733",
+    "date": "2026-11-21T19:00Z",
+    "season": {
+     "year": 2026,
+     "type": 13842,
+     "slug": "eastern-conference-playoffs---round-one"
+    },
+    "status": {
+     "displayClock": "90'+6'",
+     "period": 2,
+     "type": {
+      "name": "STATUS_FULL_TIME",
+      "state": "post",
+      "completed": true
+     }
+    },
+    "competitions": [
+     {
+      "venue": {
+       "fullName": "Gillette Stadium",
+       "address": {
+        "city": "Foxborough, Massachusetts",
+        "country": "USA"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "winner": true,
+        "score": "2",
+        "team": {
+         "id": "189",
+         "abbreviation": "NE",
+         "displayName": "New England Revolution"
+        }
+       },
+       {
+        "homeAway": "away",
+        "winner": false,
+        "score": "0",
+        "team": {
+         "id": "10739",
+         "abbreviation": "PHI",
+         "displayName": "Philadelphia Union"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401933732",
+    "date": "2026-11-21T21:00Z",
+    "season": {
+     "year": 2026,
+     "type": 13838,
+     "slug": "western-conference-playoffs---round-one"
+    },
+    "status": {
+     "displayClock": "90'+6'",
+     "period": 2,
+     "type": {
+      "name": "STATUS_FULL_TIME",
+      "state": "post",
+      "completed": true
+     }
+    },
+    "competitions": [
+     {
+      "venue": {
+       "fullName": "Toyota Stadium",
+       "address": {
+        "city": "Toyota Stadium",
+        "country": "USA"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "winner": true,
+        "score": "3",
+        "team": {
+         "id": "185",
+         "abbreviation": "DAL",
+         "displayName": "FC Dallas"
+        }
+       },
+       {
+        "homeAway": "away",
+        "winner": false,
+        "score": "0",
+        "team": {
+         "id": "9723",
+         "abbreviation": "POR",
+         "displayName": "Portland Timbers"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401933721",
+    "date": "2026-11-29T04:00Z",
+    "season": {
+     "year": 2026,
+     "type": 13838,
+     "slug": "western-conference-playoffs---round-one"
+    },
+    "status": {
+     "displayClock": "101'",
+     "period": 5,
+     "type": {
+      "name": "STATUS_FINAL_PEN",
+      "state": "post",
+      "completed": true
+     }
+    },
+    "competitions": [
+     {
+      "venue": {
+       "fullName": "Providence Park",
+       "address": {
+        "city": "Portland, Oregon",
+        "country": "USA"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "winner": false,
+        "score": "2",
+        "shootoutScore": 3,
+        "team": {
+         "id": "9723",
+         "abbreviation": "POR",
+         "displayName": "Portland Timbers"
+        }
+       },
+       {
+        "homeAway": "away",
+        "winner": true,
+        "score": "2",
+        "shootoutScore": 5,
+        "team": {
+         "id": "185",
+         "abbreviation": "DAL",
+         "displayName": "FC Dallas"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401937601",
+    "date": "2026-12-06T00:30Z",
+    "season": {
+     "year": 2026,
+     "type": 13834,
+     "slug": "eastern-conference-playoffs---semifinals"
+    },
+    "status": {
+     "displayClock": "90'+9'",
+     "period": 2,
+     "type": {
+      "name": "STATUS_FULL_TIME",
+      "state": "post",
+      "completed": true
+     }
+    },
+    "competitions": [
+     {
+      "venue": {
+       "fullName": "Gillette Stadium",
+       "address": {
+        "city": "Foxborough, Massachusetts",
+        "country": "USA"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "winner": true,
+        "score": "2",
+        "team": {
+         "id": "189",
+         "abbreviation": "NE",
+         "displayName": "New England Revolution"
+        }
+       },
+       {
+        "homeAway": "away",
+        "winner": false,
+        "score": "1",
+        "team": {
+         "id": "183",
+         "abbreviation": "CLB",
+         "displayName": "Columbus Crew"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401937600",
+    "date": "2026-12-06T20:30Z",
+    "season": {
+     "year": 2026,
+     "type": 13833,
+     "slug": "western-conference-playoffs---semifinals"
+    },
+    "status": {
+     "displayClock": "90'+11'",
+     "period": 2,
+     "type": {
+      "name": "STATUS_FULL_TIME",
+      "state": "post",
+      "completed": true
+     }
+    },
+    "competitions": [
+     {
+      "venue": {
+       "fullName": "Toyota Stadium",
+       "address": {
+        "city": "Toyota Stadium",
+        "country": "USA"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "winner": false,
+        "score": "0",
+        "team": {
+         "id": "185",
+         "abbreviation": "DAL",
+         "displayName": "FC Dallas"
+        }
+       },
+       {
+        "homeAway": "away",
+        "winner": true,
+        "score": "2",
+        "team": {
+         "id": "21812",
+         "abbreviation": "STL",
+         "displayName": "St. Louis CITY SC"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401938766",
+    "date": "2026-12-12T23:30Z",
+    "season": {
+     "year": 2026,
+     "type": 13832,
+     "slug": "eastern-conference-playoffs---final"
+    },
+    "status": {
+     "displayClock": "90'+7'",
+     "period": 2,
+     "type": {
+      "name": "STATUS_FULL_TIME",
+      "state": "post",
+      "completed": true
+     }
+    },
+    "competitions": [
+     {
+      "venue": {
+       "fullName": "Gillette Stadium",
+       "address": {
+        "city": "Foxborough, Massachusetts",
+        "country": "USA"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "winner": true,
+        "score": "2",
+        "team": {
+         "id": "189",
+         "abbreviation": "NE",
+         "displayName": "New England Revolution"
+        }
+       },
+       {
+        "homeAway": "away",
+        "winner": false,
+        "score": "0",
+        "team": {
+         "id": "21300",
+         "abbreviation": "CLT",
+         "displayName": "Charlotte FC"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401938810",
+    "date": "2026-12-13T02:00Z",
+    "season": {
+     "year": 2026,
+     "type": 13831,
+     "slug": "western-conference-playoffs---final"
+    },
+    "status": {
+     "displayClock": "90'+7'",
+     "period": 2,
+     "type": {
+      "name": "STATUS_FULL_TIME",
+      "state": "post",
+      "completed": true
+     }
+    },
+    "competitions": [
+     {
+      "venue": {
+       "fullName": "BC Place",
+       "address": {
+        "city": "Vancouver",
+        "country": "Canada"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "winner": true,
+        "score": "2",
+        "team": {
+         "id": "9727",
+         "abbreviation": "VAN",
+         "displayName": "Vancouver Whitecaps"
+        }
+       },
+       {
+        "homeAway": "away",
+        "winner": false,
+        "score": "0",
+        "team": {
+         "id": "21812",
+         "abbreviation": "STL",
+         "displayName": "St. Louis CITY SC"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401938809",
+    "date": "2026-12-19T02:00Z",
+    "season": {
+     "year": 2026,
+     "type": 13830,
+     "slug": "mls-cup"
+    },
+    "status": {
+     "displayClock": "90'+7'",
+     "period": 2,
+     "type": {
+      "name": "STATUS_FULL_TIME",
+      "state": "post",
+      "completed": true
+     }
+    },
+    "competitions": [
+     {
+      "venue": {
+       "fullName": "BC Place",
+       "address": {
+        "city": "Vancouver",
+        "country": "Canada"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "winner": true,
+        "score": "1",
+        "team": {
+         "id": "9727",
+         "abbreviation": "VAN",
+         "displayName": "Vancouver Whitecaps"
+        }
+       },
+       {
+        "homeAway": "away",
+        "winner": false,
+        "score": "0",
+        "team": {
+         "id": "189",
+         "abbreviation": "NE",
+         "displayName": "New England Revolution"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "2027": {
+  "leagues": [
+   {
+    "uid": "s:600~l:770",
+    "slug": "usa.1",
+    "season": {
+     "year": 2027,
+     "startDate": "2027-01-01T10:00Z",
+     "endDate": "2027-06-01T03:59Z",
+     "displayName": "2027 MLS"
+    }
+   }
+  ],
+  "events": [
+   {
+    "id": "401932555",
+    "date": "2027-02-20T01:00Z",
+    "season": {
+     "year": 2027,
+     "type": 14628,
+     "slug": "sprint-season"
+    },
+    "status": {
+     "displayClock": "0'",
+     "type": {
+      "name": "STATUS_SCHEDULED",
+      "state": "pre",
+      "completed": false
+     }
+    },
+    "competitions": [
+     {
+      "competitors": [
+       {
+        "homeAway": "home",
+        "winner": false,
+        "score": "0",
+        "team": {
+         "id": "20232",
+         "abbreviation": "MIA",
+         "displayName": "Inter Miami CF"
+        }
+       },
+       {
+        "homeAway": "away",
+        "winner": false,
+        "score": "0",
+        "team": {
+         "id": "18267",
+         "abbreviation": "CIN",
+         "displayName": "FC Cincinnati"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401932553",
+    "date": "2027-02-20T20:00Z",
+    "season": {
+     "year": 2027,
+     "type": 14628,
+     "slug": "sprint-season"
+    },
+    "status": {
+     "displayClock": "0'",
+     "type": {
+      "name": "STATUS_SCHEDULED",
+      "state": "pre",
+      "completed": false
+     }
+    },
+    "competitions": [
+     {
+      "competitors": [
+       {
+        "homeAway": "home",
+        "winner": false,
+        "score": "0",
+        "team": {
+         "id": "18986",
+         "abbreviation": "NSH",
+         "displayName": "Nashville SC"
+        }
+       },
+       {
+        "homeAway": "away",
+        "winner": false,
+        "score": "0",
+        "team": {
+         "id": "17606",
+         "abbreviation": "NYC",
+         "displayName": "New York City FC"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401932546",
+    "date": "2027-02-21T03:00Z",
+    "season": {
+     "year": 2027,
+     "type": 14628,
+     "slug": "sprint-season"
+    },
+    "status": {
+     "displayClock": "0'",
+     "type": {
+      "name": "STATUS_SCHEDULED",
+      "state": "pre",
+      "completed": false
+     }
+    },
+    "competitions": [
+     {
+      "competitors": [
+       {
+        "homeAway": "home",
+        "winner": false,
+        "score": "0",
+        "team": {
+         "id": "187",
+         "abbreviation": "LA",
+         "displayName": "LA Galaxy"
+        }
+       },
+       {
+        "homeAway": "away",
+        "winner": false,
+        "score": "0",
+        "team": {
+         "id": "21812",
+         "abbreviation": "STL",
+         "displayName": "St. Louis CITY SC"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401932545",
+    "date": "2027-02-21T18:00Z",
+    "season": {
+     "year": 2027,
+     "type": 14628,
+     "slug": "sprint-season"
+    },
+    "status": {
+     "displayClock": "0'",
+     "type": {
+      "name": "STATUS_SCHEDULED",
+      "state": "pre",
+      "completed": false
+     }
+    },
+    "competitions": [
+     {
+      "competitors": [
+       {
+        "homeAway": "home",
+        "winner": false,
+        "score": "0",
+        "team": {
+         "id": "193",
+         "abbreviation": "DC",
+         "displayName": "D.C. United"
+        }
+       },
+       {
+        "homeAway": "away",
+        "winner": false,
+        "score": "0",
+        "team": {
+         "id": "190",
+         "abbreviation": "RBNY",
+         "displayName": "Red Bull New York"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401932542",
+    "date": "2027-02-22T00:00Z",
+    "season": {
+     "year": 2027,
+     "type": 14628,
+     "slug": "sprint-season"
+    },
+    "status": {
+     "displayClock": "0'",
+     "type": {
+      "name": "STATUS_SCHEDULED",
+      "state": "pre",
+      "completed": false
+     }
+    },
+    "competitions": [
+     {
+      "competitors": [
+       {
+        "homeAway": "home",
+        "winner": false,
+        "score": "0",
+        "team": {
+         "id": "18966",
+         "abbreviation": "LAFC",
+         "displayName": "LAFC"
+        }
+       },
+       {
+        "homeAway": "away",
+        "winner": false,
+        "score": "0",
+        "team": {
+         "id": "22529",
+         "abbreviation": "SD",
+         "displayName": "San Diego FC"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}
