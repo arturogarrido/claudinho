@@ -161,6 +161,10 @@ describe('property: a human label carries nothing invisible and no emoji', () =>
     for (const typed of [`${whole}c`, `LA${' '.repeat(99)}FC`, `LA${' '.repeat(4000)}FC`, `LA${' '.repeat(5000)}FC`, `LA${'\u200b'.repeat(5000)}FC`, `${'\u200b'.repeat(4093)}Vancouver FC`, '\u6771'.repeat(51), `LA${'\t'.repeat(99)}FC`, `LA${' '.repeat(95)}FC\u{1f1f2}\u{1f1fd}`]) {
       expect(typedTeam(typed), JSON.stringify(typed.slice(0, 8))).toBe('');
     }
+    // A letter or a digit the label drops with the mark on it leaves another name (`Len` is a part of Alajuelense): refused.
+    for (const typed of [`Leo${'\u0301'.repeat(9)}n`, 'A\u20e3US', `AUS${' '.repeat(37)}tra\u20e3l\u20e3ia`, '0\u20e34 Schalke', 'Schalke 04\ufe0f\u20e3']) expect(typedTeam(typed), typed).toBe('');
+    // What is no letter of it still goes: an emoji, an invisible character, a flag.
+    for (const typed of ['Leo\u0301n \u26bd', 'Le\u200bo\u0301n', '\u{1f1f2}\u{1f1fd} Le\u00f3n\t']) expect(typedTeam(typed), typed).toBe('Le\u00f3n');
     for (const nothing of ['', '   ', '\u200b', '\u26bd', undefined, null, 7, {}]) expect(typedTeam(nothing)).toBe('');
     // Asked as a question (a tool's argument): the same spaces aside, and nothing else to repair, at an end either.
     for (const typed of [whole, `${' '.repeat(5000)}${whole}${' '.repeat(5000)}`]) expect(isTypedTeam(typed)).toBe(true);

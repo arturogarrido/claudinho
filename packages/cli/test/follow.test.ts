@@ -309,6 +309,32 @@ describe('the pin', () => {
     expect(existsSync(configFile)).toBe(false);
   });
 
+  it('a letter that a label drops with the mark on it is never lost: the World Cup reads it, a club competition refuses the name', async () => {
+    const LEON: Side = { id: '228', abbr: 'LEO', name: 'Le\u00f3n' };
+    const ALA: Side = { id: '2209', abbr: 'ALA', name: 'Alajuelense' };
+    const cup = () => feed('concacaf.champions', {
+      events: [{ id: '73', date: '2026-10-14T02:00:00Z', home: ALA, away: AMERICA }],
+      standings: NO_TABLE,
+      season: { year: 2026, displayName: '2026 Concacaf Champions Cup', startDate: '2026-02-01T05:00Z', endDate: '2026-12-31T04:59Z' },
+      listed: [LEON, ALA].map((s) => ({ id: s.id!, abbreviation: s.abbr, displayName: s.name })),
+    }).adapter;
+    for (const typed of [`Leo${'\u0301'.repeat(9)}n`, `${' '.repeat(40)}Leo${'\u0301'.repeat(9)}n`]) {
+      await expect(cmdFollow('concacaf-champions-cup', { team: typed }, ctxOf(cup()))).rejects.toThrow();
+      expect(existsSync(configFile)).toBe(false);
+      process.env.CLAUDINHO_TEAM = typed;
+      const inCup = () => ctxOf(cup(), { competition: 'concacaf-champions-cup' });
+      await expect(cmdNext(undefined, inCup())).rejects.toThrow(/CLAUDINHO_TEAM names no team/);
+      await expect(cmdMarkets('next', undefined, inCup())).rejects.toThrow(/CLAUDINHO_TEAM names no team/);
+      delete process.env.CLAUDINHO_TEAM;
+    }
+    await cmdFollow('world-cup', { team: 'A\u20e3US' }, ctxOf());
+    expect(read().team).toMatchObject({ code: 'AUS' });
+    process.env.CLAUDINHO_TEAM = 'A\u20e3US';
+    writes = [];
+    await cmdNext(undefined, ctxOf(feed('fifa.world', {}).adapter, { competition: 'world-cup', json: true }));
+    expect(JSON.parse(text())).toMatchObject({ team: 'AUS' });
+  });
+
   it('`follow world-cup --team Mexico` stores { code, name } with no id, offline', async () => {
     let fetched = 0;
     const adapter: ProviderAdapter = {

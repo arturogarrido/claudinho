@@ -38,6 +38,8 @@ const adapter: ProviderAdapter = {
   },
 };
 
+const worldCup: ProviderAdapter = { ...adapter, competition: 'fifa.world', fetchByDate: async () => whole([]), fetchWindow: async () => whole([]) };
+
 let tmp: string;
 const ENV = ['XDG_CONFIG_HOME', 'CLAUDINHO_COMPETITION', 'CLAUDINHO_TEAM'] as const;
 const saved: Record<string, string | undefined> = {};
@@ -74,5 +76,15 @@ describe('the server CLAUDINHO_TEAM', () => {
     process.env.CLAUDINHO_TEAM = '\u200B';
     // Named as such (0.11 2.5b round 2): the server's value names no team; never "none pinned", never the pin.
     await expect(toolGetNextFixture({ adapter, now: NOW })).rejects.toThrow(/CLAUDINHO_TEAM names no team/);
+  });
+
+  it('a letter that a label drops with the mark on it is never lost: a club is refused, a nation is read by every letter', async () => {
+    process.env.CLAUDINHO_TEAM = 'Ars\u20e3enal';
+    await expect(toolGetNextFixture({ adapter, now: NOW })).rejects.toThrow(/CLAUDINHO_TEAM names no team/);
+    for (const typed of ['A\u20e3US', `AUS${' '.repeat(37)}tra\u20e3l\u20e3ia`, '  aus  ']) {
+      process.env.CLAUDINHO_TEAM = typed;
+      const r = await toolGetNextFixture({ competition: 'world-cup', adapter: worldCup, now: new Date('2026-06-09T12:00:00Z') });
+      expect((r.data as { fixture: { home: { code: string }; away: { code: string } } }).fixture, typed).toMatchObject({ id: '760421' });
+    }
   });
 });

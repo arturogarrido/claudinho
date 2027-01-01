@@ -8,6 +8,7 @@ import { EspnAdapter } from '../src/adapters/espn';
 import { getLiveMatches, getMatchById, getMatchesForDate, getNextFixtureForTeam } from '../src/live';
 import { resolveClub, rosterFor } from '../src/teams';
 import type { Match, Team } from '../src/types';
+import { verdictNotice } from '../src/verdict';
 import { namedFeed } from './named-feed';
 
 const STATS = ['gamesPlayed', 'wins', 'ties', 'losses', 'pointsFor', 'pointsAgainst', 'pointDifferential', 'points', 'rank'];
@@ -194,8 +195,12 @@ describe('review round 1 (coder): the selection predicate, the World Cup name ar
     // Said back whole, as long as a team's name can be.
     const long = `Narnia ${'y'.repeat(93)}`;
     expect(nationArg(long)).toEqual({ answer: { degraded: false, query: long, unknownTeam: true, rosterEvidence: 'bundle' } });
-    // Wider than a name can be: nothing is said of the part that fits, which can be a nation's whole name.
-    expect(nationArg(`Mexico${' '.repeat(94)}1`)).toEqual({ answer: { degraded: false, unknownTeam: true, rosterEvidence: 'bundle' } });
+    // Wider than a name can be: its start, said as a start, since it can be a nation's whole name; the sentence keeps a name.
+    const wide = nationArg(`Mexico${' '.repeat(94)}1`);
+    expect(wide).toEqual({ answer: { degraded: false, query: 'Mexico\u2026', unknownTeam: true, rosterEvidence: 'bundle' } });
+    expect('answer' in wide && verdictNotice(wide.answer, 'en')).toBe("No team called Mexico\u2026 among the World Cup's nations.");
+    // Every letter typed is read, one that a label would drop too.
+    expect(nationArg('A\u20e3US')).toEqual({ code: 'AUS' });
     expect(nationArg('Narnia')).toEqual({ answer: { degraded: false, query: 'Narnia', unknownTeam: true, rosterEvidence: 'bundle' } });
   });
 
