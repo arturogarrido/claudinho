@@ -732,17 +732,18 @@ export interface NextFixtureResult {
   /**
    * The roster the competition has holds no team by that name (a replacement
    * verdict): off the bundle the table and the team lists read whole, one of
-   * them naming somebody, and a whole read of the span; on the World Cup the bundled nations (`nationArg`).
+   * them naming somebody of this edition (the latest season's list), and a whole read of the span; on the World Cup the bundled nations (`nationArg`).
    */
   unknownTeam?: true;
   /** What `unknownTeam` rests on, which its sentence names (see `VerdictSource.rosterEvidence`). */
   rosterEvidence?: 'table' | 'bundle';
   /**
    * Off the bundle: the roster is not known whole (a table or a team list
-   * missing or partial, nobody in either, a team with no id in a table or a
-   * fixture, or no answer), and the query matched no club, or only one with no
+   * missing or partial, nobody in them for this season, a team with no id in a
+   * table or a fixture, a fixture and the roster disagreeing about a team, or
+   * no answer), and the query matched no club, or only one with no
    * id, or only by a code or a fuzzy name that the unknown rest may share. (No
-   * table, and lists read whole that hold nobody: a query that matched no club
+   * table, and lists read whole: a query that matched no club
    * answers the horizon, or `partial` when the span was not read whole.) A replacement verdict, not an outage: the provider
    * answered.
    */
@@ -850,10 +851,10 @@ function canBeNext(m: Match, now: Date): boolean {
  *      `rosterIncomplete`, whatever the second look would find. Then:
  *      `ambiguous` is the candidates and no fixture; `unknown` is a
  *      replacement verdict; `unresolved` with a table asked for (the table or
- *      a list not read whole, both empty, or a row with no id) is the
+ *      a list not read whole, nobody in them for this season, or a row with no id) is the
  *      `rosterIncomplete` verdict, and with no table it is the same verdict
  *      when the query matched a club the read cannot identify, or cannot show
- *      to be the only one (the lists hold nobody), or a list was not read
+ *      to be the only one (the lists hold nobody of this season), or a list was not read
  *      whole, else a club the read decides about, like a known one;
  *   4. the fixture: the club's earliest by kickoff that is not finished,
  *      cancelled or postponed (in play included, with its score), nor still

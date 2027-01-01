@@ -225,14 +225,15 @@ function sameLabels(a: Team, b: Team): boolean {
 
 /**
  * Whether the roster contradicts a fixture's side: it holds the side's id under
- * another code or name (the case and the accents of a name aside), or does not
- * hold it and gives the name to another id. Nothing says which of the two is
- * right, so nothing is answered from either. The provider was never seen to do it.
+ * another code or name, to the letter (a fixture that names a team with no id
+ * is found by its literal name), or does not hold it and gives the name to
+ * another id. Nothing says which of the two is right, so nothing is answered
+ * from either. The provider was never seen to do it.
  */
 export function contradicted(side: Team, roster: readonly Team[]): boolean {
   if (side.id === undefined) return false;
   const own = roster.filter((t) => t.id === side.id);
-  if (own.length > 0) return own.some((t) => t.code !== side.code || norm(t.name) !== norm(side.name));
+  if (own.length > 0) return own.some((t) => !sameLabels(t, side));
   return roster.some((t) => t.id !== undefined && norm(t.name) === norm(side.name));
 }
 
@@ -331,7 +332,7 @@ export type ClubResolution =
  * exact code (any case), exact name (normalized), then the name by prefix or
  * substring for a query of 3+ letters. One hit with an id resolves (one hit
  * by CODE or by a FUZZY name only when what proves it unique was read whole
- * and names somebody: the table, and any team list that was asked for; in a
+ * and names somebody of this edition (`Roster.current`): the table, and any team list that was asked for; in a
  * competition with no table, the lists. It is `unproven` otherwise; an exact
  * name resolves anyway); two
  * or more are `ambiguous` (never a silent pick); none is `unknown` only when
