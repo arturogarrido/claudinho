@@ -263,7 +263,7 @@ const verdictOut = {
     .literal(true)
     .optional()
     .describe(
-      "Present (true) when the competition's full roster is not known (a table or a team list not read whole, nobody in them yet for this season, or the provider names or codes the matched team differently in a match and in its roster) and the name could not be resolved without it (no match, only by a code or a partial name, or only a team the provider lists with no id; in a competition with no table whose lists were read whole, a name with no match answers horizon instead, or partial when the fixtures were not read whole); not an outage: ask with the full name if you gave a code or a part of it",
+      "Present (true) when the competition's full roster is not known (a table or a team list not read whole, nobody in them yet for this season, or a match and the roster disagree about the matched team's id, code or name) and the name could not be resolved without it (no match, only by a code or a partial name, or only a team the provider lists with no id; in a competition with no table whose lists were read whole, a name with no match answers horizon instead, or partial when the fixtures were not read whole); not an outage: ask with the full name if you gave a code or a part of it",
     ),
   betweenEditions: z
     .object({ ended: z.string(), label: z.string().optional() })
