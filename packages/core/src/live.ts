@@ -26,7 +26,7 @@ import { loadBracketTopology } from './bracket/topology';
 import type { BracketResult, BracketView } from './bracket/types';
 
 import { bracketCapability, bundleApplies, standingsShapeOf, standingsTablesOf, teamKind } from './competition';
-import { resolveClub, rosterFor, teamLists } from './teams';
+import { contradicted, resolveClub, rosterFor, teamLists } from './teams';
 import { takeBounded } from './trust/bounded';
 import { LEAGUE_TABLE_KEY } from './trust/espn';
 import { agreedSeason } from './trust/season';
@@ -731,18 +731,21 @@ export interface NextFixtureResult {
   candidates?: Team[];
   /**
    * The roster the competition has holds no team by that name (a replacement
-   * verdict): off the bundle the table and the team lists read whole and a
-   * whole read of the span; on the World Cup the bundled nations (`nationArg`).
+   * verdict): off the bundle the table and the team lists read whole, one of
+   * them naming somebody of this edition (the latest season's list), and a whole read of the span; on the World Cup the bundled nations (`nationArg`).
    */
   unknownTeam?: true;
   /** What `unknownTeam` rests on, which its sentence names (see `VerdictSource.rosterEvidence`). */
   rosterEvidence?: 'table' | 'bundle';
   /**
-   * Off the bundle: the roster could not be read whole (a table or a team list
-   * missing or partial, a team with no id in a table or a fixture, or no
-   * answer), and the query matched no club, or only one with no id, or only by
-   * a code or a fuzzy name that the unread rest may share. A replacement
-   * verdict, not an outage: the provider answered.
+   * Off the bundle: the roster is not known whole (a table or a team list
+   * missing or partial, nobody in them for this season, a team with no id in a
+   * table or a fixture, a fixture and the roster disagreeing about a team, or
+   * no answer), and the query matched no club, or only one with no
+   * id, or only by a code or a fuzzy name that the unknown rest may share. (No
+   * table, and lists read whole: a query that matched no club
+   * answers the horizon, or `partial` when the span was not read whole.) A replacement verdict, not an outage: the provider
+   * answered.
    */
   rosterIncomplete?: true;
   /**
@@ -833,22 +836,26 @@ function canBeNext(m: Match, now: Date): boolean {
 /**
  * `next <club>` off the bundled competition, in this order:
  *   1. the schedule ahead (discovery: one or two month requests; ONE read per
- *      command, reused for the roster of a competition with no table and for
- *      the fixture). Failed: `degraded`, never "no fixture";
+ *      command, reused for the clubs its fixtures name and for the fixture). Failed: `degraded`, never "no fixture";
  *   2. between editions, asked of that read BEFORE any club is resolved: a
  *      fixture of ANY club still to be played means it is not;
  *   3. the roster (`rosterFor`, after discovery: the adapter's shared
  *      standings read serves both) and the resolution (`resolveClub`). Only
- *      when that is `unknown` or `unresolved`, the provider's team lists
+ *      when that is `unknown` or `unresolved`, or `ambiguous` over a roster not
+ *      known whole, the provider's team lists
  *      (`teamLists`: one or two requests) and the resolution ONCE more, over
  *      the table's teams, then the lists', then the fixtures': a team can be in
- *      the competition and in neither its table nor its fixtures ahead. Then:
+ *      the competition and in neither its table nor its fixtures ahead. A
+ *      fixture's team the first look matched and could not prove, which the
+ *      table or the lists contradict (`contradicted`), ends it before: that is
+ *      `rosterIncomplete`, whatever the second look would find. Then:
  *      `ambiguous` is the candidates and no fixture; `unknown` is a
  *      replacement verdict; `unresolved` with a table asked for (the table or
- *      a list not read whole, or a row with no id) is the `rosterIncomplete`
- *      verdict, and with no table it is the same verdict when the query
- *      matched a club the read cannot identify or a list was not read whole,
- *      else a club the read decides about, like a known one;
+ *      a list not read whole, nobody in them for this season, or a row with no id) is the
+ *      `rosterIncomplete` verdict, and with no table it is the same verdict
+ *      when the query matched a club the read cannot identify, or cannot show
+ *      to be the only one (the lists hold nobody of this season), or a list was not read
+ *      whole, else a club the read decides about, like a known one;
  *   4. the fixture: the club's earliest by kickoff that is not finished,
  *      cancelled or postponed (in play included, with its score), nor still
  *      scheduled hours after its kickoff (`canBeNext`), selected by
@@ -874,12 +881,18 @@ async function nextOffBundle(adapter: ProviderAdapter, asked: string, now: Date)
   const roster = await rosterFor(adapter);
   let resolution = resolveClub(query, roster, discovery.fixtures);
   let listsWhole = true;
-  if (resolution.outcome === 'unknown' || resolution.outcome === 'unresolved') {
+  const unproven = 'unproven' in resolution ? (resolution.unproven ?? []) : [];
+  if (resolution.outcome === 'unknown' || resolution.outcome === 'unresolved' || unproven.length > 0) {
     const lists = await teamLists(adapter, discovery);
     listsWhole = lists.complete;
+    const teams = [...roster.teams, ...lists.teams];
+    // Asked of the teams a FIXTURE names, never of a table's own copy, which the lists may spell another way.
+    if (unproven.some((team) => !roster.teams.includes(team) && contradicted(team, teams))) {
+      return { ...read, rosterIncomplete: true };
+    }
     resolution = resolveClub(
       query,
-      { ...roster, teams: [...roster.teams, ...lists.teams], complete: roster.complete && listsWhole, listsWhole },
+      { ...roster, teams, complete: roster.complete && listsWhole, listsWhole, current: roster.teams.length > 0 || lists.current },
       discovery.fixtures,
     );
   }
@@ -897,12 +910,13 @@ async function nextOffBundle(adapter: ProviderAdapter, asked: string, now: Date)
     return { ...read, unknownTeam: true, rosterEvidence: 'table' };
   }
   if (resolution.outcome === 'unresolved' && roster.tableAsked) {
-    // Not knowing is not "no such team": the roster could not be read whole.
+    // Not knowing is not "no such team": the roster is not known whole.
     // Nor is it an outage: the provider answered (its own verdict).
     return { ...read, rosterIncomplete: true };
   }
-  if (resolution.outcome === 'unresolved' && (resolution.idless.length > 0 || !listsWhole)) {
-    // No table, and the club was found with no id, or a list that could name it
+  if (resolution.outcome === 'unresolved' && (resolution.unproven || resolution.idless.length > 0 || !listsWhole)) {
+    // No table, and a club was matched that is not known to be the only one (the
+    // lists hold nobody), or was found with no id, or a list that could name it
     // was not read whole: "no fixture within the span" would be said of a team
     // nobody has identified. Not an outage either, as above.
     return { ...read, rosterIncomplete: true };

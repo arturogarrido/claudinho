@@ -180,7 +180,7 @@ describe('a command that repeats what was typed says the home folder as `~`', ()
     for (const sentence of [
       `next: Next up for ${X}`, 'match: Not found between', `match: No match with id ${X} was read`,
       ...['next', 'follow'].flatMap((command) => [
-        `The competition's roster could not be read whole, so ${X} could not`, `No team called ${X}`, `No fixture for ${X} was read`, `No fixture for ${X} within the next 14 days`,
+        `The competition's full roster is not known, so ${X} could not`, `No team called ${X}`, `No fixture for ${X} was read`, `No fixture for ${X} within the next 14 days`,
       ].map((said) => `${command}: ${said}`)),
     ]) expect([...seen].some((line) => line.startsWith(sentence)), `${sentence} in ${[...seen].join('\n')}`).toBe(true);
     process.env.CLAUDINHO_SOURCE = typed;

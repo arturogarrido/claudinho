@@ -131,7 +131,7 @@ describe("follow --team resolves a club against the adapter clock's span", () =>
   });
 
   it("a club the competition knows only from its schedule ahead (no table) is pinned from the adapter clock's span", async () => {
-    // The Concacaf Champions Cup has no table: the schedule ahead is the only roster, so the span decides.
+    // The Concacaf Champions Cup has no table: a club named exactly is found in the schedule ahead, so the span decides.
     const fetchImpl = namedFeed(async (input: unknown) => {
       const url = String(input);
       if (url.includes('/standings')) return json({ name: 'Concacaf Champions Cup', season: { year: 2026 }, seasons: [{ year: 2016 }] });

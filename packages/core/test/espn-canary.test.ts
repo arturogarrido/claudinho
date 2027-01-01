@@ -196,7 +196,7 @@ describe('a healthy feed', () => {
   });
 });
 
-describe('the team list question: what `next` and `follow --team` ask after a miss, off the bundle', () => {
+describe('the team list question: what `next` and `follow --team` ask for a name not settled, off the bundle', () => {
   const row = (r: { rows: Array<{ request: string; verdict: string; detail: string }> }) => r.rows.find((x) => x.request === 'teams');
   const withList = (body: (url: string) => Response): Handler =>
     Object.assign((url: string) => (isList(url) ? body(url) : healthy(url)), { ownLists: true as const });

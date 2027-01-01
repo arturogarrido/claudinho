@@ -145,8 +145,8 @@ export function lookupTeam(query: string, fixtures: Match[] = allFixtures()): Te
 /**
  * A competition's roster and what the reads it came from can PROVE. Off the
  * bundled competition there is no static roster: the clubs are whoever the
- * provider's tables hold (`rosterFor`) and, once a name was not settled by them
- * and the fixtures ahead, whoever its team lists hold too (`teamLists`, joined
+ * provider's tables hold (`rosterFor`) and, when they and the fixtures ahead do
+ * not settle a name, whoever its team lists hold too (`teamLists`, joined
  * by `next`: `listsWhole` is then stated).
  */
 export interface Roster {
@@ -178,6 +178,13 @@ export interface Roster {
    * or by a part of a name is not known to be the only one.
    */
   listsWhole?: boolean;
+  /**
+   * Whether the table, or the list of the latest season, names somebody, once
+   * the lists were read; absent before, when `teams` says it. False with
+   * `teams` in it: they are all a past edition's, and prove nothing about who
+   * is in this one.
+   */
+  current?: boolean;
 }
 
 /**
@@ -216,12 +223,28 @@ function sameLabels(a: Team, b: Team): boolean {
   return a.id === b.id && a.code === b.code && a.name === b.name;
 }
 
+/**
+ * Whether the roster contradicts a fixture's side: it holds the side's id under
+ * another code or name, to the letter (a fixture that names a team with no id
+ * is found by its literal name), or does not hold it and gives the name to
+ * another id. Nothing says which of the two is right, so nothing is answered
+ * from either. The provider was never seen to do it.
+ */
+export function contradicted(side: Team, roster: readonly Team[]): boolean {
+  if (side.id === undefined) return false;
+  const own = roster.filter((t) => t.id === side.id);
+  if (own.length > 0) return own.some((t) => !sameLabels(t, side));
+  return roster.some((t) => t.id !== undefined && norm(t.name) === norm(side.name));
+}
+
 /** The provider's team lists of a competition, as one (see {@link teamLists}). */
 export interface TeamLists {
   /** The lists' teams, the default list's first; a team two lists name differently is here under both names. */
   teams: Team[];
   /** True only when every list asked for was read whole. */
   complete: boolean;
+  /** Whether the list of the latest season asked for (the default one, when no season was stated) names somebody. */
+  current: boolean;
 }
 
 /**
@@ -240,7 +263,7 @@ export async function teamLists(
   adapter: ProviderAdapter,
   ahead: Pick<ScheduleAheadResult, 'seasons'>,
 ): Promise<TeamLists> {
-  if (!adapter.fetchTeams) return { teams: [], complete: false };
+  if (!adapter.fetchTeams) return { teams: [], complete: false, current: false };
   const years = (ahead.seasons ?? []).map((season) => season.year);
   const asks = years.length > 0 ? [undefined, Math.max(...years)] : [undefined];
   const settled = await Promise.allSettled(
@@ -248,6 +271,8 @@ export async function teamLists(
   );
   const teams: Team[] = [];
   let complete = true;
+  const latest = settled.at(-1);
+  const current = latest?.status === 'fulfilled' && latest.value.some((team) => team.id !== undefined);
   for (const read of settled) {
     if (read.status === 'rejected') {
       complete = false;
@@ -261,13 +286,18 @@ export async function teamLists(
       else if (!teams.some((t) => sameLabels(t, team))) teams.push(team);
     }
   }
-  return { teams, complete };
+  return { teams, complete, current };
 }
 
 /** What a club query resolves to (see {@link resolveClub}). */
 export type ClubResolution =
   | { outcome: 'resolved'; team: Team }
-  | { outcome: 'ambiguous'; candidates: Team[] }
+  | {
+      outcome: 'ambiguous';
+      candidates: Team[];
+      /** The same teams, when another may fit too: found by a code or a part of a name, over a roster not known whole. */
+      unproven?: Team[];
+    }
   | { outcome: 'unknown' }
   | {
       outcome: 'unresolved';
@@ -276,6 +306,12 @@ export type ClubResolution =
        * resolved by identity). Empty when it matched nothing.
        */
       idless: Team[];
+      /**
+       * The team the query matched, only by its code or a part of its name,
+       * with no proof that nothing else fits. Absent when it matched nothing,
+       * or matched an exact name whose team has no id.
+       */
+      unproven?: Team[];
     };
 
 /**
@@ -295,10 +331,10 @@ export type ClubResolution =
  * never be the answer: identity needs an id. Precedence as {@link lookupTeam}, with no alias table for clubs:
  * exact code (any case), exact name (normalized), then the name by prefix or
  * substring for a query of 3+ letters. One hit with an id resolves (one hit
- * by CODE or by a FUZZY name only when the roster was read whole and names
- * somebody, or no table exists, and when no team list that was asked for is
- * missing or partial: it is not known to be unique otherwise; an exact name
- * resolves anyway); two
+ * by CODE or by a FUZZY name only when what proves it unique was read whole
+ * and names somebody of this edition (`Roster.current`): the table, and any team list that was asked for; in a
+ * competition with no table, the lists. It is `unproven` otherwise; an exact
+ * name resolves anyway); two
  * or more are `ambiguous` (never a silent pick); none is `unknown` only when
  * the roster can prove it (`complete`, with somebody in it), and
  * `unresolved` otherwise.
@@ -332,24 +368,29 @@ export function resolveClub(query: string, roster: Roster, schedule: readonly Ma
   }
   // One hit per club: the first of its copies that matched.
   hits = hits.filter((t, i) => t.id === undefined || hits.findIndex((o) => o.id === t.id) === i);
-  if (hits.length > 1) return { outcome: 'ambiguous', candidates: hits };
-  const hit = hits[0];
   // A code is shared by real clubs (two Libertadores clubs are both `CAR`),
   // and a fuzzy name by clubs whose names share a word, so ONE hit by code or
   // by a fuzzy name proves it unique only against a roster that was read
   // whole: with a table asked for and not read whole, the other club may be
   // the row that was refused, or a club with no match in the span. Not
   // knowing is not a pick. An EXACT name is specific enough to answer. The
-  // same holds of a team list that was asked for and not read whole, table or
-  // none. (With no table and no list asked for, a code or name the schedule
-  // holds once is answered: the lists are read only after a miss.)
+  // same holds of a team list that was asked for and not read whole. With no
+  // table the lists are the roster: until they were read whole, the schedule
+  // alone holds the hit, and it proves nothing about who is not in it.
   // A roster with NOBODY in it, however whole (a season whose table and list
   // are not served yet), proves nothing either way: not that a hit is the only
-  // one, nor that a name is no team's.
-  const complete = roster.complete && roster.teams.length > 0;
-  const unproven = (roster.tableAsked && !complete) || roster.listsWhole === false;
-  if (hit && !byExactName && unproven) {
-    return { outcome: 'unresolved', idless: hit.id === undefined ? [hit] : [] };
+  // one, nor that a name is no team's. Nor does one that holds a past edition's
+  // teams alone.
+  const somebody = roster.current ?? roster.teams.length > 0;
+  const complete = roster.complete && somebody;
+  // (`complete` already asks the lists, when they were read: see `Roster`.)
+  const unique = roster.tableAsked ? complete : roster.listsWhole === true && somebody;
+  const proven = byExactName || unique;
+  // Two or more are a question whatever is unread; a third club, or the one whose exact code it is, can be in the lists.
+  if (hits.length > 1) return { outcome: 'ambiguous', candidates: hits, ...(proven ? {} : { unproven: hits }) };
+  const hit = hits[0];
+  if (hit && !proven) {
+    return { outcome: 'unresolved', idless: hit.id === undefined ? [hit] : [], unproven: hits };
   }
   if (hit?.id !== undefined) return { outcome: 'resolved', team: hit };
   if (hit) return { outcome: 'unresolved', idless: [hit] };
