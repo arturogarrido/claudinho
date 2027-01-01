@@ -289,6 +289,9 @@ describe('the pin', () => {
     await cmdNext(padded, ctxOf(vancouvers));
     expect(text()).toContain('"Vancouver" is ambiguous');
     expect(text()).not.toMatch(/\bVan\b/);
+    const nobody = `${' '.repeat(97)}Narnia`;
+    await expect(cmdFollow('concacaf-champions-cup', { team: nobody }, ctxOf(vancouvers))).rejects.toThrow(/\bNarnia\b/);
+    await expect(cmdFollow('world-cup', { team: nobody }, ctxOf())).rejects.toThrow(/\bNarnia\b/);
     // A name nobody has is said back whole: cut, the sentence would deny a club that is there.
     await expect(cmdFollow('concacaf-champions-cup', { team: NORTE.name }, ctxOf(cup([PLAIN])))).rejects.toThrow(NORTE.name);
   });
