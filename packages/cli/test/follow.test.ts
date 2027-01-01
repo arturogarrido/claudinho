@@ -193,6 +193,18 @@ describe('the pin', () => {
     expect(read()).toEqual({ version: 1, competition: 'concacaf.champions', team: { id: 'espn:9727', code: 'VAN', name: 'Vancouver Whitecaps' } });
   });
 
+  it('with no table, a code that is a part of the one club ahead saves the club whose code it is, not the one ahead', async () => {
+    // The 2027 Champions Cup: FC Dallas's code is a part of Guadalajara, which plays two weeks before it.
+    const { adapter } = feed('concacaf.champions', {
+      events: [{ id: '53', date: '2026-10-14T02:00:00Z', home: { id: '858', abbr: 'SAP', name: 'Saprissa' }, away: { id: '219', abbr: 'GDL', name: 'Guadalajara' } }],
+      standings: NO_TABLE,
+      season: { year: 2026, displayName: '2026 Concacaf Champions Cup', startDate: '2026-02-01T05:00Z', endDate: '2026-12-31T04:59Z' },
+      listed: [{ id: '219', abbreviation: 'GDL', displayName: 'Guadalajara' }, { id: '185', abbreviation: 'DAL', displayName: 'FC Dallas' }],
+    });
+    await cmdFollow('concacaf-champions-cup', { team: 'DAL' }, ctxOf(adapter));
+    expect(read()).toEqual({ version: 1, competition: 'concacaf.champions', team: { id: 'espn:185', code: 'DAL', name: 'FC Dallas' } });
+  });
+
   it('a club in the fixtures but not in the complete table is stored, as `next` resolves an exact name', async () => {
     const { adapter } = feed('eng.1', { events: [{ id: '43', date: '2026-10-13T14:00:00Z', home: { id: '350', abbr: 'NFO', name: 'Nottingham Forest' }, away: CHE }] });
     await cmdFollow('premier-league', { team: 'Nottingham Forest' }, ctxOf(adapter));

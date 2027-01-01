@@ -254,14 +254,14 @@ describe('the roster and the resolver (0.11 2.1c)', () => {
     const fixture = { id: '9', kickoff: '2026-10-12T19:00Z', home: T({ id: '21', abbr: 'UCH', name: 'Universidad de Chile' }), away: T(ARS) };
     // No table, and no list read yet: the one club ahead is not known to be the only one.
     for (const q of ['universidad', 'uch']) {
-      expect(resolveClub(q, noTable, [fixture as never]), q).toMatchObject({ outcome: 'unresolved', idless: [], unproven: { id: 'espn:21' } });
+      expect(resolveClub(q, noTable, [fixture as never]), q).toMatchObject({ outcome: 'unresolved', idless: [], unproven: [{ id: 'espn:21' }] });
     }
     expect(resolveClub('Universidad de Chile', noTable, [fixture as never])).toMatchObject({ outcome: 'resolved', team: { id: 'espn:21' } });
     // The lists prove it there: read whole, with somebody in them. One missing, or empty, proves nothing.
     const listed = { ...noTable, teams: [T(ARS)], listsWhole: true };
     expect(resolveClub('uch', listed, [fixture as never])).toMatchObject({ outcome: 'resolved', team: { id: 'espn:21' } });
     expect(resolveClub('uch', { ...listed, listsWhole: false }, [fixture as never]).outcome).toBe('unresolved');
-    expect(resolveClub('uch', { ...listed, teams: [] }, [fixture as never])).toMatchObject({ outcome: 'unresolved', unproven: { id: 'espn:21' } });
+    expect(resolveClub('uch', { ...listed, teams: [] }, [fixture as never])).toMatchObject({ outcome: 'unresolved', unproven: [{ id: 'espn:21' }] });
     // A miss matched nobody, and a roster of one team is a roster.
     expect(resolveClub('Everton', noTable, [])).toEqual({ outcome: 'unresolved', idless: [] });
     expect(resolveClub('ars', complete([T(ARS)]), []).outcome).toBe('resolved');
@@ -281,7 +281,7 @@ describe('the roster and the resolver (0.11 2.1c)', () => {
     // A club that lacks an id in the schedule cannot be resolved by identity: unresolved, not unknown.
     const idless = { ...fixture, away: { code: 'EVE', name: 'Everton', flag: '🏳️' } };
     expect(resolveClub('Everton', { teams: [], complete: false, tableAsked: false }, [idless as never]).outcome).toBe('unresolved');
-    expect(resolveClub('Evert', { teams: [], complete: false, tableAsked: false }, [idless as never])).toEqual({ outcome: 'unresolved', idless: [idless.away], unproven: idless.away });
+    expect(resolveClub('Evert', { teams: [], complete: false, tableAsked: false }, [idless as never])).toEqual({ outcome: 'unresolved', idless: [idless.away], unproven: [idless.away] });
   });
 });
 
