@@ -24,8 +24,8 @@ threat model.
    tree nobody is editing.
 3. The inputs as files: the full patch against the base (`git diff <base>...<head>`), the PR body, and a manifest of
    their hashes; the first 12 hex of the manifest's digest name the inputs every verdict line must carry.
-   The PR body states the review's threat model (AGENTS.md "Reviewing PRs"), and every reader's prompt and the
-   runner's brief carry it.
+   The PR body states the review's threat model and the PR's scope (AGENTS.md "Reviewing PRs"), and every reader's
+   prompt and the runner's brief carry both.
 4. The runner on the head (`.claude/agents/claudinho-runner.md`), in its own worktree, under one rule: when the head
    changed code, a test or executable configuration (commands, package contents, workflows, scripts), it installs,
    builds, runs the suite, `bash scripts/gate.sh` and its mutation pass, and whatever the readers could not run; when
@@ -35,9 +35,10 @@ threat model.
 5. Every verdict read from its verdict line by name (`- Verdict: <value> · inputs <12 hex>`), never from a tail, a
    grep of the body or a summary; inputs that do not match the manifest void the verdict.
 6. The triage: one row per (reader, finding), each with a disposition: fix, not a defect (with the proof),
-   deferred (a tracked row the raising reader accepts in writing), or noted (outside the threat model: not a row to
-   fix and not pending, AGENTS.md "Reviewing PRs"). A finding no one reproduced is reproduced first; a noted one is
-   reproduced only on the real host as it ships, and a reproduction there makes it a finding.
+   deferred (a tracked row the raising reader accepts in writing), outside the scope (its own PR or the backlog, never
+   this fix list, AGENTS.md "Reviewing PRs"), or noted (outside the threat model: not a row to fix and not pending,
+   the same section). A finding no one reproduced is reproduced first; a noted one is reproduced only on the real
+   host as it ships, and a reproduction there makes it a finding.
 7. The fix list: a finding with two actions is two rows. A rule a fix introduces names its failure state, the set it
    is about, and the inputs it hands onward.
 8. The fix list checked against the standing rules (AGENTS.md "Conventions", "Rules and their enforcers", "Change

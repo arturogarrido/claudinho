@@ -283,6 +283,11 @@ Co-Authored-By: Claude Code (Opus 5.5) <noreply@anthropic.com>
   boundary), our own processes racing each other stay in scope (the refresher's lock, the throttle note),
   and a change may widen its model in its description. When fix rounds open a new case of the same kind
   twice, stop and ask whether that kind is in scope before writing another fix.
+- **A review stays inside the scope its description states.** Before round 1 the description says what the PR
+  changes, what blocks it and what it leaves out. A finding outside that scope, such as a defect `main` has too that
+  the PR does not promise to fix, goes to its own PR or to the backlog, never into a fix round, and does not
+  withhold a confirmation. A gap in what the PR promises, or a regression it causes, is inside the scope and is fixed
+  here; only the maintainer moves one outside.
 - **Review follows risk: every PR has a tier.** The PR description states the tier beside the threat
   model. A PR that spans tiers takes the highest. The maintainer may raise or lower a tier.
 - **T0**: prose and agent instructions only ("Validation scope", first bullet); a test that reads only
