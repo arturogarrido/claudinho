@@ -81,6 +81,8 @@ describe('the server CLAUDINHO_TEAM', () => {
   it('a letter that a label drops with the mark on it is never lost: a club is refused, a nation is read by every letter', async () => {
     process.env.CLAUDINHO_TEAM = 'Ars\u20e3enal';
     await expect(toolGetNextFixture({ adapter, now: NOW })).rejects.toThrow(/CLAUDINHO_TEAM names no team/);
+    process.env.CLAUDINHO_TEAM = `Mexico${' '.repeat(95)}1`;
+    await expect(toolGetNextFixture({ competition: 'world-cup', adapter: worldCup, now: NOW })).rejects.toThrow(/CLAUDINHO_TEAM names no team/);
     for (const typed of ['A\u20e3US', `AUS${' '.repeat(37)}tra\u20e3l\u20e3ia`, '  aus  ']) {
       process.env.CLAUDINHO_TEAM = typed;
       const r = await toolGetNextFixture({ competition: 'world-cup', adapter: worldCup, now: new Date('2026-06-09T12:00:00Z') });

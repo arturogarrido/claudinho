@@ -63,7 +63,7 @@ describe('lookupTeam', () => {
   });
 
   it('a name wider than a team\'s own can be is no team, spaces at its ends aside', () => {
-    for (const wide of [`Mex${' '.repeat(95)}ico`, `Mexico${'1'.repeat(95)}`, `S${' '.repeat(5000)}pain`, `Mex${' '.repeat(93)}ico\u{1f1f2}\u{1f1fd}`]) {
+    for (const wide of [`Mex${' '.repeat(95)}ico`, `Mexico${'1'.repeat(95)}`, `S${' '.repeat(5000)}pain`, `Mex${' '.repeat(93)}ico\u{1f1f2}\u{1f1fd}`, `Mex${'\t'.repeat(95)}ico`, `Mex${'\u200b'.repeat(5000)}ico`]) {
       expect(lookupTeam(wide), wide.slice(0, 8)).toMatchObject({ query: wide, team: null, matches: [] });
     }
     for (const padded of [`${' '.repeat(5000)}Mexico${' '.repeat(5000)}`, `Mexico${'1'.repeat(94)}`]) expect(lookupTeam(padded).team?.code).toBe('MEX');
