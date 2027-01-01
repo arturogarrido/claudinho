@@ -97,7 +97,7 @@ export interface VerdictSource {
    * fixtures over discovery's span hold no team by the name asked for. A claim
    * about that evidence, not the competition. Never stated from a roster that
    * is not whole (a refused row, a missing table, a row with no id, a list that
-   * was not read whole), nor from a table and a list with nobody in them: that is not knowing (`rosterIncomplete`).
+   * was not read whole), nor when neither the table nor the latest season's list names anybody: that is not knowing (`rosterIncomplete`).
    */
   readonly unknownTeam?: boolean;
   /**
@@ -109,11 +109,12 @@ export interface VerdictSource {
   readonly rosterEvidence?: 'table' | 'bundle';
   /**
    * The competition's roster is not known whole (a table or a team list
-   * missing or partial, nobody in either, a team with no id in a table or a
-   * fixture, no answer), and the name could not be answered without it: no club
+   * missing or partial, nobody in them for this season, a team with no id in a
+   * table or a fixture, a fixture and the roster naming one team two ways, no
+   * answer), and the name could not be answered without it: no club
    * matched, or only one with no id, or only by a code or a fuzzy name the
    * unknown rest may share. (Where there is no table and the lists were read
-   * whole and hold nobody, a name no club matched has another answer: no
+   * whole, a name no club matched has another answer: no
    * fixture in the span, or none read when the span was not read whole.) Not "no such team", and not an outage.
    */
   readonly rosterIncomplete?: boolean;
