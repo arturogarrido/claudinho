@@ -287,7 +287,7 @@ Co-Authored-By: Claude Code (Opus 5.5) <noreply@anthropic.com>
   changes, what blocks it and what it leaves out. A finding outside that scope, such as a defect `main` has too that
   the PR does not promise to fix, goes to its own PR or to the backlog, never into a fix round, and does not
   withhold a confirmation. A gap in what the PR promises, or a regression it causes, is inside the scope and is fixed
-  here; only the maintainer moves one outside.
+  here. Only the maintainer leaves out a part of the feature or the fix the PR is for, before round 1 or after it.
 - **Review follows risk: every PR has a tier.** The PR description states the tier beside the threat
   model. A PR that spans tiers takes the highest. The maintainer may raise or lower a tier.
 - **T0**: prose and agent instructions only ("Validation scope", first bullet); a test that reads only
