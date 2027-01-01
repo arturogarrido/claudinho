@@ -158,7 +158,7 @@ describe('property: a human label carries nothing invisible and no emoji', () =>
     expect(typedTeam('Ars\u200benal')).toBe('Arsenal'); // repaired, as any label
     expect(typedTeam(`${'A'.repeat(98)}\u{10400}X`)).toBe(`${'A'.repeat(98)}\u{10400}X`);
     // Wider than a name can be, or longer than what is read: nothing, never its start.
-    for (const typed of [`${whole}c`, `LA${' '.repeat(99)}FC`, `LA${' '.repeat(4000)}FC`, `LA${' '.repeat(5000)}FC`, `LA${'\u200b'.repeat(5000)}FC`, `${'\u200b'.repeat(4093)}Vancouver FC`, '\u6771'.repeat(51)]) {
+    for (const typed of [`${whole}c`, `LA${' '.repeat(99)}FC`, `LA${' '.repeat(4000)}FC`, `LA${' '.repeat(5000)}FC`, `LA${'\u200b'.repeat(5000)}FC`, `${'\u200b'.repeat(4093)}Vancouver FC`, '\u6771'.repeat(51), `LA${'\t'.repeat(99)}FC`, `LA${' '.repeat(95)}FC\u{1f1f2}\u{1f1fd}`]) {
       expect(typedTeam(typed), JSON.stringify(typed.slice(0, 8))).toBe('');
     }
     for (const nothing of ['', '   ', '\u200b', '\u26bd', undefined, null, 7, {}]) expect(typedTeam(nothing)).toBe('');

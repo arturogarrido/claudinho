@@ -63,10 +63,14 @@ describe('lookupTeam', () => {
   });
 
   it('a name wider than a team\'s own can be is no team, spaces at its ends aside', () => {
-    for (const wide of [`Mex${' '.repeat(95)}ico`, `Mexico${'1'.repeat(95)}`, `S${' '.repeat(5000)}pain`]) {
+    for (const wide of [`Mex${' '.repeat(95)}ico`, `Mexico${'1'.repeat(95)}`, `S${' '.repeat(5000)}pain`, `Mex${' '.repeat(93)}ico\u{1f1f2}\u{1f1fd}`]) {
       expect(lookupTeam(wide), wide.slice(0, 8)).toMatchObject({ query: wide, team: null, matches: [] });
     }
     for (const padded of [`${' '.repeat(5000)}Mexico${' '.repeat(5000)}`, `Mexico${'1'.repeat(94)}`]) expect(lookupTeam(padded).team?.code).toBe('MEX');
+    // The bound only refuses: every letter is still read, one that a label drops with the mark on it too (`US` is another nation).
+    for (const [typed, code] of [['A\u20e3US', 'AUS'], [`A${'\u0301'.repeat(9)}US`, 'AUS'], ['Austri\u20e3a', 'AUT'], ['M\u20e3E\u20e3X\u20e3', 'MEX'], ['\u{1f1f2}\u{1f1fd} Mexico', 'MEX']]) {
+      expect(lookupTeam(typed!).team?.code, typed).toBe(code);
+    }
   });
 
   it('carries the group and flag on a resolved team', () => {
