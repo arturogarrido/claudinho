@@ -350,7 +350,7 @@ describe('next <team> for a team in no table and no fixture ahead', () => {
     for (const team of parseEspnTeams(CCC_2027, 'concacaf.champions').items) {
       for (const query of [team.code, team.name]) expect((await on('2027-02-03', query)).team?.id, query).toBe(team.id);
     }
-  });
+  }, 30_000); // Some sixty lookups, each parsing the recorded lists: about a second, more on a busy machine.
 
   it('two clubs ahead that fit are not the whole question: the lists name the others, or the one whose code it is', async () => {
     const MARATHON: Side = { id: '7249', abbreviation: 'MAR', displayName: 'Club Deportivo Marath\u00f3n' };
