@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { EspnAdapter } from '../src/adapters/espn';
 import { fetchMeta } from '../src/adapters/meta';
-import { standingsShapeOf, standingsTablesOf } from '../src/kinds';
+import { standingsShapeOf, standingsTablesOf, standingsTournamentsOf } from '../src/kinds';
 import { getNextFixtureForTeam, getStandings } from '../src/live';
 import { tableTitle } from '../src/standings';
 import { type CompetitionEntry, deriveTables, SUPPORTED } from '../src/supported';
@@ -51,7 +51,7 @@ describe('each stage’s tables, as the provider served them', () => {
     expect(tables[1]?.rows.map((r) => r.team.name)).toContain('Nacional');
   });
 
-  it('a stage with one table: the league’s, whatever its name, as before', async () => {
+  it('a stage with one table: the league’s, under its tournament’s name and year, as before', async () => {
     expect(await shown(uruguayTables('apertura-2026'))).toEqual([[['Torneo Apertura 2026 (LEAGUE)', 16]], false, false]);
     expect((await read(uruguayTables('apertura-2026'), 'league')).tables).toHaveLength(1);
   });
@@ -101,17 +101,32 @@ describe('a list that is neither form is never taken for one', () => {
     expect(roster.complete).toBe(false);
   });
 
-  it('one alone that says it is a group, and is not one of the written names, is refused, never the league’s table', async () => {
-    for (const name of [
-      'Group\u200b 1', 'Group 1\u200b', ' Group 1', 'Group\u00a01', 'Group  1', 'GROUP 1', 'Gro\u200bup 1', 'Group 3', 'Group A',
-      '2025 Uruguayan Primera Division Intermedio - Group A', // as ESPN named them from 2023 to 2025
-    ]) {
-      const t = changed('inicial-2027', (x) => {
-        x.children.pop();
-        first(x).name = name;
+  it('one alone is the league’s table only under the name of a tournament the row writes, with its own year', async () => {
+    const named = async (stage: 'apertura-2026' | 'inicial-2027', over: { name?: unknown; season?: unknown; abbreviation?: unknown }) => {
+      const t = changed(stage, (x) => {
+        x.children.splice(1);
+        const { season, ...child } = over;
+        Object.assign(first(x), child);
+        if ('season' in over) Object.assign(first(x).standings, { season });
       });
       const r = await read(t);
-      expect([r.tables, r.degraded], JSON.stringify(name)).toEqual([[], true]);
+      return [r.tables.map((x) => x.group), r.degraded];
+    };
+    expect(await named('apertura-2026', {})).toEqual([['LEAGUE'], false]);
+    expect(await named('apertura-2026', { name: 'Torneo Clausura 2027', season: 2027 })).toEqual([['LEAGUE'], false]);
+    // Half the clubs, under any name that is not a written group's.
+    for (const name of [
+      'Group\u200b 1', 'Group\u00a01', 'Group  1', 'GROUP 1', 'Group 3', 'Group A', 'Grupo 1', `${'2027 Liga AUF Uruguaya'.padEnd(96)}Group 2`,
+      '2025 Uruguayan Primera Division Intermedio - Group A', // as the provider named them from 2023 to 2025
+    ]) {
+      expect(await named('inicial-2027', { name }), JSON.stringify(name)).toEqual([[], true]);
+    }
+    for (const over of [
+      { name: 'Torneo Apertura 2025' }, { name: 'Torneo Apertura' }, { name: 'Torneo Apertura 2026 ' }, { name: 'Torneo Apertura  2026' },
+      { name: 'Torneo Apertura 2026 - Group 1' }, { name: 'Torneo Intermedio 2026' }, { season: '2026' }, { season: undefined },
+      { name: 'Torneo Apertura undefined', season: undefined }, { name: undefined, abbreviation: 'Torneo Apertura 2026' },
+    ]) {
+      expect(await named('apertura-2026', over), JSON.stringify(over)).toEqual([[], true]);
     }
   });
 
@@ -133,13 +148,6 @@ describe('a list that is neither form is never taken for one', () => {
     // Two stages' tables together: no one of them is the league's.
     const two = changed('apertura-2026', (t) => void t.children.push({ ...whole, name: 'Torneo Clausura 2026' }));
     expect((await read(two)).degraded).toBe(true);
-  });
-
-  it('a written name that does not say "group" is a group’s all the same', () => {
-    const t = changed('inicial-2027', (x) => void x.children.pop());
-    first(t).name = 'Serie A';
-    const r = parseEspnStandings(t, 'league', undefined, 'uru.1', { 'Serie A': 'SA', 'Serie B': 'SB' });
-    expect([r.items.map((x) => x.group), r.inventory]).toEqual([['SA'], 'incomplete']);
   });
 
   it('a league that writes no group reads one table and nothing else, a group’s name included', () => {
@@ -169,16 +177,32 @@ describe('the row', () => {
   const row = SUPPORTED.find((e) => e.slug === 'uru.1') as CompetitionEntry;
   const withRow = (over: Record<string, unknown>) => deriveTables([...others, { ...row, ...over } as unknown as CompetitionEntry]);
 
-  it('is a league that writes its two groups', () => {
+  it('is a league that writes its two groups, and the tournaments it plays in one table', () => {
     expect(standingsShapeOf('uru.1')).toBe('league');
     expect(standingsTablesOf('uru.1')).toEqual({ 'Group 1': 'G1', 'Group 2': 'G2' });
+    expect(standingsTournamentsOf('uru.1')).toEqual(['Torneo Apertura', 'Torneo Clausura']);
+    for (const slug of ['eng.1', 'usa.1', 'constructor', undefined]) expect(standingsTournamentsOf(slug), String(slug)).toBeUndefined();
+    const view = withRow({ tournaments: ['Torneo X'] }).standingsTournaments;
+    expect(view).toEqual({ 'uru.1': ['Torneo X'] });
+    expect([Object.isFrozen(view), Object.isFrozen(view['uru.1'])]).toEqual([true, true]);
   });
 
   it('written tables go with a league or a named shape; an empty list, and the key of the league’s own table, are refused', () => {
     expect(() => withRow({})).not.toThrow();
-    expect(() => withRow({ tables: undefined })).not.toThrow();
+    expect(() => withRow({ tables: undefined, tournaments: undefined })).not.toThrow();
+    const none = { tournaments: undefined };
     for (const over of [{ standings: 'groups' }, { standings: 'none' }, { tables: {} }, { tables: { 'Group 1': 'LEAGUE' } }, { standings: 'named', tables: { 'Group 1': 'LEAGUE' } }]) {
+      for (const all of [over, { ...over, ...none }]) expect(() => withRow(all), JSON.stringify(all)).toThrow(/uru\.1/);
+    }
+  });
+
+  it('a league that writes groups writes its tournaments, and nothing else does', () => {
+    for (const over of [
+      { tournaments: undefined }, { tournaments: [] }, { tables: undefined }, { standings: 'named' }, { tournaments: ['Torneo X', 'Torneo X'] },
+      { tournaments: [''] }, { tournaments: ['Torneo\u200b X'] }, { tournaments: ['T'.repeat(56)] }, { tournaments: [7] },
+    ]) {
       expect(() => withRow(over), JSON.stringify(over)).toThrow(/uru\.1/);
     }
+    expect(() => withRow({ tournaments: ['T'.repeat(55)] })).not.toThrow();
   });
 });
