@@ -4,13 +4,19 @@
  * plugin's own kit asks every entry for its shape and for the app's contrast check; this test asks who has one.
  */
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { SUPPORTED } from '../src';
 
-const source = readFileSync(new URL('../../plugin/hooks/team-colors.ts', import.meta.url), 'utf8');
+const file = new URL('../../plugin/hooks/team-colors.ts', import.meta.url);
+const source = readFileSync(file, 'utf8');
 const block = source.slice(source.indexOf('export const TEAM_COLORS'), source.indexOf('export const NATION_IDS'));
 const rows = [...block.matchAll(/^ {2}'espn:(\d+)': \['([0-9a-f]{6})'(?:, '([0-9a-f]{6})')?\], \/\/ (.+)$/gm)];
-const colors = new Map(rows.map(([, id, main, second]) => [id as string, second === undefined ? [main] : [main, second]]));
+/** What the plugin reads: the module's own table, run, never its text (a row in a comment gives nobody a color). */
+const colors = new Map<string, string[]>();
+beforeAll(async () => {
+  const { TEAM_COLORS } = (await import(/* @vite-ignore */ file.href)) as { TEAM_COLORS: Record<string, string[]> };
+  for (const [id, pair] of Object.entries(TEAM_COLORS)) colors.set(id.replace('espn:', ''), pair);
+});
 
 /** Every team of a standings document: its id, and its name. */
 function teamsOf(doc: unknown): Map<string, string> {
@@ -29,8 +35,14 @@ const WITHOUT: Record<string, string[]> = {
 
 describe('the plugin knows the colors of the teams a person can follow', () => {
   it('the table is read whole: a line of it is an entry, a comment or its two ends, and no id is written twice', () => {
-    const lines = block.split('\n').filter((l) => /^ {2}'/.test(l));
-    expect(rows).toHaveLength(lines.length);
+    const lines = block.split('\n');
+    const end = lines.indexOf('}');
+    expect(lines[0]).toMatch(/^export const TEAM_COLORS: .+ = \{$/);
+    const entry = /^ {2}'espn:\d+': \['[0-9a-f]{6}'(?:, '[0-9a-f]{6}')?\], \/\/ .+$/;
+    const body = lines.slice(1, end).filter((l) => !/^ {2}\/\/ /.test(l));
+    expect(body.filter((l) => !entry.test(l))).toEqual([]);
+    expect(rows).toHaveLength(body.length);
+    expect(new Map(rows.map(([, id, ...pair]) => [id, pair.slice(0, 2).filter(Boolean)]))).toEqual(colors);
     expect(colors.size).toBe(rows.length);
   });
 
@@ -40,11 +52,12 @@ describe('the plugin knows the colors of the teams a person can follow', () => {
   });
 
   it('all 30 clubs of MLS are in its recorded tables, and the promoted Uruguayan clubs of 2027 have colors too', () => {
-    expect(teamsOf(read('standings/usa.1.json')).size).toBe(30);
     const { tables } = read('uruguay.json') as { tables: Record<string, unknown> };
     const clubs = new Map(Object.values(tables).flatMap((t) => [...teamsOf(t)]));
-    expect(clubs.size).toBe(19);
+    // The names first: a failure here says which club, not how many.
     expect([...clubs].filter(([id]) => !colors.has(id))).toEqual([]);
+    expect(clubs.size).toBe(19);
+    expect(teamsOf(read('standings/usa.1.json')).size).toBe(30);
   });
 
   // The maintainer approved these pairs from drawings of each (Jan 2, 2027): the main color first.
