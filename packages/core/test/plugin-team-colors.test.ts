@@ -6,6 +6,8 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SUPPORTED } from '../src';
+import { standingsShapeOf } from '../src/kinds';
+import { parseEspnStandings } from '../src/trust';
 
 const file = new URL('../../plugin/hooks/team-colors.ts', import.meta.url);
 // A Windows checkout may write it with CRLF.
@@ -19,15 +21,15 @@ beforeAll(async () => {
   for (const [id, pair] of Object.entries(TEAM_COLORS)) colors.set(id.replace('espn:', ''), pair);
 });
 
-/** Every team of a standings document: its id, and a name of it (the parser takes another where the first is empty). */
-function teamsOf(doc: unknown): Map<string, string> {
-  const out = new Map<string, string>();
-  type Entry = { team: { id: string; displayName?: string; name?: string; shortDisplayName?: string; abbreviation?: string } };
-  const { children } = doc as { children?: { standings?: { entries?: Entry[] } }[] };
-  for (const c of children ?? [])
-    for (const { team: t } of c.standings?.entries ?? [])
-      out.set(t.id, t.displayName || t.name || t.shortDisplayName || t.abbreviation || 'no name');
-  return out;
+/** Every team of a standings document as the product reads it: a pin's id, and the name a person sees. */
+function teamsOf(doc: unknown, slug: string): Map<string, string> {
+  const r = parseEspnStandings(doc, standingsShapeOf(slug), undefined, slug);
+  expect(r.inventory).toBe('complete');
+  expect(r.items.filter((g) => g.partial)).toEqual([]);
+  const teams = new Map(r.items.flatMap((g) => g.rows.map(({ team }) => [String(team.id).replace('espn:', ''), team.name] as const)));
+  // Only a competition written down as having no table may have nobody in it.
+  expect(teams.size > 0).toBe(standingsShapeOf(slug) !== 'none');
+  return teams;
 }
 const read = (path: string): unknown => JSON.parse(readFileSync(new URL(`./fixtures/${path}`, import.meta.url), 'utf8'));
 
@@ -51,17 +53,17 @@ describe('the plugin knows the colors of the teams a person can follow', () => {
   });
 
   it.each(SUPPORTED.map((e) => e.slug))('%s: every team of its recorded tables has colors, the written ones excepted', (slug) => {
-    const without = [...teamsOf(read(`standings/${slug}.json`))].filter(([id]) => !colors.has(id)).map(([id, name]) => `${id} ${name}`);
+    const without = [...teamsOf(read(`standings/${slug}.json`), slug)].filter(([id]) => !colors.has(id)).map(([id, name]) => `${id} ${name}`);
     expect(without.sort()).toEqual([...(WITHOUT[slug] ?? [])].sort());
   });
 
   it('all 30 clubs of MLS are in its recorded tables, and the promoted Uruguayan clubs of 2027 have colors too', () => {
     const { tables } = read('uruguay.json') as { tables: Record<string, unknown> };
-    const clubs = new Map(Object.values(tables).flatMap((t) => [...teamsOf(t)]));
+    const clubs = new Map(Object.values(tables).flatMap((t) => [...teamsOf(t, 'uru.1')]));
     // The names first: a failure here says which club, not how many.
     expect([...clubs].filter(([id]) => !colors.has(id))).toEqual([]);
     expect(clubs.size).toBe(19);
-    expect(teamsOf(read('standings/usa.1.json')).size).toBe(30);
+    expect(teamsOf(read('standings/usa.1.json'), 'usa.1').size).toBe(30);
   });
 
   // The maintainer approved these pairs from drawings of each (Jan 2, 2027): the main color first.
@@ -98,7 +100,7 @@ describe('the plugin knows the colors of the teams a person can follow', () => {
     expect(colors.get(id)).toEqual(pair);
     // The id is the club's in the recorded tables, and the line's comment names it.
     const { tables } = read('uruguay.json') as { tables: Record<string, unknown> };
-    const clubs = new Map([read('standings/usa.1.json'), ...Object.values(tables)].flatMap((t) => [...teamsOf(t)]));
+    const clubs = new Map([...teamsOf(read('standings/usa.1.json'), 'usa.1'), ...Object.values(tables).flatMap((t) => [...teamsOf(t, 'uru.1')])]);
     expect(clubs.get(id)).toBe(name);
     expect(rows.find((r) => r[1] === id)?.[4]).toBe(name);
   });
