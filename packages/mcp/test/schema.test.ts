@@ -11,10 +11,10 @@ describe('MCP input schemas', () => {
     expect(dateArg.safeParse('June 12').success).toBe(false);
   });
 
-  it('groupArg accepts a table key: a group letter, or a key such as A1, A-B, LEAGUE', () => {
+  it('groupArg accepts a table key: a group letter, or a key such as A1, A-B, LEAGUE or EAST', () => {
     // It accepted A to L only, so no agent could ask for a numbered group, a
     // group under a league, or a league's table.
-    for (const key of ['A', 'l', 'Z', 'A1', 'a-b', 'LEAGUE', 'league']) {
+    for (const key of ['A', 'l', 'Z', 'A1', 'a-b', 'LEAGUE', 'league', 'EAST', 'east']) {
       expect(groupArg.safeParse(key).success, key).toBe(true);
     }
     // Not a key: empty, too long, or anything but letters, digits and `-`.

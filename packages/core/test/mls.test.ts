@@ -101,6 +101,8 @@ describe('the season and the rounds', () => {
     const row = entryOf(MLS) as CompetitionEntry;
     const withPhases = (phases: Record<string, unknown>) => deriveTables([{ ...row, phases } as CompetitionEntry]);
     for (const slug of ['', 'MLS Cup', 'mls_cup', 'mls-cup ', 'x'.repeat(65)]) expect(() => withPhases({ [slug]: 'mls-cup' }), slug).toThrow(/usa\.1/);
+    // Every slug of the row is looked at; `constructor`, which every object has, is never read as a phase.
+    for (const slug of ['MLS-Cup', 'constructor']) expect(() => withPhases({ 'sprint-season': 'REGULAR', [slug]: 'mls-cup' }), slug).toThrow(/usa\.1/);
     expect(withPhases({ 'mls-cup': 'mls-cup' }).phases[MLS]).toEqual({ 'mls-cup': 'mls-cup' });
     expect(Object.isFrozen(withPhases({ 'mls-cup': 'mls-cup' }).phases[MLS])).toBe(true);
   });
@@ -172,6 +174,19 @@ describe('the reads a person asks for', () => {
     const none = await ask('Los Angeles');
     expect(none.fixture ?? undefined).toBeUndefined();
     expect(none.unknownTeam).toBe(true);
+  });
+
+  it('a table that lost a club without a word is not whole, by its own ranks: "New York" still never picks one', async () => {
+    const p = mlsTables() as unknown as { children: Array<{ standings: { entries: Array<{ team: { displayName: string } }> } }> };
+    const east = p.children[0]?.standings;
+    if (!east) throw new Error('no Eastern table');
+    east.entries = east.entries.filter((e) => e.team.displayName !== 'Red Bull New York');
+    // One day on which NYCFC's first match is within the 14 days ahead and the Red Bulls' is not.
+    const now = '2027-02-06T20:00:00Z';
+    const r = await getNextFixtureForTeam(mlsAdapter(now, { tables: p }), 'New York', new Date(now));
+    expect(r.fixture ?? undefined).toBeUndefined();
+    expect(r.candidates?.map((t) => t.name).sort()).toEqual(['New York City FC', 'Red Bull New York']);
+    expect((await getStandings(mlsAdapter(now, { tables: p }), 'east')).tables[0]).toMatchObject({ partial: { omitted: 1 } });
   });
 
   it('a play-off match by its id', async () => {

@@ -154,22 +154,31 @@ const verdicts = (r: { rows: Array<{ request: string; verdict: string }> }) =>
 describe('a phase nobody wrote down, in a competition whose row writes its own (MLS)', () => {
   const MLS_TABLES = { children: ['Eastern Conference', 'Western Conference'].map((name, i) => ({ ...groupStandings(['A']).children[0], name, standings: { entries: groupStandings(['A', 'B']).children[i]?.standings.entries } })) };
   const filedUnder = (season: unknown): Handler => (url) =>
-    isList(url) ? json(listOf(url)) : json(url.includes('/standings') ? MLS_TABLES : scoreboard(url, [event('1', { season }), event('2', { season: { slug: 'sprint-season' } })]));
+    isList(url) ? json(listOf(url)) : json(url.includes('/standings') ? MLS_TABLES : scoreboard(url, [event('1', { season: { slug: 'sprint-season' } }), event('2', { season })]));
 
   it('is red wherever it is returned (the live question returns matches in play alone), and names the words; the phases its row writes are not', async () => {
     const r = await run(filedUnder({ slug: 'mls-cup-playoffs---round-one' }), ['usa.1']);
     expect(verdicts(r)).toEqual({ live: 'ok', day: 'changed', window: 'changed', discovery: 'changed', standings: 'ok', teams: 'ok' });
     for (const row of r.rows.filter((x) => x.verdict === 'changed')) expect(row.detail).toContain('a phase its row does not write: "Mls cup playoffs round one"');
     const playing = filedUnder({ slug: 'mls-cup-playoffs---round-one' });
-    const inPlay: Handler = async (url) => json(JSON.parse((await (await playing(url)).text()).replaceAll('"STATUS_SCHEDULED","state":"pre"', '"STATUS_FIRST_HALF","state":"in"')));
-    expect(verdicts(await run(inPlay, ['usa.1'])).live).toBe('changed');
+    const inPlay: Handler = async (url) => json(JSON.parse((await (await playing(url)).text()).replaceAll('"STATUS_SCHEDULED","state":"pre"', '"STATUS_FIRST_HALF","state":"in"').replaceAll('"homeAway"', '"score":"1","homeAway"')));
+    expect((await run(inPlay, ['usa.1'])).rows.find((x) => x.request === 'live')).toMatchObject({ verdict: 'changed', detail: 'a phase its row does not write: "Mls cup playoffs round one"' });
     for (const slug of ['sprint-season', 'regular-season', 'eastern-conference-playoffs---final', 'mls-cup']) {
       expect((await run(filedUnder({ slug }), ['usa.1'])).red, slug).toBe(false);
     }
   });
 
+  it('a phase stated in a form the product shows no words for is one too, named as it was sent', async () => {
+    const long = `mls-cup-playoffs---${'x'.repeat(70)}`;
+    for (const [slug, said] of [['sprint_season', '"sprint_season"'], [long, JSON.stringify(long).slice(0, 80)], ['Sprint Season', '"Sprint Season"'], [7, '7']] as const) {
+      const r = await run(filedUnder({ slug }), ['usa.1']);
+      expect(verdicts(r), String(slug)).toMatchObject({ day: 'changed', window: 'changed', discovery: 'changed' });
+      expect(r.rows.find((x) => x.request === 'day')?.detail, String(slug)).toBe(`a phase its row does not write: ${said}`);
+    }
+  });
+
   it('a match that states no phase is not one, and a competition whose row writes none is not asked', async () => {
-    expect((await run(filedUnder({}), ['usa.1'])).red).toBe(false);
+    for (const season of [{}, { slug: null }, { slug: '' }, undefined, null]) expect((await run(filedUnder(season), ['usa.1'])).red, JSON.stringify(season)).toBe(false);
     expect((await run((url) => json(isList(url) ? listOf(url) : url.includes('/standings') ? standingsOf(url) : scoreboard(url, [event('1', { season: { slug: 'something-new' } })])))).red).toBe(false);
   });
 });
@@ -188,6 +197,25 @@ describe('one season number with two end dates: two editions the product would t
     const months = await runCanary({ core, competitions: ['eng.1'], fetchImpl: f.fetchImpl, now: new Date('2026-10-25T12:00:00Z'), pauseMs: 0 });
     expect(verdicts(months)).toMatchObject({ window: 'ok', discovery: 'changed' });
     expect(months.rows.find((x) => x.request === 'discovery')?.detail).toContain('two end dates');
+  });
+
+  it('between two questions: the days state one end and the months another, and the months are red', async () => {
+    const r = await run((url) => isList(url) ? json(listOf(url)) : url.includes('/standings') ? json(standings()) : json({ leagues: [{ season: asked(url).length === 6 ? OTHER_END : SEASON }], events: filed(url, [event('1')]) }));
+    expect(verdicts(r)).toMatchObject({ live: 'ok', day: 'ok', window: 'ok', discovery: 'changed' });
+    const said = r.rows.find((x) => x.request === 'discovery')?.detail;
+    for (const part of ['two end dates', SEASON.endDate, OTHER_END.endDate]) expect(said).toContain(part);
+  });
+
+  it('two competitions with one season number each have their own end, and are no finding', async () => {
+    const r = await run((url) => isList(url) ? json(listOf(url)) : url.includes('/standings') ? json(standings()) : json({ leagues: [{ season: url.includes('/esp.1/') ? OTHER_END : SEASON }], events: filed(url, [event('1')]) }), ['eng.1', 'esp.1']);
+    expect(r.red).toBe(false);
+  });
+
+  it('one instant written in two ways is one end, and an end nobody can read, or that is not stated, is none', async () => {
+    for (const endDate of ['2027-06-01T03:59:00.000Z', '2027-06-01T03:59:00Z', undefined, null, '', 'soon']) {
+      const r = await run((url) => isList(url) ? json(listOf(url)) : url.includes('/standings') ? json(standings()) : json({ leagues: [{ season: asked(url) === '20261011' || asked(url).length === 6 ? { ...SEASON, endDate } : SEASON }], events: filed(url, [event('1')]) }));
+      expect(r.red, String(endDate)).toBe(false);
+    }
   });
 
   it('a turn has two numbers, each with its own end, and is no finding', async () => {
