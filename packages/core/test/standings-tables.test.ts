@@ -143,6 +143,15 @@ describe('a table whose ranks pass its number of rows lost a row', () => {
     expect((await read('eng.1', undefined, payload)).tables[0]?.partial).toEqual({ omitted: 2 });
   });
 
+  it('the last row among those that could not be read: every one is counted, the ranks left show one fewer', async () => {
+    const payload = without([]);
+    for (const i of [4, 19]) {
+      const entry = payload.children[0]?.standings.entries[i];
+      if (entry) entry.stats = entry.stats.filter((s) => s.name !== 'points');
+    }
+    expect((await read('eng.1', undefined, payload)).tables[0]?.partial).toEqual({ omitted: 2 });
+  });
+
   it('a rank no table has room for says the table is not whole, with a count no larger than a table', async () => {
     const t = child('2026-27 English Premier League', 2);
     const last = t.standings.entries[1]?.stats.find((s) => s.name === 'rank');
