@@ -339,14 +339,15 @@ export interface StandingsResult {
  * Whether a competition is WRITTEN DOWN as having the table of this key, now: a
  * named one, or a league's one table. Groups are drawn, not written: a letter
  * nobody sent may be a group that does not exist. A league that plays a stage
- * in groups writes both forms and is served one at a time: once the other is
- * (`served`), this one is not being played, and is no table.
+ * in groups writes both forms and is served one at a time: once the other is,
+ * every table of it (`served`), this one is not being played, and is no table.
  */
 function writesTable(competition: string, key: string, served: readonly GroupStandings[]): boolean {
   const written = Object.values(standingsTablesOf(competition) ?? {});
   if (standingsShapeOf(competition) !== 'league') return written.includes(key);
-  const other = key === LEAGUE_TABLE_KEY ? written : written.includes(key) ? [LEAGUE_TABLE_KEY] : undefined;
-  return other !== undefined && !served.some((t) => other.includes(t.group));
+  if (key !== LEAGUE_TABLE_KEY && !written.includes(key)) return false;
+  const other = key === LEAGUE_TABLE_KEY ? written : [LEAGUE_TABLE_KEY];
+  return other.length === 0 || !other.every((k) => served.some((t) => t.group === k));
 }
 
 /**

@@ -945,8 +945,8 @@ function refusedStandings(truncated: boolean): EspnStandingsList {
  * Every child either becomes a table (it may still turn out partial: rows
  * refused) or makes the INVENTORY incomplete; nothing is skipped. A child does
  * not become a table when: it is a named group (or a league's one child) with
- * no usable rows; its name is outside the grammar (for a named shape: is not a
- * written one), with rows or without; its
+ * no usable rows; its name is outside the grammar (where tables are
+ * read by their written names: is not one of them), with rows or without; its
  * rows are not a list; two children claim its key (it belongs to neither); or
  * it comes after the last slot. A table at the payload's root, beside the
  * children, is not read either, and makes the inventory incomplete. So does a
@@ -1022,11 +1022,14 @@ export function parseEspnStandings(
   if (rawChildren.length > MAX_TABLE_CHILDREN) return refusedStandings(true);
   const children = rawChildren as unknown[];
   // A league that writes groups down serves its one table, alone, or those: any
-  // list but the first is read by the written names. One alone that PRINTS as
-  // a written name is no season's table: half the clubs would be the roster.
-  const alone = children.length === 1 ? humanLabel(tableName(children[0]), MAX_TABLE_LABEL_COLUMNS) : '';
+  // list but the first is read by the written names. One alone that says it is
+  // a group, in whatever words or spaces, is read by them too, and refused
+  // when it is not one: half the clubs would be the whole roster. The one
+  // table is named for its tournament ("Torneo Apertura 2026", 2020 to 2026).
+  const alone = children.length === 1 ? humanLabel(tableName(children[0])) : '';
   const byName =
-    shape === 'named' || (shape === 'league' && tables !== undefined && (!alone || writtenKey(tables, alone) !== undefined));
+    shape === 'named' ||
+    (shape === 'league' && tables !== undefined && (!alone || /group/i.test(alone) || writtenKey(tables, alone) !== undefined));
 
   let complete = true;
   let inventoryComplete = true;

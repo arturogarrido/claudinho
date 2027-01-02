@@ -94,7 +94,8 @@ is the [`AGENTS.md`](AGENTS.md#conventions) "Conventions" bullet "The supported 
    in the list of the case that reads it there (the per-league list for a `league` shape, whatever the
    competition's kind; the lettered-groups list for lettered groups; for another shape, numbered groups
    or groups under a league, read that file for the case that fits, or write one; a `named` shape has its own
-   file, `named-tables.test.ts`, which holds its tables' names and reads its payload). A payload is opened only by a
+   file, `named-tables.test.ts`, which holds its tables' names and reads its payload, and a `league` that writes
+   groups has one more, `uruguay-tables.test.ts`, which reads a payload of each form). A payload is opened only by a
    case that lists its slug: unlisted, it is never read; its slug in `espn-canary.test.ts`'s
    watched list (and its league-shape list, when its standings shape is `league`); and, for a `nation`
    row, its slug in `flags-generated.test.ts`'s list of nation competitions (a row left out is never

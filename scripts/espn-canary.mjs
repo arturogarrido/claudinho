@@ -107,9 +107,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /**
  * What a competition's tables are is written down in core (`STANDINGS_SHAPE`:
- * a league's one table, tables known by their written names, no table at all, or
- * groups by default), and the canary
- * checks the feed against it:
+ * a league's one table, or its written groups in a stage it plays in groups;
+ * tables known by their written names; no table at all; or groups by default),
+ * and the canary checks the feed against it:
  *   - every competition that has tables must be read WHOLE by the product's
  *     own parser: a table or a row it refuses is red, and so is a payload it
  *     reads none of. No shape is excused as "not read yet";

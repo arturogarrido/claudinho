@@ -321,7 +321,7 @@ export interface DerivedTables {
   readonly phases: Readonly<Record<string, Readonly<Record<string, 'REGULAR' | MatchRound>>>>;
   /** The standings shape where it is not groups (the default). */
   readonly standingsShape: Readonly<Record<string, 'league' | 'named' | 'none'>>;
-  /** The written tables of each `named` shape: the provider's name to its key. */
+  /** The tables each competition writes down, where it does (a `named` shape, a league with a stage in groups): the provider's name to its key. */
   readonly standingsTables: Readonly<Record<string, Readonly<Record<string, string>>>>;
   /** The provider's number for each league. */
   readonly leagueNumber: Readonly<Record<string, number>>;
@@ -333,10 +333,11 @@ export interface DerivedTables {
 
 /**
  * Refuses a row whose written tables do not hold, naming it: the `named` shape
- * with none, more than are read (`MAX_GROUPS`), tables beside a shape that
- * reads none (a league may write them or not), a name a surface could not print whole (it must be its own
- * label, at most 64 units and a table title's columns), a key outside its
- * grammar or a league's own (`LEAGUE`), or one key for two names.
+ * with none, or a league's empty list (a league may write them or not), more
+ * than are read (`MAX_GROUPS`), tables beside a shape that reads none, a name
+ * a surface could not print whole (it must be its own label, at most 64 units
+ * and a table title's columns), a key outside its grammar or a league's own
+ * (`LEAGUE`), or one key for two names.
  */
 function checkTables(e: CompetitionEntry): void {
   const tables = Object.entries(e.tables ?? {});
@@ -344,7 +345,7 @@ function checkTables(e: CompetitionEntry): void {
     if (e.tables === undefined) return;
     if (e.standings !== 'league') throw new Error(`${e.slug} writes table names down, and its standings shape is ${e.standings}, not named or league`);
   }
-  if (tables.length === 0) throw new Error(`${e.slug}'s standings are named tables, and it writes no name down`);
+  if (tables.length === 0) throw new Error(`${e.slug}'s standings are read by written names, and it writes none down`);
   if (tables.length > MAX_GROUPS) throw new Error(`${e.slug} writes ${tables.length} table names down, and a payload's first ${MAX_GROUPS} are read`);
   const keys = new Set<string>();
   for (const [name, key] of tables) {
