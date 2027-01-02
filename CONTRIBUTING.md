@@ -97,9 +97,8 @@ is the [`AGENTS.md`](AGENTS.md#conventions) "Conventions" bullet "The supported 
    or groups under a league, read that file for the case that fits, or write one; a `named` shape has its own
    file, `named-tables.test.ts`, which holds its tables' names and reads its payload, and a `league` that writes
    groups has one more, `uruguay-tables.test.ts`, which reads a payload of each form). `other-league.test.ts` opens
-   every row's payload by itself (a row with no file fails there), and asks only that its list of tables is
-   whole for its own competition and for no other; what the tables hold is checked only by a case that lists
-   the slug; its slug in `espn-canary.test.ts`'s
+   every row's payload by itself (a row with no file fails there), but does not replace that entry: it asks only
+   that the list of tables is whole for its own competition and for no other; its slug in `espn-canary.test.ts`'s
    watched list (and its league-shape list, when its standings shape is `league`); and, for a `nation`
    row, its slug in `flags-generated.test.ts`'s list of nation competitions (a row left out is never
    checked for flags, and no test fails). All six are under `packages/core/test/`. Other tests use a value because the table does not hold it (an unlisted slug, a refused name,
