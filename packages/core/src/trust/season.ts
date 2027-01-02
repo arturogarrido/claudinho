@@ -17,7 +17,8 @@ import { canonicalTimestamp, humanLabel } from './roles';
 const MIN_YEAR = 1900;
 const MAX_YEAR = 2200;
 
-function seasonYear(value: unknown): number | undefined {
+/** A season's year as a provider states it: a number in range, never a string. */
+export function seasonYear(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isInteger(value) && value >= MIN_YEAR && value <= MAX_YEAR
     ? value
     : undefined;

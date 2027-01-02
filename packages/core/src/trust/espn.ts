@@ -24,7 +24,7 @@
  *      name. An id ADDS a refusal; two different ids never make `Mexico` vs
  *      `Mexico` a fixture.
  */
-import { competitionKind, seasonSlugOf, standingsTablesOf, type TeamKind, teamKind, writtenPhaseOf } from '../kinds';
+import { competitionKind, seasonSlugOf, standingsTablesOf, standingsTournamentsOf, type TeamKind, teamKind, writtenPhaseOf } from '../kinds';
 import { isFinished } from '../normalize';
 import type { GroupStandings, StandingRow } from '../standings';
 import type { Match, MatchEvent, MatchRound, Stage, Status, Team } from '../types';
@@ -41,7 +41,7 @@ import {
   statedCode,
 } from './match';
 import { isStandingsUidOf, onlyOne, ownLeague } from './league';
-import { sealSeason } from './season';
+import { sealSeason, seasonYear } from './season';
 import {
   canonicalTimestamp,
   count,
@@ -79,8 +79,8 @@ const MAX_TABLE_NAME_UNITS = 64;
  * How a competition's standings payload is read. `groups`: every table is
  * named by one of the group grammars. `league`: the competition is authorised
  * to serve exactly ONE table, whatever its name (a season, a phase); one that
- * writes table names down serves those instead in a stage it plays in groups,
- * and that list is read as a named one. `named`:
+ * plays a stage in groups writes their names down, and its one table's too (a
+ * tournament's, with its year), and is read by those. `named`:
  * every table is known by its exact name, written down with its key
  * (`STANDINGS_TABLES`). `none`:
  * the competition has no table (knockout from the first round), and the
@@ -881,6 +881,13 @@ function tableName(child: unknown): unknown {
   return typeof name === 'string' ? name : abbreviation;
 }
 
+/** Whether a child is a league's one table in a written tournament: its RAW name is exactly that name and the child's own year. */
+function isTournamentTable(child: unknown, tournaments: readonly string[] | undefined): boolean {
+  const { name, standings } = (child ?? {}) as { name?: unknown; standings?: { season?: unknown } | null };
+  const year = seasonYear(standings?.season);
+  return year !== undefined && (tournaments ?? []).some((t) => name === `${t} ${year}`);
+}
+
 /** A written table's key, from its RAW name: exact, and by own property. */
 function writtenKey(tables: Readonly<Record<string, string>> | undefined, name: unknown): string | undefined {
   return tables !== undefined && typeof name === 'string' && Object.hasOwn(tables, name) ? tables[name] : undefined;
@@ -984,6 +991,8 @@ export function parseEspnStandings(
    * No other shape reads them.
    */
   tables: Readonly<Record<string, string>> | undefined = standingsTablesOf(competition),
+  /** The tournaments whose one table a league that writes groups is authorised to serve: the competition's written ones. */
+  tournaments: readonly string[] | undefined = standingsTournamentsOf(competition),
 ): EspnStandingsList {
   // Another league's tables, or a document that does not say whose it is.
   if (competition !== undefined && !isStandingsUidOf((raw as { uid?: unknown } | null | undefined)?.uid, competition)) {
@@ -1021,15 +1030,13 @@ export function parseEspnStandings(
   if (!Array.isArray(rawChildren)) return refusedStandings(false);
   if (rawChildren.length > MAX_TABLE_CHILDREN) return refusedStandings(true);
   const children = rawChildren as unknown[];
-  // A league that writes groups down serves its one table, alone, or those: any
-  // list but the first is read by the written names. One alone that says it is
-  // a group, in whatever words or spaces, is read by them too, and refused
-  // when it is not one: half the clubs would be the whole roster. The one
-  // table is named for its tournament ("Torneo Apertura 2026", 2020 to 2026).
-  const alone = children.length === 1 ? humanLabel(tableName(children[0])) : '';
+  // A league that writes groups down serves its one table, alone, or those.
+  // That table is known by its name too, a written tournament's with its year:
+  // any other list is read by the groups' names, and one child alone that is
+  // neither is refused, or half the clubs would be the whole roster.
   const byName =
     shape === 'named' ||
-    (shape === 'league' && tables !== undefined && (!alone || /group/i.test(alone) || writtenKey(tables, alone) !== undefined));
+    (shape === 'league' && tables !== undefined && !(children.length === 1 && isTournamentTable(children[0], tournaments)));
 
   let complete = true;
   let inventoryComplete = true;
