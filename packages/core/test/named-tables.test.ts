@@ -50,7 +50,7 @@ describe('the row writes the names down', () => {
   it('the shape and the names derive from it, by own property, frozen', () => {
     expect(withRow({}).standingsShape['usa.1']).toBe('named');
     expect(withRow({}).standingsTables['usa.1']).toEqual(NAMES);
-    expect(Object.keys(withRow({}).standingsTables)).toEqual(['usa.1']);
+    expect(Object.keys(withRow({}).standingsTables)).toEqual(['uru.1', 'usa.1']);
     expect(Object.isFrozen(withRow({}).standingsTables)).toBe(true);
     expect(Object.isFrozen(withRow({}).standingsTables['usa.1'])).toBe(true);
     expect(standingsShapeOf('usa.1')).toBe('named');
@@ -60,8 +60,9 @@ describe('the row writes the names down', () => {
     }
   });
 
+  // A league may write names too, for a stage it plays in groups (`uruguay-tables.test.ts`).
   it('a row that names tables without the shape, or has the shape without names, is refused at load, naming it', () => {
-    for (const over of [{ tables: undefined }, { tables: {} }, { standings: 'league' }, { standings: 'groups' }, { standings: 'none' }]) {
+    for (const over of [{ tables: undefined }, { tables: {} }, { standings: 'groups' }, { standings: 'none' }]) {
       expect(() => withRow(over), JSON.stringify(over)).toThrow(/usa\.1/);
     }
   });
