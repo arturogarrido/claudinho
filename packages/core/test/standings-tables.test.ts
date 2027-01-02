@@ -210,6 +210,10 @@ describe('a table whose ranks pass its number of rows lost a row', () => {
     const r = await read('eng.1', undefined, { children: [t] });
     expect(r.tables[0]?.rows).toHaveLength(2);
     expect(r.tables[0]?.partial).toEqual({ omitted: MAX_GROUP_ROWS });
+    // Beside a row that was refused, too.
+    const first = t.standings.entries[0];
+    if (first) first.stats = first.stats.filter((s) => s.name !== 'points');
+    expect((await read('eng.1', undefined, { children: [t] })).tables[0]?.partial).toEqual({ omitted: MAX_GROUP_ROWS });
   });
 
   it('a league without the row of one of two clubs never takes the other for a part of a name', async () => {

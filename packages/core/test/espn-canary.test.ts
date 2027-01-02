@@ -185,6 +185,15 @@ describe('a phase nobody wrote down, in a competition whose row writes its own (
     expect((await run(beside({ slug: 'sprint_season' }), ['usa.1'])).rows.find((x) => x.request === 'live')?.detail).toBe('a phase nobody wrote down: "sprint_season"');
   });
 
+  it('the phase is the one of the record the product read, not of one it set aside under the same id', async () => {
+    const beside = (setAside: string | undefined, read: unknown): Handler => (url) =>
+      json(isList(url) ? listOf(url) : url.includes('/standings') ? MLS_TABLES : scoreboard(url, [event('1', { season: { slug: setAside }, competitions: [{}] }), event('1', { season: read })]));
+    for (const slug of [undefined, 'sprint-season']) {
+      expect((await run(beside(slug, { slug: 'new-round' }), ['usa.1'])).rows.find((x) => x.request === 'day')?.detail, String(slug)).toBe('a phase nobody wrote down: "New round"');
+    }
+    for (const slug of ['sprint-season', 'sprint_season', 'new-round']) expect((await run(beside(slug, {}), ['usa.1'])).red, slug).toBe(false);
+  });
+
   it('a match that states no phase is not one, and a competition whose row writes none is not asked', async () => {
     for (const season of [{}, { slug: null }, { slug: '' }, undefined, null]) expect((await run(filedUnder(season), ['usa.1'])).red, JSON.stringify(season)).toBe(false);
     expect((await run((url) => json(isList(url) ? listOf(url) : url.includes('/standings') ? standingsOf(url) : scoreboard(url, [event('1', { season: { slug: 'something-new' } })])))).red).toBe(false);
