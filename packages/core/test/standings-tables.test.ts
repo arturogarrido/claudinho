@@ -201,6 +201,11 @@ describe('a table whose ranks pass its number of rows lost a row', () => {
       const r = await read('eng.1', undefined, { children: [{ ...t, standings: { entries } }] });
       expect(r.tables[0]?.partial).toEqual({ omitted: 5 });
     }
+    // More of them than a table holds, beside a rank no table has room for: every row sent still counts.
+    const long = child('2026-27 English Premier League', 2 * MAX_GROUP_ROWS + 5);
+    const first = long.standings.entries[0]?.stats.find((s) => s.name === 'rank');
+    if (first) first.value = 900;
+    expect((await read('eng.1', undefined, { children: [long] })).tables[0]?.partial).toEqual({ omitted: MAX_GROUP_ROWS + 5 });
   });
 
   it('a rank no table has room for says the table is not whole, with a count no larger than a table', async () => {
