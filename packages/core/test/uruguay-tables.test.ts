@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { EspnAdapter } from '../src/adapters/espn';
 import { fetchMeta } from '../src/adapters/meta';
 import { standingsShapeOf, standingsTablesOf } from '../src/kinds';
-import { getStandings } from '../src/live';
+import { getNextFixtureForTeam, getStandings } from '../src/live';
 import { tableTitle } from '../src/standings';
 import { type CompetitionEntry, deriveTables, SUPPORTED } from '../src/supported';
 import { resolveClub, rosterFor } from '../src/teams';
@@ -83,10 +83,12 @@ describe('one table by its key', () => {
     for (const key of ['G2', 'LEAGUE']) expect((await read(one, key)).degraded, key).toBe(true);
     expect((await read(one, 'G1')).tables).toHaveLength(1);
     // An adapter that says nothing of its inventory: a group it did not send is still one the competition has.
-    const g1 = (await read(uruguayTables('inicial-2027'))).tables.slice(0, 1);
-    const silent = { ...serving(one), name: 'x', competition: 'uru.1', fetchStandings: async () => g1 } as unknown as EspnAdapter;
-    expect((await getStandings(silent, 'G2')).degraded).toBe(true);
-    expect((await getStandings(silent, 'LEAGUE')).degraded).toBe(false);
+    // Only the whole other form says the league's table is not being played.
+    const { tables } = await read(uruguayTables('inicial-2027'));
+    const silent = (served: typeof tables) =>
+      ({ name: 'x', competition: 'uru.1', fetchStandings: async () => served }) as unknown as EspnAdapter;
+    for (const key of ['G2', 'LEAGUE']) expect((await getStandings(silent(tables.slice(0, 1)), key)).degraded, key).toBe(true);
+    expect((await getStandings(silent(tables), 'LEAGUE')).degraded).toBe(false);
   });
 });
 
@@ -99,8 +101,11 @@ describe('a list that is neither form is never taken for one', () => {
     expect(roster.complete).toBe(false);
   });
 
-  it('one alone whose name prints as a group’s and is not it is refused, never the league’s table', async () => {
-    for (const name of ['Group\u200b 1', 'Group 1\u200b', ' Group 1']) {
+  it('one alone that says it is a group, and is not one of the written names, is refused, never the league’s table', async () => {
+    for (const name of [
+      'Group\u200b 1', 'Group 1\u200b', ' Group 1', 'Group\u00a01', 'Group  1', 'GROUP 1', 'Gro\u200bup 1', 'Group 3', 'Group A',
+      '2025 Uruguayan Primera Division Intermedio - Group A', // as ESPN named them from 2023 to 2025
+    ]) {
       const t = changed('inicial-2027', (x) => {
         x.children.pop();
         first(x).name = name;
@@ -116,6 +121,8 @@ describe('a list that is neither form is never taken for one', () => {
     for (const [what, change, keys] of [
       ['a third', (t: UruguayTables) => void t.children.push({ ...whole, name: 'Group 3' }), ['G1', 'G2']],
       ['the one table', (t: UruguayTables) => void t.children.splice(1, 1, whole), ['G1']],
+      ['the one table first', (t: UruguayTables) => void t.children.splice(0, 1, whole), ['G2']],
+      ['the one table before both', (t: UruguayTables) => void t.children.unshift(whole), ['G1', 'G2']],
       ['two of a name', (t: UruguayTables) => void t.children.push(stray('Group 1')), ['G2']],
       ['no rows', (t: UruguayTables) => void first(t).standings.entries.splice(0), ['G2']],
       ['the root', (t: UruguayTables) => void Object.assign(t, { standings: whole.standings }), ['G1', 'G2']],
@@ -128,6 +135,13 @@ describe('a list that is neither form is never taken for one', () => {
     expect((await read(two)).degraded).toBe(true);
   });
 
+  it('a written name that does not say "group" is a group’s all the same', () => {
+    const t = changed('inicial-2027', (x) => void x.children.pop());
+    first(t).name = 'Serie A';
+    const r = parseEspnStandings(t, 'league', undefined, 'uru.1', { 'Serie A': 'SA', 'Serie B': 'SB' });
+    expect([r.items.map((x) => x.group), r.inventory]).toEqual([['SA'], 'incomplete']);
+  });
+
   it('a league that writes no group reads one table and nothing else, a group’s name included', () => {
     const eng = { ...uruguayTables('inicial-2027'), uid: 's:600~l:700' };
     expect(parseEspnStandings(eng, 'league', undefined, 'eng.1').items).toEqual([]);
@@ -138,11 +152,15 @@ describe('a list that is neither form is never taken for one', () => {
 
 describe('the clubs it settles names with', () => {
   it('the two groups, read whole, are the whole roster: a part of a name needs no other list', async () => {
-    const adapter = serving(uruguayTables('inicial-2027'));
+    const { asked, options } = uruguayFeed(NOW);
+    const adapter = new EspnAdapter(options);
     expect(fetchMeta(await adapter.fetchStandings())).toMatchObject({ complete: true, inventoryComplete: true });
     const roster = await rosterFor(adapter);
     expect([roster.complete, roster.teams.length]).toEqual([true, 16]);
     expect(resolveClub('Plaza', roster, [])).toMatchObject({ team: { id: 'espn:5495' } });
+    const next = await getNextFixtureForTeam(adapter, 'Plaza', new Date(NOW));
+    expect(next.fixture?.away.id === 'espn:5495' || next.fixture?.home.id === 'espn:5495').toBe(true);
+    expect(asked.filter((path) => path.endsWith('/teams'))).toEqual([]);
   });
 });
 
