@@ -19,19 +19,22 @@ beforeAll(async () => {
   for (const [id, pair] of Object.entries(TEAM_COLORS)) colors.set(id.replace('espn:', ''), pair);
 });
 
-/** Every team of a standings document: its id, and its name. */
+/** Every team of a standings document: its id, and a name of it (the parser takes another where the first is empty). */
 function teamsOf(doc: unknown): Map<string, string> {
   const out = new Map<string, string>();
-  const { children } = doc as { children?: { standings?: { entries?: { team: { id: string; displayName: string } }[] } }[] };
-  for (const c of children ?? []) for (const e of c.standings?.entries ?? []) out.set(e.team.id, e.team.displayName);
+  type Entry = { team: { id: string; displayName?: string; name?: string; shortDisplayName?: string; abbreviation?: string } };
+  const { children } = doc as { children?: { standings?: { entries?: Entry[] } }[] };
+  for (const c of children ?? [])
+    for (const { team: t } of c.standings?.entries ?? [])
+      out.set(t.id, t.displayName || t.name || t.shortDisplayName || t.abbreviation || 'no name');
   return out;
 }
 const read = (path: string): unknown => JSON.parse(readFileSync(new URL(`./fixtures/${path}`, import.meta.url), 'utf8'));
 
-/** The teams of the recorded tables with no colors, by competition: they get pitch green. */
+/** The teams of the recorded tables with no colors, by competition, each by its id and name: they get pitch green. */
 const WITHOUT: Record<string, string[]> = {
-  'concacaf.nations.league': ['Bonaire', 'Sint Maarten'],
-  'conmebol.libertadores': ['Cusco FC', 'Platense', 'UCV FC'],
+  'concacaf.nations.league': ['19314 Bonaire', '18243 Sint Maarten'],
+  'conmebol.libertadores': ['11995 Cusco FC', '7764 Platense', '10094 UCV FC'],
 };
 
 describe('the plugin knows the colors of the teams a person can follow', () => {
@@ -48,8 +51,8 @@ describe('the plugin knows the colors of the teams a person can follow', () => {
   });
 
   it.each(SUPPORTED.map((e) => e.slug))('%s: every team of its recorded tables has colors, the written ones excepted', (slug) => {
-    const without = [...teamsOf(read(`standings/${slug}.json`))].filter(([id]) => !colors.has(id)).map(([, name]) => name);
-    expect(without.sort()).toEqual(WITHOUT[slug] ?? []);
+    const without = [...teamsOf(read(`standings/${slug}.json`))].filter(([id]) => !colors.has(id)).map(([id, name]) => `${id} ${name}`);
+    expect(without.sort()).toEqual([...(WITHOUT[slug] ?? [])].sort());
   });
 
   it('all 30 clubs of MLS are in its recorded tables, and the promoted Uruguayan clubs of 2027 have colors too', () => {
