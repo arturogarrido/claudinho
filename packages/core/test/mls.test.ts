@@ -103,6 +103,7 @@ describe('the season and the rounds', () => {
     for (const slug of ['', 'MLS Cup', 'mls_cup', 'mls-cup ', 'x'.repeat(65)]) expect(() => withPhases({ [slug]: 'mls-cup' }), slug).toThrow(/usa\.1/);
     // Every slug of the row is looked at; `constructor`, which every object has, is never read as a phase.
     for (const slug of ['MLS-Cup', 'constructor']) expect(() => withPhases({ 'sprint-season': 'REGULAR', [slug]: 'mls-cup' }), slug).toThrow(/usa\.1/);
+    expect(() => withPhases({ constructor: 'mls-cup' })).toThrow(/every object has/);
     expect(withPhases({ 'mls-cup': 'mls-cup' }).phases[MLS]).toEqual({ 'mls-cup': 'mls-cup' });
     expect(Object.isFrozen(withPhases({ 'mls-cup': 'mls-cup' }).phases[MLS])).toBe(true);
   });

@@ -159,10 +159,10 @@ describe('a phase nobody wrote down, in a competition whose row writes its own (
   it('is red wherever it is returned (the live question returns matches in play alone), and names the words; the phases its row writes are not', async () => {
     const r = await run(filedUnder({ slug: 'mls-cup-playoffs---round-one' }), ['usa.1']);
     expect(verdicts(r)).toEqual({ live: 'ok', day: 'changed', window: 'changed', discovery: 'changed', standings: 'ok', teams: 'ok' });
-    for (const row of r.rows.filter((x) => x.verdict === 'changed')) expect(row.detail).toContain('a phase its row does not write: "Mls cup playoffs round one"');
+    for (const row of r.rows.filter((x) => x.verdict === 'changed')) expect(row.detail).toContain('a phase nobody wrote down: "Mls cup playoffs round one"');
     const playing = filedUnder({ slug: 'mls-cup-playoffs---round-one' });
     const inPlay: Handler = async (url) => json(JSON.parse((await (await playing(url)).text()).replaceAll('"STATUS_SCHEDULED","state":"pre"', '"STATUS_FIRST_HALF","state":"in"').replaceAll('"homeAway"', '"score":"1","homeAway"')));
-    expect((await run(inPlay, ['usa.1'])).rows.find((x) => x.request === 'live')).toMatchObject({ verdict: 'changed', detail: 'a phase its row does not write: "Mls cup playoffs round one"' });
+    expect((await run(inPlay, ['usa.1'])).rows.find((x) => x.request === 'live')).toMatchObject({ verdict: 'changed', detail: 'a phase nobody wrote down: "Mls cup playoffs round one"' });
     for (const slug of ['sprint-season', 'regular-season', 'eastern-conference-playoffs---final', 'mls-cup']) {
       expect((await run(filedUnder({ slug }), ['usa.1'])).red, slug).toBe(false);
     }
@@ -173,7 +173,7 @@ describe('a phase nobody wrote down, in a competition whose row writes its own (
     for (const [slug, said] of [['sprint_season', '"sprint_season"'], [long, JSON.stringify(long).slice(0, 80)], ['Sprint Season', '"Sprint Season"'], [7, '7']] as const) {
       const r = await run(filedUnder({ slug }), ['usa.1']);
       expect(verdicts(r), String(slug)).toMatchObject({ day: 'changed', window: 'changed', discovery: 'changed' });
-      expect(r.rows.find((x) => x.request === 'day')?.detail, String(slug)).toBe(`a phase its row does not write: ${said}`);
+      expect(r.rows.find((x) => x.request === 'day')?.detail, String(slug)).toBe(`a phase nobody wrote down: ${said}`);
     }
   });
 

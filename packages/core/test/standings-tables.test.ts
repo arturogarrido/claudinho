@@ -152,6 +152,47 @@ describe('a table whose ranks pass its number of rows lost a row', () => {
     expect((await read('eng.1', undefined, payload)).tables[0]?.partial).toEqual({ omitted: 2 });
   });
 
+  it('every row that is not shown is counted once: refused, sent twice or never sent, at any rank', async () => {
+    type Entry = Ranked['children'][number]['standings']['entries'][number];
+    const rankOf = (e: Entry) => e.stats.find((s) => s.name === 'rank')?.value ?? 0;
+    const drop = (e: Entry, stat: string) => { e.stats = e.stats.filter((s) => s.name !== stat); };
+    // [never sent, refused for its points, refused for its rank, sent twice] → not shown
+    for (const [gone, noPoints, noRank, twice, omitted] of [
+      [[12], [20], [], [], 2],
+      [[12, 13], [20], [], [], 3],
+      [[5, 6, 7], [20], [], [], 4],
+      [[5], [4, 6], [], [], 3],
+      [[5], [], [8], [], 2],
+      [[], [], [20], [], 1],
+      [[], [], [], [3], 1],
+      // The copy takes no place of its own: one club of twenty is not shown.
+      [[5], [], [], [3], 1],
+      // Nothing left says there was a 20th row: the count is the least it can be.
+      [[5], [], [20], [], 1],
+    ] as const) {
+      const said = JSON.stringify([gone, noPoints, noRank, twice]);
+      const payload = without([...gone]);
+      const table = payload.children[0]?.standings as { entries: Entry[] };
+      for (const e of [...table.entries]) {
+        const rank = rankOf(e);
+        if ((twice as readonly number[]).includes(rank)) table.entries.push(structuredClone(e));
+        if ((noPoints as readonly number[]).includes(rank)) drop(e, 'points');
+        if ((noRank as readonly number[]).includes(rank)) drop(e, 'rank');
+      }
+      const shown = (await read('eng.1', undefined, payload)).tables[0];
+      expect(shown?.partial, said).toEqual({ omitted });
+      expect(shown?.rows, said).toHaveLength(20 - gone.length - noPoints.length - noRank.length);
+    }
+  });
+
+  it('rows past the cut were sent: they are counted once, whatever order the table comes in', async () => {
+    const t = child('2026-27 English Premier League', MAX_GROUP_ROWS + 5);
+    for (const entries of [t.standings.entries, [...t.standings.entries].reverse()]) {
+      const r = await read('eng.1', undefined, { children: [{ ...t, standings: { entries } }] });
+      expect(r.tables[0]?.partial).toEqual({ omitted: 5 });
+    }
+  });
+
   it('a rank no table has room for says the table is not whole, with a count no larger than a table', async () => {
     const t = child('2026-27 English Premier League', 2);
     const last = t.standings.entries[1]?.stats.find((s) => s.name === 'rank');
