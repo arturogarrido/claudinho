@@ -1184,6 +1184,17 @@ export function parseEspnStandings(
       refuseTable();
       continue;
     }
+    // The ranks say how long the table is. One above the number of rows read
+    // is a row that was never sent: nothing else would say so, and a roster
+    // taken for whole would answer a part of a name with the club left. (321
+    // tables of seven seasons, Jan 1 2027: none repeats a rank, and none holds
+    // one above its number of rows. A missing LAST row shows in no rank.) A
+    // row refused above is in the same gap, so it is not counted twice.
+    const highest = ranked.reduce((max, { rank }) => Math.max(max, rank), 0);
+    if (highest > ranked.length) {
+      complete = false;
+      omitted = Math.max(omitted, Math.min(highest - ranked.length, MAX_GROUP_ROWS));
+    }
     out.push({
       group: candidate.key,
       ...(candidate.label ? { label: candidate.label } : {}),
