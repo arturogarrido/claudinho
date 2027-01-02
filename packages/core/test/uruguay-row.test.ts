@@ -1,6 +1,7 @@
 /**
  * The Liga AUF Uruguaya row (ESPN `uru.1`): the sixteenth competition, a league of clubs with one table (ESPN serves
- * one Torneo child, measured Oct 8, 2026: "Torneo Clausura 2026", 16 rows; the scoreboard's season slug
+ * one Torneo child, measured Oct 8, 2026: "Torneo Clausura 2026", 16 rows; a stage played in two groups is
+ * `uruguay-tables.test.ts`'s; the scoreboard's season slug
  * `torneo-clausura`, which the stage grammar already reads as REGULAR under a league). One row in the supported
  * table; every written fact derives from it. The counted copies, the keyword lists and the README matrix are pinned
  * by their own guards and go red with the row until they follow.

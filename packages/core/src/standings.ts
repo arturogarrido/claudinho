@@ -26,9 +26,9 @@ export interface StandingRow {
  *
  * `group` is the key a surface selects the table by: a group letter (`A`), a
  * numbered group (`A1`), a group under a league (`A-B`), `LEAGUE` for a
- * league's one table, or the key written down for a named one (`EAST`).
- * `label` is the provider's name for the table, sanitized (a named one's with
- * its season before it), present for every table EXCEPT a lettered group
+ * league's one table, or the key its competition writes down for its name
+ * (`EAST`, `G1`). `label` is the provider's name for the table, sanitized (one
+ * read by its written name has its season before it), present for every table EXCEPT a lettered group
  * (which keeps its localized title, "Group A" / "Grupo A").
  */
 export interface GroupStandings {

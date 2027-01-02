@@ -336,14 +336,18 @@ export interface StandingsResult {
 }
 
 /**
- * Whether a competition is WRITTEN DOWN as having the table of this key: a
+ * Whether a competition is WRITTEN DOWN as having the table of this key, now: a
  * named one, or a league's one table. Groups are drawn, not written: a letter
- * nobody sent may be a group that does not exist.
+ * nobody sent may be a group that does not exist. A league that plays a stage
+ * in groups writes both forms and is served one at a time: once the other is,
+ * every table of it (`served`), this one is not being played, and is no table.
  */
-function writesTable(competition: string, key: string): boolean {
-  return standingsShapeOf(competition) === 'league'
-    ? key === LEAGUE_TABLE_KEY
-    : Object.values(standingsTablesOf(competition) ?? {}).includes(key);
+function writesTable(competition: string, key: string, served: readonly GroupStandings[]): boolean {
+  const written = Object.values(standingsTablesOf(competition) ?? {});
+  if (standingsShapeOf(competition) !== 'league') return written.includes(key);
+  if (key !== LEAGUE_TABLE_KEY && !written.includes(key)) return false;
+  const other = key === LEAGUE_TABLE_KEY ? written : [LEAGUE_TABLE_KEY];
+  return other.length === 0 || !other.every((k) => served.some((t) => t.group === k));
 }
 
 /**
@@ -428,8 +432,8 @@ export async function getStandings(
         // group" nor an empty answer that says it is not whole: it is
         // unavailable, for any adapter, and takes the fallback below. So is a
         // table the competition writes down, whatever the provider sent: it
-        // exists, and it was not served.
-        const unserved = want !== undefined && tables.length === 0 && writesTable(adapter.competition, want);
+        // exists, and it was not served (`writesTable` says when it does not).
+        const unserved = want !== undefined && tables.length === 0 && writesTable(adapter.competition, want, all);
         if (!unserved && (tables.length > 0 || inventoryComplete)) {
           return {
             tables,

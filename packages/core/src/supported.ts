@@ -84,18 +84,28 @@ export interface CompetitionEntry {
   /**
    * How its standings are read: `league` (authorised to serve exactly ONE
    * table: a fact of the competition, never inferred from a payload having one
-   * child), `groups` (lettered or numbered groups), `named` (several tables,
+   * child; or, where the row writes {@link tables}, those instead, in a stage
+   * it plays in groups), `groups` (lettered or numbered groups), `named` (several tables,
    * each known by its written name: {@link tables}), `none` (no table at all:
    * knockout from the first round).
    */
   readonly standings: 'league' | 'groups' | 'named' | 'none';
   /**
-   * The tables of a `named` shape, and of no other: the provider's exact name
+   * The tables of a `named` shape, or the ones a `league` serves in place of
+   * its one table in a stage it plays in groups: the provider's exact name
    * for each, to the key a person asks for it by (`Eastern Conference`:
    * `EAST`). A key is 2 to 12 upper-case letters, digits or hyphens, a letter
-   * first: one letter alone is a lettered group.
+   * first: one letter alone is a lettered group. `LEAGUE` is a league's one
+   * table, never a written one.
    */
   readonly tables?: Readonly<Record<string, string>>;
+  /**
+   * Beside a `league`'s {@link tables}, and only there: the tournaments of its
+   * year it plays in ONE table, as the provider names that table without its
+   * year (`Torneo Apertura` for "Torneo Apertura 2026"). Any other table alone
+   * is not the league's: it could be one of its groups.
+   */
+  readonly tournaments?: readonly string[];
   /** What `bracket` is for it. */
   readonly bracket: Capability;
   /** What the market sidecar is for it (Claudinho's slug derivation, not the market provider's coverage). */
@@ -133,7 +143,10 @@ export const BUNDLED_SLUG = 'fifa.world';
  *     rounds). `usa.1` writes its own phases: its 2027 season's slug and the
  *     nine its 2026 play-offs were filed under (measured Jan 1, 2027). Its two
  *     conference tables are the format it plays until May 2027; from July 2027
- *     it has one table and five division ones.
+ *     it has one table and five division ones. `uru.1` plays one stage of each
+ *     year in two groups (the 2026 Intermedio, the 2027 Torneo Inicial), and the
+ *     Apertura and the Clausura in one table (its finals have none); the
+ *     provider serves the stage being played alone (measured Jan 1, 2027).
  *   - The four club cups. The Champions League's league phase reads as one
  *     table; the Concacaf Champions Cup has none (knockout from the first
  *     round); the Club World Cup is four-yearly.
@@ -164,7 +177,7 @@ export const SUPPORTED: readonly CompetitionEntry[] = Object.freeze(
       { slug: 'ita.1', alias: 'serie-a', name: 'Serie A', teams: 'club', kind: 'league', seasonSlug: 'italian-serie-a', standings: 'league', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 730 },
       { slug: 'ger.1', alias: 'bundesliga', name: 'Bundesliga', shortForms: ['buli'], teams: 'club', kind: 'league', seasonSlug: 'german-bundesliga', standings: 'league', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 720 },
       { slug: 'mex.1', alias: 'liga-mx', name: 'Liga MX', shortForms: ['lmx'], teams: 'club', kind: 'league', standings: 'league', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 760 },
-      { slug: 'uru.1', alias: 'liga-auf', name: 'Liga AUF Uruguaya', shortForms: ['auf'], teams: 'club', kind: 'league', standings: 'league', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 680 },
+      { slug: 'uru.1', alias: 'liga-auf', name: 'Liga AUF Uruguaya', shortForms: ['auf'], teams: 'club', kind: 'league', standings: 'league', tables: { 'Group 1': 'G1', 'Group 2': 'G2' }, tournaments: ['Torneo Apertura', 'Torneo Clausura'], bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 680 },
       {
         slug: 'usa.1', alias: 'mls', name: 'MLS', otherNames: ['Major League Soccer'], teams: 'club', kind: 'league',
         phases: {
@@ -186,7 +199,7 @@ export const SUPPORTED: readonly CompetitionEntry[] = Object.freeze(
       { slug: 'conmebol.libertadores', alias: 'libertadores', name: 'Libertadores', otherNames: ['Copa Libertadores', 'CONMEBOL Libertadores'], teams: 'club', kind: 'cup', standings: 'groups', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 783 },
       { slug: 'concacaf.champions', alias: 'concacaf-champions-cup', name: 'Concacaf Champions Cup', shortForms: ['ccc'], teams: 'club', kind: 'cup', standings: 'none', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 5699 },
       { slug: 'fifa.cwc', alias: 'club-world-cup', name: 'Club World Cup', otherNames: ['FIFA Club World Cup'], shortForms: ['cwc'], teams: 'club', kind: 'cup', standings: 'groups', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 4, leagueNumber: 5501 },
-    ] satisfies CompetitionEntry[]
+    ] satisfies CompetitionEntry[] as CompetitionEntry[]
   ).map((e) => Object.freeze(e)),
 );
 
@@ -208,6 +221,10 @@ const NAME_KEY = /^[a-z0-9]+$/;
  * fixture's group and has a localized title.
  */
 const TABLE_KEY = /^[A-Z][A-Z0-9-]{1,11}$/;
+/** The key of a league's one table (the trust layer's `LEAGUE_TABLE_KEY`, which a leaf module cannot import): no written table's. */
+const LEAGUE_KEY = 'LEAGUE';
+/** What a year adds to a tournament's name in its table's: a space and four digits. */
+const YEAR_COLUMNS = 5;
 /** A season slug a row may write down: the form the stage grammar reads (`stageFromSlug`), which would never match another. */
 const PHASE_SLUG = /^[a-z0-9-]{1,64}$/;
 /** The longest value matched as a name, in UTF-16 units: bounded before any work. */
@@ -313,8 +330,10 @@ export interface DerivedTables {
   readonly phases: Readonly<Record<string, Readonly<Record<string, 'REGULAR' | MatchRound>>>>;
   /** The standings shape where it is not groups (the default). */
   readonly standingsShape: Readonly<Record<string, 'league' | 'named' | 'none'>>;
-  /** The written tables of each `named` shape: the provider's name to its key. */
+  /** The tables each competition writes down, where it does (a `named` shape, a league with a stage in groups): the provider's name to its key. */
   readonly standingsTables: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  /** The tournaments a league that writes groups plays in one table. */
+  readonly standingsTournaments: Readonly<Record<string, readonly string[]>>;
   /** The provider's number for each league. */
   readonly leagueNumber: Readonly<Record<string, number>>;
   /** The competitions with no bracket (`not-applicable`). */
@@ -325,18 +344,31 @@ export interface DerivedTables {
 
 /**
  * Refuses a row whose written tables do not hold, naming it: the `named` shape
- * with none, or with more than are read (`MAX_GROUPS`), tables beside any
- * other shape, a name a surface could not print whole (it must be its own
- * label, at most 64 units and a table title's columns), a key outside its
- * grammar, or one key for two names.
+ * with none, or a league's empty list (a league may write them or not), more
+ * than are read (`MAX_GROUPS`), tables beside a shape that reads none, a name
+ * a surface could not print whole (it must be its own label, at most 64 units
+ * and a table title's columns), a key outside its grammar or a league's own
+ * (`LEAGUE`), or one key for two names; and tournaments beside anything but a
+ * league's tables, or those with none, one twice, or one that could not be
+ * printed whole with its year.
  */
 function checkTables(e: CompetitionEntry): void {
   const tables = Object.entries(e.tables ?? {});
-  if (e.standings !== 'named') {
-    if (e.tables !== undefined) throw new Error(`${e.slug} writes table names down, and its standings shape is ${e.standings}, not named`);
-    return;
+  const groupsOfALeague = e.standings === 'league' && e.tables !== undefined;
+  if ((e.tournaments !== undefined) !== groupsOfALeague) {
+    throw new Error(`${e.slug}: a league that writes the groups of a stage writes the tournaments it plays in one table too, and nothing else does`);
   }
-  if (tables.length === 0) throw new Error(`${e.slug}'s standings are named tables, and it writes no name down`);
+  if (e.tournaments !== undefined) {
+    if (e.tournaments.length === 0 || new Set(e.tournaments).size !== e.tournaments.length) throw new Error(`${e.slug}'s tournaments are none, or one is written twice`);
+    for (const t of e.tournaments) {
+      if (!t || humanLabel(t, MAX_TABLE_LABEL_COLUMNS - YEAR_COLUMNS) !== t) throw new Error(`${e.slug}'s tournament ${JSON.stringify(t)} cannot be printed whole with its year`);
+    }
+  }
+  if (e.standings !== 'named') {
+    if (e.tables === undefined) return;
+    if (e.standings !== 'league') throw new Error(`${e.slug} writes table names down, and its standings shape is ${e.standings}, not named or league`);
+  }
+  if (tables.length === 0) throw new Error(`${e.slug}'s standings are read by written names, and it writes none down`);
   if (tables.length > MAX_GROUPS) throw new Error(`${e.slug} writes ${tables.length} table names down, and a payload's first ${MAX_GROUPS} are read`);
   const keys = new Set<string>();
   for (const [name, key] of tables) {
@@ -344,6 +376,7 @@ function checkTables(e: CompetitionEntry): void {
       throw new Error(`${e.slug}'s table name ${JSON.stringify(name.slice(0, MAX_NAME_UNITS))} cannot be printed whole as a label of at most ${MAX_TABLE_LABEL_COLUMNS} columns`);
     }
     if (typeof key !== 'string' || !TABLE_KEY.test(key)) throw new Error(`${e.slug}'s table key "${key}" is not 2 to 12 upper-case letters, digits or hyphens, a letter first`);
+    if (key === LEAGUE_KEY) throw new Error(`${e.slug}'s table key "${key}" is a league's one table's`);
     if (keys.has(key)) throw new Error(`${e.slug}'s table key "${key}" belongs to two names`);
     keys.add(key);
   }
@@ -421,6 +454,9 @@ export function deriveTables(entries: readonly CompetitionEntry[]): DerivedTable
     ),
     standingsTables: record(
       entries.flatMap((e) => (e.tables !== undefined ? [[e.slug, record(Object.entries(e.tables))] as const] : [])),
+    ),
+    standingsTournaments: record(
+      entries.flatMap((e) => (e.tournaments !== undefined ? [[e.slug, Object.freeze([...e.tournaments])] as const] : [])),
     ),
     leagueNumber: record(entries.map((e) => [e.slug, e.leagueNumber] as const)),
     noBracket: frozenSet(entries.filter((e) => e.bracket === 'not-applicable').map((e) => e.slug)),

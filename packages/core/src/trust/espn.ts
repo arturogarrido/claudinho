@@ -24,7 +24,7 @@
  *      name. An id ADDS a refusal; two different ids never make `Mexico` vs
  *      `Mexico` a fixture.
  */
-import { competitionKind, seasonSlugOf, standingsTablesOf, type TeamKind, teamKind, writtenPhaseOf } from '../kinds';
+import { competitionKind, seasonSlugOf, standingsTablesOf, standingsTournamentsOf, type TeamKind, teamKind, writtenPhaseOf } from '../kinds';
 import { isFinished } from '../normalize';
 import type { GroupStandings, StandingRow } from '../standings';
 import type { Match, MatchEvent, MatchRound, Stage, Status, Team } from '../types';
@@ -41,7 +41,7 @@ import {
   statedCode,
 } from './match';
 import { isStandingsUidOf, onlyOne, ownLeague } from './league';
-import { sealSeason } from './season';
+import { sealSeason, seasonYear } from './season';
 import {
   canonicalTimestamp,
   count,
@@ -78,7 +78,9 @@ const MAX_TABLE_NAME_UNITS = 64;
 /**
  * How a competition's standings payload is read. `groups`: every table is
  * named by one of the group grammars. `league`: the competition is authorised
- * to serve exactly ONE table, whatever its name (a season, a phase). `named`:
+ * to serve exactly ONE table, whatever its name (a season, a phase); one that
+ * plays a stage in groups writes their names down, and its one table's too (a
+ * tournament's, with its year), and is read by those. `named`:
  * every table is known by its exact name, written down with its key
  * (`STANDINGS_TABLES`). `none`:
  * the competition has no table (knockout from the first round), and the
@@ -873,6 +875,19 @@ function tableKey(name: unknown): string | undefined {
   return undefined;
 }
 
+/** A table child's raw name. */
+function tableName(child: unknown): unknown {
+  const { name, abbreviation } = (child ?? {}) as { name?: unknown; abbreviation?: unknown };
+  return typeof name === 'string' ? name : abbreviation;
+}
+
+/** Whether a child is a league's one table in a written tournament: its RAW name is exactly that name and the child's own year. */
+function isTournamentTable(child: unknown, tournaments: readonly string[] | undefined): boolean {
+  const { name, standings } = (child ?? {}) as { name?: unknown; standings?: { season?: unknown } | null };
+  const year = seasonYear(standings?.season);
+  return year !== undefined && (tournaments ?? []).some((t) => name === `${t} ${year}`);
+}
+
 /** A written table's key, from its RAW name: exact, and by own property. */
 function writtenKey(tables: Readonly<Record<string, string>> | undefined, name: unknown): string | undefined {
   return tables !== undefined && typeof name === 'string' && Object.hasOwn(tables, name) ? tables[name] : undefined;
@@ -937,12 +952,13 @@ function refusedStandings(truncated: boolean): EspnStandingsList {
  * Every child either becomes a table (it may still turn out partial: rows
  * refused) or makes the INVENTORY incomplete; nothing is skipped. A child does
  * not become a table when: it is a named group (or a league's one child) with
- * no usable rows; its name is outside the grammar (for a named shape: is not a
- * written one), with rows or without; its
+ * no usable rows; its name is outside the grammar (where tables are
+ * read by their written names: is not one of them), with rows or without; its
  * rows are not a list; two children claim its key (it belongs to neither); or
  * it comes after the last slot. A table at the payload's root, beside the
  * children, is not read either, and makes the inventory incomplete. So does a
- * written name (`named`) that no child of a list with children carries.
+ * written name that no child of a list with children carries (`named`, or a
+ * league's list of its groups).
  *
  * A payload with tables nobody can inspect is refused WHOLE: more children
  * than the bound, or a child with children of its own (a non-empty list, or
@@ -970,10 +986,13 @@ export function parseEspnStandings(
    */
   competition?: string,
   /**
-   * The tables a `named` shape reads, by their exact names, each with its key:
-   * the competition's written ones. No other shape reads them.
+   * The tables a `named` shape reads, by their exact names, each with its key,
+   * or a league in a stage it plays in groups: the competition's written ones.
+   * No other shape reads them.
    */
   tables: Readonly<Record<string, string>> | undefined = standingsTablesOf(competition),
+  /** The tournaments whose one table a league that writes groups is authorised to serve: the competition's written ones. */
+  tournaments: readonly string[] | undefined = standingsTournamentsOf(competition),
 ): EspnStandingsList {
   // Another league's tables, or a document that does not say whose it is.
   if (competition !== undefined && !isStandingsUidOf((raw as { uid?: unknown } | null | undefined)?.uid, competition)) {
@@ -1011,6 +1030,13 @@ export function parseEspnStandings(
   if (!Array.isArray(rawChildren)) return refusedStandings(false);
   if (rawChildren.length > MAX_TABLE_CHILDREN) return refusedStandings(true);
   const children = rawChildren as unknown[];
+  // A league that writes groups down serves its one table, alone, or those.
+  // That table is known by its name too, a written tournament's with its year:
+  // any other list is read by the groups' names, and one child alone that is
+  // neither is refused, or half the clubs would be the whole roster.
+  const byName =
+    shape === 'named' ||
+    (shape === 'league' && tables !== undefined && !(children.length === 1 && isTournamentTable(children[0], tournaments)));
 
   let complete = true;
   let inventoryComplete = true;
@@ -1043,9 +1069,9 @@ export function parseEspnStandings(
     const entries =
       standings && typeof standings === 'object' ? (standings as { entries?: unknown }).entries : undefined;
     const hasRows = Array.isArray(entries) && entries.length > 0;
-    const name = typeof child.name === 'string' ? child.name : child.abbreviation;
+    const name = tableName(child);
 
-    if (shape === 'league') {
+    if (shape === 'league' && !byName) {
       // Authorised by the competition, not inferred from the payload: exactly
       // one child, and it is the table. Two children (an Apertura and a
       // Clausura together) are not read as the first of them.
@@ -1059,7 +1085,7 @@ export function parseEspnStandings(
       continue;
     }
 
-    const key = shape === 'named' ? writtenKey(tables, name) : tableKey(name);
+    const key = byName ? writtenKey(tables, name) : tableKey(name);
     if (!key || (expected && !expected.includes(key))) {
       // Nothing is skipped. A child with an empty rows list under a name the
       // grammar does not know used to be waved through as "a knockout stage":
@@ -1077,7 +1103,7 @@ export function parseEspnStandings(
     }
     // A lettered group keeps its localized title and carries no label.
     const label =
-      shape === 'named'
+      byName
         ? namedTableLabel(name, standings)
         : /^[A-Z]$/.test(key)
           ? undefined
@@ -1087,7 +1113,7 @@ export function parseEspnStandings(
   // A written table no child carried is missing. An empty list is not that: no
   // table is served yet, as for every other shape (asked by its key, the table
   // is unavailable: `getStandings`).
-  if (shape === 'named' && children.length > 0 && Object.values(tables ?? {}).some((key) => !claims.has(key))) {
+  if (byName && children.length > 0 && Object.values(tables ?? {}).some((key) => !claims.has(key))) {
     refuseTable();
   }
 

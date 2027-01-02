@@ -75,8 +75,10 @@ is the [`AGENTS.md`](AGENTS.md#conventions) "Conventions" bullet "The supported 
 1. **The row**: its ESPN slug, an alias (lower case, digits and hyphens, no dot), its name, the
    teams it fields (`nation` or `club`), its kind (`league` or `cup`), a league's season name where
    it has one, its standings shape (`league`, `groups`, `named` with the exact names of its tables and their
-   keys, or `none`), the season slugs of its own it files matches under, where the shared grammar does not
-   read them (`phases`), what `bracket` and `markets` are
+   keys, or `none`; a `league` that plays a stage in groups writes those groups' names and keys (`tables`) and
+   the names of its one table without their year (`tournaments`) too: ask the feed for each stage of a past
+   season, `standings?season=<year>&seasontype=<n>`), the season slugs of its own it files matches under, where
+   the shared grammar does not read them (`phases`), what `bracket` and `markets` are
    for it (`offered`, `not-offered-yet`, `not-applicable`; a row may offer a bracket only for the
    bundled competition, whose knockout topology ships with the clients: the derivation refuses any
    other), how often it has an edition, and its `leagueNumber`: the number ESPN states for the
@@ -93,8 +95,10 @@ is the [`AGENTS.md`](AGENTS.md#conventions) "Conventions" bullet "The supported 
    in the list of the case that reads it there (the per-league list for a `league` shape, whatever the
    competition's kind; the lettered-groups list for lettered groups; for another shape, numbered groups
    or groups under a league, read that file for the case that fits, or write one; a `named` shape has its own
-   file, `named-tables.test.ts`, which holds its tables' names and reads its payload). A payload is opened only by a
-   case that lists its slug: unlisted, it is never read; its slug in `espn-canary.test.ts`'s
+   file, `named-tables.test.ts`, which holds its tables' names and reads its payload, and a `league` that writes
+   groups has one more, `uruguay-tables.test.ts`, which reads a payload of each form). `other-league.test.ts` opens
+   every row's payload by itself (a row with no file fails there), but does not replace that entry: it asks only
+   that the list of tables is whole for its own competition and for no other; its slug in `espn-canary.test.ts`'s
    watched list (and its league-shape list, when its standings shape is `league`); and, for a `nation`
    row, its slug in `flags-generated.test.ts`'s list of nation competitions (a row left out is never
    checked for flags, and no test fails). All six are under `packages/core/test/`. Other tests use a value because the table does not hold it (an unlisted slug, a refused name,

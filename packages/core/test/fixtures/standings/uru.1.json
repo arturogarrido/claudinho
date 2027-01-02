@@ -11,6 +11,7 @@
    "name": "Torneo Clausura 2026",
    "abbreviation": "2026 Clausura",
    "standings": {
+    "season": 2026,
     "entries": [
      {
       "team": {

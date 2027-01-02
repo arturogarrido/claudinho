@@ -31,6 +31,7 @@ import {
 } from '../../../scripts/espn-canary.mjs';
 import * as core from '../src';
 import { namedFeed } from './named-feed';
+import { uruguayTables } from './uruguay-feed';
 
 /** The competitions the canary asks by default: the supported table's rows (0.11 · 2.5a: the list is core's). */
 const CANARY_COMPETITIONS = core.SUPPORTED.map((e) => e.slug);
@@ -1230,6 +1231,15 @@ describe('found in review: absence is a finding, and the product’s own parser 
       ['eng.1', 'esp.1', 'ger.1', 'ita.1', 'mex.1', 'uru.1', 'uefa.champions'].sort(),
     );
     expect(CANARY_COMPETITIONS.filter((c) => core.STANDINGS_SHAPE[c] === 'named')).toEqual(['usa.1']);
+  });
+
+  it('a league that plays a stage in groups is healthy in each form of its year, and red with a group missing', async () => {
+    const verdict = async (tables: unknown) =>
+      (await run((url) => json(url.includes('/standings') ? tables : scoreboard(url)), ['uru.1'])).rows.find((x) => x.request === 'standings')?.verdict;
+    for (const stage of ['apertura-2026', 'intermedio-2026', 'inicial-2027'] as const) expect(await verdict(uruguayTables(stage)), stage).toBe('ok');
+    const one = uruguayTables('inicial-2027');
+    one.children.pop();
+    expect(await verdict(one)).toBe('changed');
   });
 
   describe('found in review (round 2): the product’s parser is asked wherever it reads the tables, not only for the bundle', () => {

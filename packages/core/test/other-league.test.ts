@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { EspnAdapter, ProviderError, SUPPORTED, getMatchesForDate, getNextFixtureForTeam, getStandings } from '../src';
-import { LEAGUE_NUMBER } from '../src/kinds';
+import { LEAGUE_NUMBER, standingsShapeOf } from '../src/kinds';
 import { type CompetitionEntry, deriveTables } from '../src/supported';
 import { parseEspnEvents, parseEspnSeason, parseEspnStandings } from '../src/trust';
 import measured from './fixtures/leagues.json';
@@ -178,10 +178,11 @@ describe('a standings answer that is another league’s', () => {
   });
 
   it('no measured league’s answer is read for any other supported competition, by either rule', () => {
-    const { uid: _uid, ...rest } = recorded('eng.1');
     for (const asked of [...SUPPORTED.map((e) => e.slug), 'fifa.friendly']) {
-      const shape = asked === 'concacaf.champions' ? 'none' : 'league';
-      const body = shape === 'none' ? { name: 'A Cup', season: { year: 2026 } } : rest;
+      // Each one's own recorded tables, read by its own shape (the friendlies have none: a league's).
+      const listed = asked !== 'fifa.friendly';
+      const shape = listed ? standingsShapeOf(asked) : 'league';
+      const { uid: _uid, ...body } = recorded(listed ? asked : 'eng.1');
       for (const stated of Object.keys(measured)) {
         const own = asked === stated;
         expect(parseEspnEvents(scoreboard(of(stated)), { competition: asked }).readable, `${asked} ${stated}`).toBe(own);
