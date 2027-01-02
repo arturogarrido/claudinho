@@ -8,7 +8,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { SUPPORTED } from '../src';
 
 const file = new URL('../../plugin/hooks/team-colors.ts', import.meta.url);
-const source = readFileSync(file, 'utf8');
+// A Windows checkout may write it with CRLF.
+const source = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
 const block = source.slice(source.indexOf('export const TEAM_COLORS'), source.indexOf('export const NATION_IDS'));
 const rows = [...block.matchAll(/^ {2}'espn:(\d+)': \['([0-9a-f]{6})'(?:, '([0-9a-f]{6})')?\], \/\/ (.+)$/gm)];
 /** What the plugin reads: the module's own table, run, never its text (a row in a comment gives nobody a color). */
