@@ -113,6 +113,9 @@ is the [`AGENTS.md`](AGENTS.md#conventions) "Conventions" bullet "The supported 
 5. **The README matrix**: `pnpm -r build && pnpm gen:readme-matrix` rewrites the capability table
    in the root README and the CLI's README from the table; a test fails when a committed block
    differs.
+6. **The plugin's colors**: its teams in `packages/plugin/hooks/team-colors.ts`, by the provider's id, with the
+   plugin's version in its manifest. `plugin-team-colors.test.ts` names each team of the recorded tables that
+   has none (it would get pitch green), unless the test's own list holds it.
 
 ## Comparing MCP tool contracts
 
