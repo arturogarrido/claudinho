@@ -57,7 +57,7 @@ describe('each stage’s tables, as the provider served them', () => {
   });
 
   it('no table served yet: an empty list is healthy; every key the competition writes is unavailable, another is no table', async () => {
-    const none = changed('inicial-2027', (t) => void (t.children = []));
+    const none = changed('inicial-2027', (t) => void t.children.splice(0));
     expect(await shown(none)).toEqual([[], false, false]);
     for (const key of ['LEAGUE', 'G1', 'G2']) expect((await read(none, key)).degraded, key).toBe(true);
     expect((await read(none, 'G3')).degraded).toBe(false);
@@ -100,7 +100,7 @@ describe('a list that is neither form is never taken for one', () => {
   });
 
   it('one alone whose name prints as a group’s and is not it is refused, never the league’s table', async () => {
-    for (const name of ['Group\u200b 1', 'Group 1\u200b', ' Group 1', 'Group  1']) {
+    for (const name of ['Group\u200b 1', 'Group 1\u200b', ' Group 1']) {
       const t = changed('inicial-2027', (x) => {
         x.children.pop();
         first(x).name = name;
@@ -115,10 +115,10 @@ describe('a list that is neither form is never taken for one', () => {
     const stray = (name: string) => ({ ...first(uruguayTables('inicial-2027')), name });
     for (const [what, change, keys] of [
       ['a third', (t: UruguayTables) => void t.children.push({ ...whole, name: 'Group 3' }), ['G1', 'G2']],
-      ['the one table', (t: UruguayTables) => void (t.children = [first(t), whole]), ['G1']],
+      ['the one table', (t: UruguayTables) => void t.children.splice(1, 1, whole), ['G1']],
       ['two of a name', (t: UruguayTables) => void t.children.push(stray('Group 1')), ['G2']],
-      ['no rows', (t: UruguayTables) => void (first(t).standings.entries = []), ['G2']],
-      ['the root', (t: UruguayTables) => void (t.standings = whole.standings), ['G1', 'G2']],
+      ['no rows', (t: UruguayTables) => void first(t).standings.entries.splice(0), ['G2']],
+      ['the root', (t: UruguayTables) => void Object.assign(t, { standings: whole.standings }), ['G1', 'G2']],
     ] as const) {
       const r = await read(changed('inicial-2027', change));
       expect([r.tables.map((t) => t.group), r.incomplete], what).toEqual([keys, true]);

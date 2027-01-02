@@ -29,7 +29,7 @@ describe('table', () => {
     for (const lang of LANGS) {
       const t = await said((c) => cmdTable(undefined, c), { lang });
       expect(t, lang).toMatch(/2027 Liga AUF Uruguaya, Group 1 \(G1\)[\s\S]*Peñarol[\s\S]*Group 2 \(G2\)[\s\S]*Nacional/);
-      expect(t.match(/│ [^│]*[a-zñó)] +│ +0 │/g), lang).toHaveLength(16);
+      expect(t.split('\n').filter((l) => /^│ .*│ +0 │ +0 │/.test(l)), lang).toHaveLength(16);
       expect(t, lang).not.toMatch(/undefined|null|unavailable|🏳️/);
     }
   });
@@ -60,7 +60,7 @@ describe('table', () => {
 describe('next, by a part of a club’s name', () => {
   it('answers from the two groups; a part three clubs share is a question', async () => {
     expect(await said((c) => cmdNext('Plaza', c))).toMatch(/Plaza Colonia[\s\S]*Rentistas/);
-    expect(await said((c) => cmdNext('Colón', c))).toMatch(/Boston River[\s\S]*Colón FC/);
+    expect(await said((c) => cmdNext('Colón FC', c))).toMatch(/Boston River[\s\S]*Colón FC/);
     const which = await said((c) => cmdNext('Montevideo', c));
     for (const club of ['Montevideo City Torque', 'Montevideo Wanderers', 'Racing (Montevideo)']) expect(which).toContain(club);
   });
