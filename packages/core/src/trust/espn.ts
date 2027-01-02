@@ -1194,7 +1194,8 @@ export function parseEspnStandings(
     const unsent = highest - rawEntries.length;
     if (unsent > 0) {
       complete = false;
-      omitted += Math.min(unsent, MAX_GROUP_ROWS);
+      // A rank no table has room for never counts past a whole table; rows that were sent always count.
+      omitted = Math.max(omitted, Math.min(omitted + unsent, MAX_GROUP_ROWS));
     }
     out.push({
       group: candidate.key,

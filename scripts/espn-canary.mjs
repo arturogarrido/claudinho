@@ -173,7 +173,8 @@ function unwrittenPhase(core, competition, events, matches) {
   if (core.entryOf(competition, core.SUPPORTED)?.phases === undefined) return undefined;
   for (const match of matches) {
     if (match.stage !== 'OTHER') continue;
-    const slug = events.find((event) => event?.id === match.id)?.season?.slug;
+    // The record the product read: one it set aside may carry the same id.
+    const slug = events.find((event) => core.mapEspnEvent(event, { competition })?.id === match.id)?.season?.slug;
     if (slug !== undefined && slug !== null && slug !== '') return shown(match.stageLabel ?? slug);
   }
   return undefined;
