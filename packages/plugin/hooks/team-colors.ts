@@ -2,6 +2,9 @@
 // Generated from the provider's recorded team lists (Nov 14, 2026), the maintainer's list of national teams and
 // clubs, and hand-written corrections where the provider's kit colors mislead; a color the provider uses as a
 // placeholder is not a team's color, and a team with no other is left out. Plain color values only: no crest, kit or logo.
+// Added on Jan 2, 2027: MLS's clubs, from the provider's two colors (a second one corrected where the club describes
+// itself by another, and of a black and a brighter color the brighter one first: a fan in black is lost on the stadium's
+// stand), and the Uruguayan clubs the provider has only placeholders for, from each club's description of its shirt.
 // And national teams' flags (`FLAG_COLORS`, plugin 0.10.0): each flag as two or three plain colors in the flag's
 // order, for the stadium's scarf. Plain color values only: no crest, emblem or logo.
 
@@ -254,10 +257,35 @@ export const TEAM_COLORS: Readonly<Record<string, readonly [string, string?]>> =
   'espn:521': ['81c0ff'], // Slovan Bratislava
   'espn:2250': ['008057', 'ffffff'], // Sporting CP
   'espn:510': ['000080'], // Viking FK
+  // usa.1 (its other nine clubs are under concacaf.champions)
+  'espn:18418': ['9d2235', 'aa9767'], // Atlanta United FC
+  'espn:20906': ['00b140', '000000'], // Austin FC
+  'espn:9720': ['003da6', '000000'], // CF Montréal
+  'espn:21300': ['0085ca', '000000'], // Charlotte FC
+  'espn:182': ['ff0000', '7ccdef'], // Chicago Fire FC
+  'espn:184': ['8a2432', '8ab7e9'], // Colorado Rapids
+  'espn:183': ['fedd00', '000000'], // Columbus Crew
+  'espn:193': ['d61018', '000000'], // D.C. United
+  'espn:185': ['c6093b', '001f5b'], // FC Dallas
+  'espn:6077': ['ff6b00', '101820'], // Houston Dynamo FC
+  'espn:17362': ['9bcde4', '000000'], // Minnesota United FC
+  'espn:189': ['022166', 'ce0e2d'], // New England Revolution
+  'espn:17606': ['9fd2ff', '000229'], // New York City FC
+  'espn:12011': ['60269e', 'f0d283'], // Orlando City SC
+  'espn:9723': ['2c5234', 'c99700'], // Portland Timbers
+  'espn:4771': ['a32035', '013a81'], // Real Salt Lake
+  'espn:190': ['ba0c2f', 'ffc72c'], // Red Bull New York
+  'espn:191': ['003da6', '000000'], // San Jose Earthquakes
+  'espn:186': ['a7c6ed', '0a2240'], // Sporting Kansas City
+  'espn:21812': ['ec1458', '001544'], // St. Louis CITY SC
+  'espn:7318': ['aa182c', 'ffffff'], // Toronto FC
   // uru.1
+  'espn:21403': ['e30613', '003399'], // Albion FC
   'espn:9999': ['e30613', '006633'], // Boston River
+  'espn:131688': ['e30613', 'ffffff'], // Central Español Fútbol Club
   'espn:5490': ['87ceeb', 'ffffff'], // Cerro
   'espn:9902': ['003399', 'ffffff'], // Cerro Largo
+  'espn:134287': ['006633', 'e30613'], // Colón FC
   'espn:4817': ['ffffff', '000000'], // Danubio
   'espn:1007': ['5e2a84', 'ffffff'], // Defensor Sporting
   'espn:10000': ['e30613', '006633'], // Deportivo Maldonado
@@ -267,8 +295,10 @@ export const TEAM_COLORS: Readonly<Record<string, readonly [string, string?]>> =
   'espn:5501': ['000000', 'ffffff'], // Montevideo Wanderers
   'espn:2684': ['ffffff', '003399'], // Nacional
   'espn:2683': ['fdb913', '000000'], // Peñarol
+  'espn:5495': ['ffffff', '006633'], // Plaza Colonia
   'espn:6866': ['e30613', 'fdb913'], // Progreso
   'espn:9903': ['006847', 'ffffff'], // Racing (Montevideo)
+  'espn:5497': ['e30613', 'ffffff'], // Rentistas
   // conmebol.libertadores
   'espn:19425': ['ff0000'], // Always Ready
   'espn:3': ['e30613', 'ffffff'], // Argentinos Juniors
@@ -312,8 +342,8 @@ export const TEAM_COLORS: Readonly<Record<string, readonly [string, string?]>> =
   'espn:18966': ['000000', 'c39e6d'], // LAFC
   'espn:131587': ['ece83a', '003087'], // Mount Pleasant FA
   'espn:18986': ['ece83a', '1f1646'], // Nashville SC
-  'espn:10739': ['e0d0a6'], // Philadelphia Union
-  'espn:22529': ['f89e1a'], // San Diego FC
+  'espn:10739': ['e0d0a6', '051f31'], // Philadelphia Union
+  'espn:22529': ['f89e1a', '02152b'], // San Diego FC
   'espn:9726': ['5d9741', '005595'], // Seattle Sounders FC
   'espn:9727': ['00245e', '9dc2ea'], // Vancouver Whitecaps
   // fifa.cwc
