@@ -3,8 +3,9 @@
 // clubs, and hand-written corrections where the provider's kit colors mislead; a color the provider uses as a
 // placeholder is not a team's color, and a team with no other is left out. Plain color values only: no crest, kit or logo.
 // Added on Jan 2, 2027: MLS's clubs, from the provider's two colors (a second one corrected where the club describes
-// itself by another, and of a black and a brighter color the brighter one first: a fan in black is lost on the stadium's
-// stand), and the Uruguayan clubs the provider has only placeholders for, from each club's description of its shirt.
+// itself by another or, for San Diego, wears another; and of a black and a brighter color the brighter one first: a fan
+// in black is lost on the stadium's stand), and the Uruguayan clubs the provider has only placeholders for, from their
+// shirts as Spanish Wikipedia describes them.
 // And national teams' flags (`FLAG_COLORS`, plugin 0.10.0): each flag as two or three plain colors in the flag's
 // order, for the stadium's scarf. Plain color values only: no crest, emblem or logo.
 
