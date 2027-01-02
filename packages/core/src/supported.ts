@@ -402,8 +402,9 @@ export function deriveTables(entries: readonly CompetitionEntry[]): DerivedTable
     numbered.set(e.leagueNumber, e.slug);
     checkTables(e);
     for (const slug of Object.keys(e.phases ?? {})) {
-      // `constructor`, which every object has, is the one word of that form the grammar never reads as a phase.
-      if (!PHASE_SLUG.test(slug) || Object.hasOwn(Object.prototype, slug)) throw new Error(`${e.slug}'s phase slug ${JSON.stringify(slug.slice(0, MAX_NAME_UNITS))} is not 1 to 64 lower-case letters, digits or hyphens`);
+      // `constructor`: the one word of that form the grammar never reads as a phase.
+      if (Object.hasOwn(Object.prototype, slug)) throw new Error(`${e.slug}'s phase slug ${JSON.stringify(slug)} is a name every object has, which is never read as a phase`);
+      if (!PHASE_SLUG.test(slug)) throw new Error(`${e.slug}'s phase slug ${JSON.stringify(slug.slice(0, MAX_NAME_UNITS))} is not 1 to 64 lower-case letters, digits or hyphens`);
     }
   }
   return Object.freeze({

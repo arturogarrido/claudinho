@@ -160,7 +160,8 @@ function notATurn(core, competition, years) {
   return steps.length !== 1 || steps[0] < 1 || steps[0] > cadenceOf(core, competition);
 }
 /**
- * A phase the provider files under a slug nobody wrote down, in a competition
+ * A phase the provider files under a slug nobody wrote down (neither the row
+ * nor the grammar every competition shares), in a competition
  * whose row writes its own phases (`phases`: MLS's season and its play-off
  * rounds), as a detail shows it: the provider's words, which the product shows
  * too, or the value as it was sent where it has no words (a slug in a form the
@@ -356,7 +357,7 @@ function checkScoreboard(core, adapter, parts, matches, seasonEnds) {
   const ends = twoEnds(core, parts, seasonEnds);
   if (ends) return { verdict: 'changed', detail: ends };
   const phase = unwrittenPhase(core, adapter.competition, events, matches);
-  if (phase) return { verdict: 'changed', detail: `a phase its row does not write: ${phase}` };
+  if (phase) return { verdict: 'changed', detail: `a phase nobody wrote down: ${phase}` };
   const turn = meta.season ? '' : `; across a season turn (${seasons.map((s) => s.year).join(' and ')})`;
   return {
     verdict: 'ok',

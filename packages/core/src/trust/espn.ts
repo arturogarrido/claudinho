@@ -1129,6 +1129,7 @@ export function parseEspnStandings(
       omitted += rawEntries.length - MAX_GROUP_ROWS;
     }
     const entries = takeBounded<RawEntry>(rawEntries, MAX_GROUP_ROWS);
+    let highest = 0; // the highest rank a row states, a refused row's too
     // Identity is table-local. Other competitions can reuse a provider code in
     // different tables, and two distinct teams can share an abbreviation.
     // Within a table, a shared abbreviation is two teams ONLY when both rows
@@ -1139,6 +1140,7 @@ export function parseEspnStandings(
     const seenRanks = new Set<number>();
     const ranked: Array<{ row: StandingRow; rank: number }> = [];
     for (const e of entries) {
+      highest = Math.max(highest, statVal(e?.stats, 'rank') ?? 0);
       const r = entryToRow(e, kind);
       if (r.kind !== 'valid') {
         if (r.kind !== 'definitive-none') complete = false;
@@ -1184,16 +1186,15 @@ export function parseEspnStandings(
       refuseTable();
       continue;
     }
-    // The ranks say how long the table is. One above the number of rows read
-    // is a row that was never sent: nothing else would say so, and a roster
+    // The ranks say how long the table is: one above the number of rows sent
+    // is a row that was never sent. Nothing else would say so, and a roster
     // taken for whole would answer a part of a name with the club left. (321
-    // tables of seven seasons, Jan 1 2027: none repeats a rank, and none holds
-    // one above its number of rows. A missing LAST row shows in no rank.) A
-    // row refused above is in the same gap, so it is not counted twice.
-    const highest = ranked.reduce((max, { rank }) => Math.max(max, rank), 0);
-    if (highest > ranked.length) {
+    // tables of seven seasons, Jan 1 2027: each one's ranks run from 1 to its
+    // number of rows. A missing LAST row shows in no rank.)
+    const unsent = highest - rawEntries.length;
+    if (unsent > 0) {
       complete = false;
-      omitted = Math.max(omitted, Math.min(highest - ranked.length, MAX_GROUP_ROWS));
+      omitted += Math.min(unsent, MAX_GROUP_ROWS);
     }
     out.push({
       group: candidate.key,
