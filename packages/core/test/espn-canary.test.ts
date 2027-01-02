@@ -177,6 +177,14 @@ describe('a phase nobody wrote down, in a competition whose row writes its own (
     }
   });
 
+  it('a match is judged by its own slug: one in play that states none, listed after one that is not in play', async () => {
+    const playing = { status: { type: { name: 'STATUS_FIRST_HALF', state: 'in' } }, competitions: [{ competitors: event('2').competitions[0]?.competitors.map((c) => ({ ...c, score: '1' })) }] };
+    const beside = (season: unknown): Handler => (url) =>
+      json(isList(url) ? listOf(url) : url.includes('/standings') ? MLS_TABLES : scoreboard(url, [event('1', { season: { slug: 'sprint-season' } }), event('2', { season, ...playing })]));
+    expect(verdicts(await run(beside({}), ['usa.1'])).live).toBe('ok');
+    expect((await run(beside({ slug: 'sprint_season' }), ['usa.1'])).rows.find((x) => x.request === 'live')?.detail).toBe('a phase nobody wrote down: "sprint_season"');
+  });
+
   it('a match that states no phase is not one, and a competition whose row writes none is not asked', async () => {
     for (const season of [{}, { slug: null }, { slug: '' }, undefined, null]) expect((await run(filedUnder(season), ['usa.1'])).red, JSON.stringify(season)).toBe(false);
     expect((await run((url) => json(isList(url) ? listOf(url) : url.includes('/standings') ? standingsOf(url) : scoreboard(url, [event('1', { season: { slug: 'something-new' } })])))).red).toBe(false);
@@ -204,6 +212,15 @@ describe('one season number with two end dates: two editions the product would t
     expect(verdicts(r)).toMatchObject({ live: 'ok', day: 'ok', window: 'ok', discovery: 'changed' });
     const said = r.rows.find((x) => x.request === 'discovery')?.detail;
     for (const part of ['two end dates', SEASON.endDate, OTHER_END.endDate]) expect(said).toContain(part);
+  });
+
+  it('between two questions when a request beside it failed: the end that was served is still compared', async () => {
+    const down = (gone: string): Handler => (url) => asked(url) === gone ? json({}, 503) : isList(url) ? json(listOf(url)) : url.includes('/standings') ? json(standings()) : json({ leagues: [{ season: asked(url) === '' ? SEASON : OTHER_END }], events: filed(url, [event('1', { date: '2026-10-25T11:30Z' })]) });
+    const day = await run(down('20261009'));
+    expect(day.rows.find((x) => x.request === 'window')).toMatchObject({ verdict: 'changed', detail: expect.stringContaining('two end dates') });
+    const f = feed(down('202611'));
+    const month = await runCanary({ core, competitions: ['eng.1'], fetchImpl: f.fetchImpl, now: new Date('2026-10-25T12:00:00Z'), pauseMs: 0 });
+    expect(month.rows.find((x) => x.request === 'discovery')).toMatchObject({ verdict: 'changed', detail: expect.stringContaining('two end dates') });
   });
 
   it('two competitions with one season number each have their own end, and are no finding', async () => {

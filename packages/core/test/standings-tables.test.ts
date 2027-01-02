@@ -185,6 +185,16 @@ describe('a table whose ranks pass its number of rows lost a row', () => {
     }
   });
 
+  it('a lettered group and a written table say it as a league’s table does, and that table alone', async () => {
+    for (const [slug, first] of [['fifa.world', 'A'], ['usa.1', 'EAST']] as const) {
+      const payload = recorded(slug) as unknown as Ranked;
+      const table = payload.children[0]?.standings;
+      if (table) table.entries = table.entries.filter((e) => e.stats.find((s) => s.name === 'rank')?.value !== 2);
+      const { tables } = await read(slug, undefined, payload);
+      expect(tables.filter((t) => t.partial).map((t) => [t.group, t.partial]), slug).toEqual([[first, { omitted: 1 }]]);
+    }
+  });
+
   it('rows past the cut were sent: they are counted once, whatever order the table comes in', async () => {
     const t = child('2026-27 English Premier League', MAX_GROUP_ROWS + 5);
     for (const entries of [t.standings.entries, [...t.standings.entries].reverse()]) {
