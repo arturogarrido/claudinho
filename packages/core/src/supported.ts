@@ -84,16 +84,19 @@ export interface CompetitionEntry {
   /**
    * How its standings are read: `league` (authorised to serve exactly ONE
    * table: a fact of the competition, never inferred from a payload having one
-   * child), `groups` (lettered or numbered groups), `named` (several tables,
+   * child; or, where the row writes {@link tables}, those instead, in a stage
+   * it plays in groups), `groups` (lettered or numbered groups), `named` (several tables,
    * each known by its written name: {@link tables}), `none` (no table at all:
    * knockout from the first round).
    */
   readonly standings: 'league' | 'groups' | 'named' | 'none';
   /**
-   * The tables of a `named` shape, and of no other: the provider's exact name
+   * The tables of a `named` shape, or the ones a `league` serves in place of
+   * its one table in a stage it plays in groups: the provider's exact name
    * for each, to the key a person asks for it by (`Eastern Conference`:
    * `EAST`). A key is 2 to 12 upper-case letters, digits or hyphens, a letter
-   * first: one letter alone is a lettered group.
+   * first: one letter alone is a lettered group. `LEAGUE` is a league's one
+   * table, never a written one.
    */
   readonly tables?: Readonly<Record<string, string>>;
   /** What `bracket` is for it. */
@@ -133,7 +136,10 @@ export const BUNDLED_SLUG = 'fifa.world';
  *     rounds). `usa.1` writes its own phases: its 2027 season's slug and the
  *     nine its 2026 play-offs were filed under (measured Jan 1, 2027). Its two
  *     conference tables are the format it plays until May 2027; from July 2027
- *     it has one table and five division ones.
+ *     it has one table and five division ones. `uru.1` plays one stage of each
+ *     year in two groups (the 2026 Intermedio, the 2027 Torneo Inicial) and the
+ *     others in one table; the provider serves the stage being played alone
+ *     (measured Jan 1, 2027).
  *   - The four club cups. The Champions League's league phase reads as one
  *     table; the Concacaf Champions Cup has none (knockout from the first
  *     round); the Club World Cup is four-yearly.
@@ -164,7 +170,7 @@ export const SUPPORTED: readonly CompetitionEntry[] = Object.freeze(
       { slug: 'ita.1', alias: 'serie-a', name: 'Serie A', teams: 'club', kind: 'league', seasonSlug: 'italian-serie-a', standings: 'league', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 730 },
       { slug: 'ger.1', alias: 'bundesliga', name: 'Bundesliga', shortForms: ['buli'], teams: 'club', kind: 'league', seasonSlug: 'german-bundesliga', standings: 'league', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 720 },
       { slug: 'mex.1', alias: 'liga-mx', name: 'Liga MX', shortForms: ['lmx'], teams: 'club', kind: 'league', standings: 'league', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 760 },
-      { slug: 'uru.1', alias: 'liga-auf', name: 'Liga AUF Uruguaya', shortForms: ['auf'], teams: 'club', kind: 'league', standings: 'league', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 680 },
+      { slug: 'uru.1', alias: 'liga-auf', name: 'Liga AUF Uruguaya', shortForms: ['auf'], teams: 'club', kind: 'league', standings: 'league', tables: { 'Group 1': 'G1', 'Group 2': 'G2' }, bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 680 },
       {
         slug: 'usa.1', alias: 'mls', name: 'MLS', otherNames: ['Major League Soccer'], teams: 'club', kind: 'league',
         phases: {
@@ -186,7 +192,7 @@ export const SUPPORTED: readonly CompetitionEntry[] = Object.freeze(
       { slug: 'conmebol.libertadores', alias: 'libertadores', name: 'Libertadores', otherNames: ['Copa Libertadores', 'CONMEBOL Libertadores'], teams: 'club', kind: 'cup', standings: 'groups', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 783 },
       { slug: 'concacaf.champions', alias: 'concacaf-champions-cup', name: 'Concacaf Champions Cup', shortForms: ['ccc'], teams: 'club', kind: 'cup', standings: 'none', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 5699 },
       { slug: 'fifa.cwc', alias: 'club-world-cup', name: 'Club World Cup', otherNames: ['FIFA Club World Cup'], shortForms: ['cwc'], teams: 'club', kind: 'cup', standings: 'groups', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 4, leagueNumber: 5501 },
-    ] satisfies CompetitionEntry[]
+    ] satisfies CompetitionEntry[] as CompetitionEntry[]
   ).map((e) => Object.freeze(e)),
 );
 
@@ -208,6 +214,8 @@ const NAME_KEY = /^[a-z0-9]+$/;
  * fixture's group and has a localized title.
  */
 const TABLE_KEY = /^[A-Z][A-Z0-9-]{1,11}$/;
+/** The key of a league's one table (the trust layer's `LEAGUE_TABLE_KEY`, which a leaf module cannot import): no written table's. */
+const LEAGUE_KEY = 'LEAGUE';
 /** A season slug a row may write down: the form the stage grammar reads (`stageFromSlug`), which would never match another. */
 const PHASE_SLUG = /^[a-z0-9-]{1,64}$/;
 /** The longest value matched as a name, in UTF-16 units: bounded before any work. */
@@ -325,16 +333,16 @@ export interface DerivedTables {
 
 /**
  * Refuses a row whose written tables do not hold, naming it: the `named` shape
- * with none, or with more than are read (`MAX_GROUPS`), tables beside any
- * other shape, a name a surface could not print whole (it must be its own
+ * with none, more than are read (`MAX_GROUPS`), tables beside a shape that
+ * reads none (a league may write them or not), a name a surface could not print whole (it must be its own
  * label, at most 64 units and a table title's columns), a key outside its
- * grammar, or one key for two names.
+ * grammar or a league's own (`LEAGUE`), or one key for two names.
  */
 function checkTables(e: CompetitionEntry): void {
   const tables = Object.entries(e.tables ?? {});
   if (e.standings !== 'named') {
-    if (e.tables !== undefined) throw new Error(`${e.slug} writes table names down, and its standings shape is ${e.standings}, not named`);
-    return;
+    if (e.tables === undefined) return;
+    if (e.standings !== 'league') throw new Error(`${e.slug} writes table names down, and its standings shape is ${e.standings}, not named or league`);
   }
   if (tables.length === 0) throw new Error(`${e.slug}'s standings are named tables, and it writes no name down`);
   if (tables.length > MAX_GROUPS) throw new Error(`${e.slug} writes ${tables.length} table names down, and a payload's first ${MAX_GROUPS} are read`);
@@ -344,6 +352,7 @@ function checkTables(e: CompetitionEntry): void {
       throw new Error(`${e.slug}'s table name ${JSON.stringify(name.slice(0, MAX_NAME_UNITS))} cannot be printed whole as a label of at most ${MAX_TABLE_LABEL_COLUMNS} columns`);
     }
     if (typeof key !== 'string' || !TABLE_KEY.test(key)) throw new Error(`${e.slug}'s table key "${key}" is not 2 to 12 upper-case letters, digits or hyphens, a letter first`);
+    if (key === LEAGUE_KEY) throw new Error(`${e.slug}'s table key "${key}" is a league's one table's`);
     if (keys.has(key)) throw new Error(`${e.slug}'s table key "${key}" belongs to two names`);
     keys.add(key);
   }

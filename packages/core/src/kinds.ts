@@ -126,6 +126,8 @@ export function writtenPhaseOf(competition: string | undefined, slug: string): '
  *     season, a league phase). That is a fact about the competition, written
  *     down; it is never inferred from a payload having one child, because a
  *     grouped competition whose payload shrinks to one group is not a league.
+ *     One that plays a stage of its year in groups writes their names too
+ *     ({@link STANDINGS_TABLES}), and serves one form or the other.
  *   - `none`: the competition has no table (knockout from the first round).
  *     The provider then answers with no table list at all, and for such a
  *     competition, and only for one, that is an empty answer rather than an
@@ -150,8 +152,8 @@ export function standingsShapeOf(competition: string | undefined): StandingsShap
 }
 
 /**
- * The tables of a competition whose shape is `named` (the table's `tables`):
- * the provider's exact name for each, to the key it is asked for by. Read
+ * The tables a competition writes down (the table's `tables`: a `named` shape's,
+ * or the groups a `league` plays a stage in): the provider's exact name for each, to the key it is asked for by. Read
  * through {@link standingsTablesOf}, never by a bare index.
  */
 export const STANDINGS_TABLES: Readonly<Record<string, Readonly<Record<string, string>>>> =
