@@ -28,7 +28,7 @@ describe('resolveCompetition(explicit, env, saved)', () => {
   it('a raw slug written nowhere is experimental, with the slug as its name and no alias', () => {
     const r = resolveCompetition('fifa.friendly');
     expect(r).toEqual({ kind: 'selected', slug: 'fifa.friendly', name: 'fifa.friendly', chosenBy: 'flag', experimental: true });
-    expect(resolveCompetition(undefined, 'usa.1')).toMatchObject({ slug: 'usa.1', chosenBy: 'env', experimental: true });
+    expect(resolveCompetition(undefined, 'ned.1')).toMatchObject({ slug: 'ned.1', chosenBy: 'env', experimental: true });
     expect(resolveCompetition('a1.b2.c3')).toMatchObject({ experimental: true });
     // Real slugs carry underscores (measured Oct 4: `esp.copa_del_rey`, `eng.league_cup`, `ger.dfb_pokal` answer 200).
     expect(resolveCompetition('esp.copa_del_rey')).toMatchObject({ kind: 'selected', slug: 'esp.copa_del_rey', experimental: true });

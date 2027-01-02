@@ -279,7 +279,7 @@ describe('club rendering (MCP) — the stage grammar reaches the tools', () => {
   });
 
   it('a round with its own name: in text in the request\'s language, `round` beside the stage in data, on today, match and next', async () => {
-    // The adapter states the round: no competition's grammar does yet. The array is the adapter's own, with its account.
+    // The adapter states the round, whatever the competition (MLS's own are in `mls-surfaces.test.ts`). The array is the adapter's own, with its account.
     const NAMED = () => {
       const a = feed('uefa.champions', [{ id: '800000023', date: SAT, home: ARS, away: CHE }], 'quarterfinals', table([ARS, CHE]));
       for (const method of ['fetchByDate', 'fetchLive', 'fetchWindow'] as const) {

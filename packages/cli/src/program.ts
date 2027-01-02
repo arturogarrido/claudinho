@@ -159,7 +159,7 @@ export function buildProgram(): Command {
   program
     .command('table')
     .description('show standings (default: every table)')
-    .argument('[key]', 'a table: a group letter (A), or a key such as A1, A-B or LEAGUE')
+    .argument('[key]', 'a table: a group letter (A), or a key such as A1, A-B, LEAGUE or EAST')
     .action(async (group, _opts, cmd) => {
       try {
         await cmdTable(group, ctxFrom(cmd));

@@ -37,7 +37,8 @@ export interface GroupStandings {
   rows: StandingRow[];
   /**
    * Present when the provider's table could not be read in full: `omitted` rows
-   * were refused (malformed, duplicate, or beyond the row cap). The readable rows
+   * were refused (malformed, duplicate, or beyond the row cap) or never sent (a
+   * row states a rank above the number of rows sent): at least that many. The readable rows
    * stay usable, but a partial table carries no authority to confirm or project
    * qualification, and every surface says it is partial (audit A01).
    */

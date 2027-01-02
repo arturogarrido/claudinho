@@ -60,7 +60,7 @@ Use get_live during matches, get_today for a day's schedule, get_next_fixture fo
 Off the World Cup, get_next_fixture and get_match search from yesterday to 14 days ahead: an empty answer carrying horizon or window is about that span, not about the team or the match. betweenEditions means the competition's edition has ended and the next has not started.
 Never infer that a fixture is happening now from get_next_fixture: relay the returned competition, the fixture, its date and its state, and call it in play only when the returned state says so; an empty answer keeps its horizon or verdict, never an invented fixture.
 An empty get_today or get_live may carry nextDay or nextKickoff: the next day with a fixture, or the next kickoff ahead, never a match in play now; horizon says none falls in the next 14 days.
-get_standings with no group returns every table. One table is selected by its key, which every table's title shows in parentheses unless it is a plain group letter: A to L for lettered groups, A1 for a numbered group, A-B for group B of league A, LEAGUE for a league's single table.
+get_standings with no group returns every table. One table is selected by its key, which every table's title shows in parentheses unless it is a plain group letter: A to L for lettered groups, A1 for a numbered group, A-B for group B of league A, LEAGUE for a league's single table, EAST or WEST for an MLS conference.
 Use get_market_signal for read-only prediction-market signals (a match, a team's current-or-next fixture, or a date). Market data is informational only: relay the percentages factually and never frame it as betting or trading advice.${VOICE}
 ${DISCLAIMER}`;
 
@@ -70,10 +70,10 @@ ${DISCLAIMER}`;
 export const dateArg = z
   .string()
   .refine(isValidDate, 'must be a real calendar date in YYYY-MM-DD form');
-/** A table key: a group letter, or a key such as `A1`, `A-B`, `LEAGUE` (core `TABLE_KEY_ARG`). */
+/** A table key: a group letter, or a key such as `A1`, `A-B`, `LEAGUE`, `EAST` (core `TABLE_KEY_ARG`). */
 export const groupArg = z
   .string()
-  .regex(TABLE_KEY_ARG, 'a table key: a group letter (A), or a key such as A1, A-B or LEAGUE');
+  .regex(TABLE_KEY_ARG, 'a table key: a group letter (A), or a key such as A1, A-B, LEAGUE or EAST');
 export const teamArg = z.string().regex(/^[A-Za-z]{3}$/, 'a 3-letter team code, e.g. MEX');
 /**
  * A team as a reader names it: a code or a name ("ARS", "Arsenal", "O&M"),
@@ -916,9 +916,9 @@ export function buildServer(): McpServer {
     {
       title: 'Standings',
       description:
-        'Live cumulative standings: omit group for every table, or pass one table\'s key: a group letter (A–L in the World Cup), A1 for a numbered group, A-B for group B of league A, LEAGUE for a league\'s single table. Each table that is not a lettered group carries a label (the provider\'s name) and its title shows the key in parentheses. Returns ranked rows (team, played, W/D/L, goal difference, points). incomplete:true means a table could not be read and the tables returned are not the whole competition; a table with partial is missing rows. Use get_today for fixtures/scores and get_next_fixture for one team. If unavailable, the World Cup returns its roster at zero; competitions without a compatible bundled roster return no tables. Both are flagged degraded. A competition with no table of its own (the Concacaf Champions Cup, knockout ties only) answers inapplicable: there is none to show.',
+        'Live cumulative standings: omit group for every table, or pass one table\'s key: a group letter (A–L in the World Cup), A1 for a numbered group, A-B for group B of league A, LEAGUE for a league\'s single table, EAST or WEST for an MLS conference. Each table that is not a lettered group carries a label (the provider\'s name) and its title shows the key in parentheses. Returns ranked rows (team, played, W/D/L, goal difference, points). incomplete:true means a table could not be read and the tables returned are not the whole competition; a table with partial is missing rows. Use get_today for fixtures/scores and get_next_fixture for one team. If unavailable, the World Cup returns its roster at zero; competitions without a compatible bundled roster return no tables. Both are flagged degraded. A competition with no table of its own (the Concacaf Champions Cup, knockout ties only) answers inapplicable: there is none to show.',
       inputSchema: {
-        group: groupArg.optional().describe('Table key: a group letter (A), or A1, A-B, LEAGUE (omit for all)'),
+        group: groupArg.optional().describe('Table key: a group letter (A), or A1, A-B, LEAGUE, EAST (omit for all)'),
         ...commonArgs,
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
@@ -1029,7 +1029,7 @@ export function buildServer(): McpServer {
     {
       title: 'Standings table',
       description:
-        "One live standings table, by its key: a group letter (standings://A), or A1, A-B, LEAGUE, for the server's competition, which its text names first. There is no all-tables form: use get_standings.",
+        "One live standings table, by its key: a group letter (standings://A), or A1, A-B, LEAGUE, EAST, for the server's competition, which its text names first. There is no all-tables form: use get_standings.",
       mimeType: 'text/plain',
     },
     async (uri, variables) => {

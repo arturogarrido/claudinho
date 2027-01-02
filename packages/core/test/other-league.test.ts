@@ -257,7 +257,7 @@ describe('the competition an adapter is told', () => {
 
 describe('the league numbers are written down once, as measured', () => {
   it('each supported competition’s, and the friendlies’', () => {
-    const { 'esp.copa_del_rey': _c, 'usa.1': _u, 'ned.1': _n, 'fra.1': _f, ...written } = measured;
+    const { 'esp.copa_del_rey': _c, 'ned.1': _n, 'fra.1': _f, ...written } = measured;
     expect({ ...LEAGUE_NUMBER }).toEqual(written);
     expect(Object.keys(LEAGUE_NUMBER)).toHaveLength(SUPPORTED.length + 1);
     // No two alike, the friendlies' among them: a shared number would read one competition's table as another's.

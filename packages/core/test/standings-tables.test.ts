@@ -22,6 +22,7 @@ import { type GroupStandings, tableData, tableKeyArg, tableTitle } from '../src/
 import { verdictExtras, verdictQualifiers } from '../src/verdict';
 import { SUPPORTED } from '../src/supported';
 import { MAX_GROUP_ROWS, MAX_GROUPS, parseEspnStandings } from '../src/trust/espn';
+import { rosterFor } from '../src/teams';
 import { leagueUid, namedFeed } from './named-feed';
 
 type RecordedTeam = { id: string; abbreviation: string; displayName: string };
@@ -71,7 +72,7 @@ const child = (name: string, n = 2, extra: Record<string, unknown> = {}) => ({
 });
 
 describe('the shapes are written down, per competition', () => {
-  it('a league is authorised to serve ONE table; everything else is groups, or has no table', () => {
+  it('a league is authorised to serve ONE table, or tables written down by name; everything else is groups, or has no table', () => {
     expect(STANDINGS_SHAPE).toEqual({
       'eng.1': 'league',
       'esp.1': 'league',
@@ -79,6 +80,7 @@ describe('the shapes are written down, per competition', () => {
       'ger.1': 'league',
       'mex.1': 'league',
       'uru.1': 'league',
+      'usa.1': 'named',
       'uefa.champions': 'league',
       'concacaf.champions': 'none',
     });
@@ -112,6 +114,117 @@ describe('a league: one table, key LEAGUE, labelled with the provider’s name',
     const top = (await read('eng.1')).tables[0]?.rows[0];
     expect(top?.team).toMatchObject({ id: 'espn:382', code: 'MNC', name: 'Manchester City' });
     expect(top).toMatchObject({ played: 5, won: 5, points: 15, rank: 1 });
+  });
+});
+
+describe('a table whose ranks pass its number of rows lost a row', () => {
+  type Ranked = { children: Array<{ standings: { entries: Array<{ stats: Array<{ name: string; value: number }> }> } }> };
+  const without = (ranks: number[]) => {
+    const payload = recorded('eng.1') as unknown as Ranked;
+    const table = payload.children[0]?.standings;
+    if (!table) throw new Error('no table');
+    table.entries = table.entries.filter((e) => !ranks.includes(e.stats.find((s) => s.name === 'rank')?.value ?? 0));
+    return payload;
+  };
+  it('the rows that arrived are shown, and the table says how many did not', async () => {
+    for (const [gone, omitted] of [[[1], 1], [[12], 1], [[3, 4, 19], 3]] as const) {
+      const r = await read('eng.1', undefined, without([...gone]));
+      expect(r.degraded, String(gone)).toBe(false);
+      expect(r.tables[0]?.rows, String(gone)).toHaveLength(20 - omitted);
+      expect(r.tables[0]?.partial, String(gone)).toEqual({ omitted });
+      expect(fetchMeta(await asked('eng.1', without([...gone])))?.complete, String(gone)).toBe(false);
+    }
+  });
+
+  it('a row that arrived and could not be read is counted once, beside one that did not arrive', async () => {
+    const payload = without([5]);
+    const broken = payload.children[0]?.standings.entries[6];
+    if (broken) broken.stats = broken.stats.filter((s) => s.name !== 'points');
+    expect((await read('eng.1', undefined, payload)).tables[0]?.partial).toEqual({ omitted: 2 });
+  });
+
+  it('the last row among those that could not be read: every one is counted, the ranks left show one fewer', async () => {
+    const payload = without([]);
+    for (const i of [4, 19]) {
+      const entry = payload.children[0]?.standings.entries[i];
+      if (entry) entry.stats = entry.stats.filter((s) => s.name !== 'points');
+    }
+    expect((await read('eng.1', undefined, payload)).tables[0]?.partial).toEqual({ omitted: 2 });
+  });
+
+  it('every row that is not shown is counted once: refused, sent twice or never sent, at any rank', async () => {
+    type Entry = Ranked['children'][number]['standings']['entries'][number];
+    const rankOf = (e: Entry) => e.stats.find((s) => s.name === 'rank')?.value ?? 0;
+    const drop = (e: Entry, stat: string) => { e.stats = e.stats.filter((s) => s.name !== stat); };
+    // [never sent, refused for its points, refused for its rank, sent twice] → not shown
+    for (const [gone, noPoints, noRank, twice, omitted] of [
+      [[12], [20], [], [], 2],
+      [[12, 13], [20], [], [], 3],
+      [[5, 6, 7], [20], [], [], 4],
+      [[5], [4, 6], [], [], 3],
+      [[5], [], [8], [], 2],
+      [[], [], [20], [], 1],
+      [[], [], [], [3], 1],
+      // The copy takes no place of its own: one club of twenty is not shown.
+      [[5], [], [], [3], 1],
+      // Nothing left says there was a 20th row: the count is the least it can be.
+      [[5], [], [20], [], 1],
+    ] as const) {
+      const said = JSON.stringify([gone, noPoints, noRank, twice]);
+      const payload = without([...gone]);
+      const table = payload.children[0]?.standings as { entries: Entry[] };
+      for (const e of [...table.entries]) {
+        const rank = rankOf(e);
+        if ((twice as readonly number[]).includes(rank)) table.entries.push(structuredClone(e));
+        if ((noPoints as readonly number[]).includes(rank)) drop(e, 'points');
+        if ((noRank as readonly number[]).includes(rank)) drop(e, 'rank');
+      }
+      const shown = (await read('eng.1', undefined, payload)).tables[0];
+      expect(shown?.partial, said).toEqual({ omitted });
+      expect(shown?.rows, said).toHaveLength(20 - gone.length - noPoints.length - noRank.length);
+    }
+  });
+
+  it('a lettered group and a written table say it as a league’s table does, and that table alone', async () => {
+    for (const [slug, first] of [['fifa.world', 'A'], ['usa.1', 'EAST']] as const) {
+      const payload = recorded(slug) as unknown as Ranked;
+      const table = payload.children[0]?.standings;
+      if (table) table.entries = table.entries.filter((e) => e.stats.find((s) => s.name === 'rank')?.value !== 2);
+      const { tables } = await read(slug, undefined, payload);
+      expect(tables.filter((t) => t.partial).map((t) => [t.group, t.partial]), slug).toEqual([[first, { omitted: 1 }]]);
+    }
+  });
+
+  it('rows past the cut were sent: they are counted once, whatever order the table comes in', async () => {
+    const t = child('2026-27 English Premier League', MAX_GROUP_ROWS + 5);
+    for (const entries of [t.standings.entries, [...t.standings.entries].reverse()]) {
+      const r = await read('eng.1', undefined, { children: [{ ...t, standings: { entries } }] });
+      expect(r.tables[0]?.partial).toEqual({ omitted: 5 });
+    }
+    // More of them than a table holds, beside a rank no table has room for: every row sent still counts.
+    const long = child('2026-27 English Premier League', 2 * MAX_GROUP_ROWS + 5);
+    const first = long.standings.entries[0]?.stats.find((s) => s.name === 'rank');
+    if (first) first.value = 900;
+    expect((await read('eng.1', undefined, { children: [long] })).tables[0]?.partial).toEqual({ omitted: MAX_GROUP_ROWS + 5 });
+  });
+
+  it('a rank no table has room for says the table is not whole, with a count no larger than a table', async () => {
+    const t = child('2026-27 English Premier League', 2);
+    const last = t.standings.entries[1]?.stats.find((s) => s.name === 'rank');
+    if (last) last.value = 900;
+    const r = await read('eng.1', undefined, { children: [t] });
+    expect(r.tables[0]?.rows).toHaveLength(2);
+    expect(r.tables[0]?.partial).toEqual({ omitted: MAX_GROUP_ROWS });
+    // Beside a row that was refused, too.
+    const first = t.standings.entries[0];
+    if (first) first.stats = first.stats.filter((s) => s.name !== 'points');
+    expect((await read('eng.1', undefined, { children: [t] })).tables[0]?.partial).toEqual({ omitted: MAX_GROUP_ROWS });
+  });
+
+  it('a league without the row of one of two clubs never takes the other for a part of a name', async () => {
+    const roster = await rosterFor(serving('eng.1', without([1])));
+    expect(roster.complete).toBe(false);
+    expect((await rosterFor(serving('eng.1', recorded('eng.1')))).complete).toBe(true);
   });
 });
 
@@ -233,7 +346,7 @@ describe('a competition with no table by design', () => {
       expect(r.inapplicable, slug).toBe(standings === 'none' ? true : undefined);
     }
     // A slug the table does not hold may have a table: it is asked.
-    expect(await getStandings(serving('usa.1', { ...recorded('uefa.euro'), uid: leagueUid('usa.1') }))).toMatchObject({ degraded: false, source: 'espn' });
+    expect(await getStandings(serving('ned.1', { ...recorded('uefa.euro'), uid: leagueUid('ned.1') }))).toMatchObject({ degraded: false, source: 'espn' });
   });
 
   it('only there: a missing table list anywhere else is an answer that cannot be read', async () => {

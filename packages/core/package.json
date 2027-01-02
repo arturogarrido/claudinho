@@ -1,7 +1,7 @@
 {
   "name": "@claudinho/core",
   "version": "0.19.0",
-  "description": "The engine behind Claudinho: live football scores and fixtures for 16 supported competitions, standings where offered, the ESPN adapter and the bundled 2026 World Cup schedule. Not affiliated with FIFA, any confederation, league or club, or Anthropic.",
+  "description": "The engine behind Claudinho: live football scores and fixtures for 17 supported competitions, standings where offered, the ESPN adapter and the bundled 2026 World Cup schedule. Not affiliated with FIFA, any confederation, league or club, or Anthropic.",
   "type": "module",
   "license": "MIT",
   "author": "Arturo Garrido",
@@ -57,6 +57,7 @@
     "bundesliga",
     "liga-mx",
     "liga-auf",
+    "mls",
     "champions-league",
     "libertadores",
     "concacaf-champions-cup",

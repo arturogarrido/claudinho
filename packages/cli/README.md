@@ -4,7 +4,7 @@
 
 # @claudinho/cli ⚽
 
-**Live football scores and fixtures in your terminal, for the competition you follow: the World Cup, the Premier League, LALIGA, the Champions League and 12 more.**
+**Live football scores and fixtures in your terminal, for the competition you follow: the World Cup, the Premier League, LALIGA, the Champions League and 13 more.**
 The `claudinho` command also puts the live score in your Claude Code or Cursor CLI statusline, or in Codex CLI’s footer. It
 speaks English, Spanish, Portuguese and French, follows your timezone, and prints JSON for scripts.
 No API key, no signup, no account.
@@ -52,7 +52,7 @@ Oct 14, 2026's results, asked by their date. With no date `today` shows today's 
 
 ## Competitions
 
-The 16 competitions Claudinho follows, by the alias `follow` and `--competition` take:
+The 17 competitions Claudinho follows, by the alias `follow` and `--competition` take:
 
 <!-- competitions:start -->
 | Alias | Competition | Teams | Scores | Next | Standings | Bracket | Markets |
@@ -69,6 +69,7 @@ The 16 competitions Claudinho follows, by the alias `follow` and `--competition`
 | `bundesliga` | Bundesliga | clubs | yes | yes | yes | not yet | not yet |
 | `liga-mx` | Liga MX | clubs | yes | yes | yes | not yet | not yet |
 | `liga-auf` | Liga AUF Uruguaya | clubs | yes | yes | yes | not yet | not yet |
+| `mls` | MLS | clubs | yes | yes | yes | not yet | not yet |
 | `champions-league` | Champions League | clubs | yes | yes | yes | not yet | not yet |
 | `libertadores` | Libertadores | clubs | yes | yes | yes | not yet | not yet |
 | `concacaf-champions-cup` | Concacaf Champions Cup | clubs | yes | yes | n/a | not yet | not yet |
@@ -85,7 +86,7 @@ claudinho follow --also <ALIAS> --team <name>  # a team in another competition t
 claudinho today [DATE]      # a day's fixtures in your timezone (default: today), live scores inline; DATE is YYYY-MM-DD, tomorrow, yesterday, a weekday (sat) or +N
 claudinho live              # matches in play right now
 claudinho next [TEAM]       # a team's next match and a countdown; TEAM is a name or a code (Arsenal, ARS, Real Madrid, MEX), no quotes needed; default: CLAUDINHO_TEAM, else each team you pinned
-claudinho table [KEY]       # standings (default: every table); KEY is a group letter, or A1, A-B, LEAGUE
+claudinho table [KEY]       # standings (default: every table); KEY is a group letter, or A1, A-B, LEAGUE, EAST
 claudinho match <id>        # one match, with its goals and cards
 claudinho bracket [STAGE]   # the knockout bracket, World Cup only (R32, R16, QF, SF, 3P, F); --tree for an ASCII tree
 claudinho markets [target]  # World Cup prediction-market odds: today | <DATE> | <id> | next [TEAM]
@@ -173,7 +174,8 @@ the provider cannot be reached, it says so. Between two seasons, `today`, `live`
 League and LALIGA, and "Not available for this competition yet." on every other competition but the
 World Cup; `table` says "This competition has no table." on the Concacaf Champions Cup. A club shows by its name (by its code
 on the statusline: `ARS 2–1 CHE 50'`), with no flag. `match` says the stage, such as "League",
-"Play-offs" or "Quarter-final", or the provider's own words for a round Claudinho does not know; `next` says it too,
+"Play-offs" or "Quarter-final", a round of the MLS play-offs by its own name, such as "Conference semi-final", or the
+provider's own words for a round Claudinho does not know; `next` says it too,
 except for a group match.
 
 In a break between match days, an empty `today` names the next day with a match, and an empty

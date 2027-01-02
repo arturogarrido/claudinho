@@ -1,12 +1,12 @@
 /**
- * The supported set, as ONE table: the sixteen competitions the product
+ * The supported set, as ONE table: the seventeen competitions the product
  * answers for, one row each, and every written fact about a competition that
  * the rest of the code reads (the names a person may type for it, its teams'
- * kind, its own kind, a league's season name, its standings shape, what
+ * kind, its own kind, a league's season name, its own phases, its standings shape, what
  * `bracket` and the market sidecar offer, how often it has an edition, its
  * league number at the provider). Every other table derives from this one
  * ({@link deriveTables}): `TEAM_KIND`, `COMPETITION_KIND`, `SEASON_SLUG`,
- * `STANDINGS_SHAPE`, `STANDINGS_TABLES`, `LEAGUE_NUMBER` (`kinds.ts`), `NO_BRACKET` (`competition.ts`),
+ * `SEASON_PHASES`, `STANDINGS_SHAPE`, `STANDINGS_TABLES`, `LEAGUE_NUMBER` (`kinds.ts`), `NO_BRACKET` (`competition.ts`),
  * `MARKET_COMPETITIONS` (`markets/provider.ts`); `bracketCapability`, the
  * canary's competitions and cadences and the README matrix read the rows.
  * Adding a competition is one row here plus its fixtures; nothing else in the
@@ -24,6 +24,7 @@
  */
 import { MAX_GROUPS } from './trust/bounded';
 import { humanLabel, MAX_TABLE_LABEL_COLUMNS } from './trust/roles';
+import type { MatchRound } from './types';
 
 /** Whether a competition fields nations (a flag is generated from the name) or clubs (no flag). */
 export type TeamKind = 'nation' | 'club';
@@ -72,6 +73,15 @@ export interface CompetitionEntry {
    */
   readonly seasonSlug?: string;
   /**
+   * The season slugs the provider files THIS competition's phases under, each
+   * whole, as measured on the real feed: `REGULAR` for its season, or the
+   * round it is, which decides the stage too (`MATCH_ROUNDS`). Read under this
+   * competition alone; absent where the grammar every competition shares reads
+   * them all (`stageFromSlug`). A slug is at most 64 lower-case letters,
+   * digits and hyphens.
+   */
+  readonly phases?: Readonly<Record<string, 'REGULAR' | MatchRound>>;
+  /**
    * How its standings are read: `league` (authorised to serve exactly ONE
    * table: a fact of the competition, never inferred from a payload having one
    * child), `groups` (lettered or numbered groups), `named` (several tables,
@@ -112,15 +122,18 @@ export interface CompetitionEntry {
 export const BUNDLED_SLUG = 'fifa.world';
 
 /**
- * The sixteen, in the order they are listed.
+ * The seventeen, in the order they are listed.
  *   - Nations: the World Cup, the Euro, the Copa America (four-yearly), the
  *     UEFA Nations League, the Concacaf Nations League (its next editions are
  *     2026/27 and 2028/29, by Concacaf's published 2026 to 2030 calendar) and
  *     the Gold Cup (two-yearly).
- *   - The six leagues, yearly. A league's season name as measured on the real
+ *   - The seven leagues, yearly. A league's season name as measured on the real
  *     feed (Oct 3, 2026); `mex.1` and `uru.1` have none (their slugs are
  *     `torneo-apertura`, `torneo-clausura` and, for `mex.1`, its play-off
- *     rounds).
+ *     rounds). `usa.1` writes its own phases: its 2027 season's slug and the
+ *     nine its 2026 play-offs were filed under (measured Jan 1, 2027). Its two
+ *     conference tables are the format it plays until May 2027; from July 2027
+ *     it has one table and five division ones.
  *   - The four club cups. The Champions League's league phase reads as one
  *     table; the Concacaf Champions Cup has none (knockout from the first
  *     round); the Club World Cup is four-yearly.
@@ -128,7 +141,7 @@ export const BUNDLED_SLUG = 'fifa.world';
  * not applicable for the Premier League and LaLiga, 38-round leagues with no
  * play-off; not offered yet elsewhere (`ita.1` has had championship and
  * relegation play-offs since the FIGC's May 2026 decision, `ger.1` a
- * relegation play-off, `mex.1` the Liguilla, `uefa.champions` a knockout after
+ * relegation play-off, `mex.1` the Liguilla, `usa.1` its play-offs, `uefa.champions` a knockout after
  * the league phase). A competition joins "not applicable" by a written fact.
  * `markets`: offered on the World Cup alone: the sidecar derives its event
  * slugs from the World Cup series only.
@@ -152,6 +165,23 @@ export const SUPPORTED: readonly CompetitionEntry[] = Object.freeze(
       { slug: 'ger.1', alias: 'bundesliga', name: 'Bundesliga', shortForms: ['buli'], teams: 'club', kind: 'league', seasonSlug: 'german-bundesliga', standings: 'league', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 720 },
       { slug: 'mex.1', alias: 'liga-mx', name: 'Liga MX', shortForms: ['lmx'], teams: 'club', kind: 'league', standings: 'league', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 760 },
       { slug: 'uru.1', alias: 'liga-auf', name: 'Liga AUF Uruguaya', shortForms: ['auf'], teams: 'club', kind: 'league', standings: 'league', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 680 },
+      {
+        slug: 'usa.1', alias: 'mls', name: 'MLS', otherNames: ['Major League Soccer'], teams: 'club', kind: 'league',
+        phases: {
+          'sprint-season': 'REGULAR',
+          'eastern-conference-playoffs---wild-card': 'wild-card',
+          'western-conference-playoffs---wild-card': 'wild-card',
+          'eastern-conference-playoffs---round-one': 'round-one',
+          'western-conference-playoffs---round-one': 'round-one',
+          'eastern-conference-playoffs---semifinals': 'conference-semifinals',
+          'western-conference-playoffs---semifinals': 'conference-semifinals',
+          'eastern-conference-playoffs---final': 'conference-final',
+          'western-conference-playoffs---final': 'conference-final',
+          'mls-cup': 'mls-cup',
+        },
+        standings: 'named', tables: { 'Eastern Conference': 'EAST', 'Western Conference': 'WEST' },
+        bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 770,
+      },
       { slug: 'uefa.champions', alias: 'champions-league', name: 'Champions League', otherNames: ['UEFA Champions League'], shortForms: ['ucl', 'cl'], teams: 'club', kind: 'cup', standings: 'league', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 775 },
       { slug: 'conmebol.libertadores', alias: 'libertadores', name: 'Libertadores', otherNames: ['Copa Libertadores', 'CONMEBOL Libertadores'], teams: 'club', kind: 'cup', standings: 'groups', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 783 },
       { slug: 'concacaf.champions', alias: 'concacaf-champions-cup', name: 'Concacaf Champions Cup', shortForms: ['ccc'], teams: 'club', kind: 'cup', standings: 'none', bracket: 'not-offered-yet', markets: 'not-offered-yet', cadenceYears: 1, leagueNumber: 5699 },
@@ -178,6 +208,8 @@ const NAME_KEY = /^[a-z0-9]+$/;
  * fixture's group and has a localized title.
  */
 const TABLE_KEY = /^[A-Z][A-Z0-9-]{1,11}$/;
+/** A season slug a row may write down: the form the stage grammar reads (`stageFromSlug`), which would never match another. */
+const PHASE_SLUG = /^[a-z0-9-]{1,64}$/;
 /** The longest value matched as a name, in UTF-16 units: bounded before any work. */
 const MAX_NAME_UNITS = 64;
 /** The longest normalized value a suggestion is looked for. */
@@ -277,6 +309,8 @@ export interface DerivedTables {
   readonly competitionKind: Readonly<Record<string, 'league' | 'cup'>>;
   /** A league's season name, where it has one. */
   readonly seasonSlug: Readonly<Record<string, string>>;
+  /** The phases a competition files under slugs of its own, where it has any. */
+  readonly phases: Readonly<Record<string, Readonly<Record<string, 'REGULAR' | MatchRound>>>>;
   /** The standings shape where it is not groups (the default). */
   readonly standingsShape: Readonly<Record<string, 'league' | 'named' | 'none'>>;
   /** The written tables of each `named` shape: the provider's name to its key. */
@@ -338,7 +372,8 @@ function checkTables(e: CompetitionEntry): void {
  * and `premierleague` are one key): a value a person types names one row or
  * none. So is a league number that is not a positive whole number, or that
  * two rows share: one league's table would then be read as another's. And so
- * are written tables that could not be read or asked for ({@link checkTables}).
+ * are written tables that could not be read or asked for ({@link checkTables}),
+ * and a written phase under a slug the stage grammar could never read.
  */
 export function deriveTables(entries: readonly CompetitionEntry[]): DerivedTables {
   const owner = new Map<string, string>();
@@ -366,12 +401,20 @@ export function deriveTables(entries: readonly CompetitionEntry[]): DerivedTable
     if (same !== undefined) throw new Error(`the league number ${e.leagueNumber} belongs to both ${same} and ${e.slug}`);
     numbered.set(e.leagueNumber, e.slug);
     checkTables(e);
+    for (const slug of Object.keys(e.phases ?? {})) {
+      // `constructor`: the one word of that form the grammar never reads as a phase.
+      if (Object.hasOwn(Object.prototype, slug)) throw new Error(`${e.slug}'s phase slug ${JSON.stringify(slug)} is a name every object has, which is never read as a phase`);
+      if (!PHASE_SLUG.test(slug)) throw new Error(`${e.slug}'s phase slug ${JSON.stringify(slug.slice(0, MAX_NAME_UNITS))} is not 1 to 64 lower-case letters, digits or hyphens`);
+    }
   }
   return Object.freeze({
     teamKind: record(entries.map((e) => [e.slug, e.teams] as const)),
     competitionKind: record(entries.map((e) => [e.slug, e.kind] as const)),
     seasonSlug: record(
       entries.flatMap((e) => (e.seasonSlug !== undefined ? [[e.slug, e.seasonSlug] as const] : [])),
+    ),
+    phases: record(
+      entries.flatMap((e) => (e.phases !== undefined ? [[e.slug, record(Object.entries(e.phases))] as const] : [])),
     ),
     standingsShape: record(
       entries.flatMap((e) => (e.standings === 'groups' ? [] : [[e.slug, e.standings] as const])),

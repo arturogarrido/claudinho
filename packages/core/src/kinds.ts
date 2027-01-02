@@ -1,10 +1,11 @@
 /**
  * What a competition IS, written down: which teams it fields (nations or
  * clubs), what kind of competition it is (a league, a cup, the friendly one),
- * a league's season name, its standings shape and the tables it names, its number at the provider. Facts of the competition, one
+ * a league's season name, the phases it files under slugs of its own, its standings shape and the tables it names, its
+ * number at the provider. Facts of the competition, one
  * entry each, never inferred from a name, a slug or a payload.
  *
- * The supported sixteen are ONE table (`supported.ts`); every view below is
+ * The supported set is ONE table (`supported.ts`); every view below is
  * derived from it. Beside it, the EXPERIMENTAL extras: competitions the product
  * does not support but whose kinds are written down because the raw-slug
  * escape hatch reaches them. They OVERRIDE the table for their slug.
@@ -23,7 +24,7 @@
 import { rallyEntryFor } from './rally';
 import type { StandingsShape } from './trust/espn';
 import { SUPPORTED_TABLES, type TeamKind } from './supported';
-import type { Team } from './types';
+import type { MatchRound, Team } from './types';
 
 export type { TeamKind } from './supported';
 
@@ -55,7 +56,7 @@ function withExtras<V>(base: Readonly<Record<string, V>>, extra: (e: Extra) => V
 /**
  * The teams each competition fields: the supported table's (`nation` for the
  * World Cup, the Euro, the Copa America, both Nations Leagues and the Gold
- * Cup; `club` for the six leagues and the four club cups), and the friendly
+ * Cup; `club` for the seven leagues and the four club cups), and the friendly
  * competition's (`nation`). An unlisted competition fields clubs: a nations
  * competition the set does not list renders its teams by name until it is
  * written down.
@@ -70,7 +71,7 @@ export function teamKind(competition: string | undefined): TeamKind {
 }
 
 /**
- * Each competition's kind: the supported table's (`league`: the six leagues,
+ * Each competition's kind: the supported table's (`league`: the seven leagues,
  * whose regular season the stage grammar reads as `REGULAR`; `cup`: the other
  * ten), and `friendly` for `fifa.friendly`, the one competition whose
  * `friendly` slug is the `FRIENDLY` stage.
@@ -100,6 +101,21 @@ export function seasonSlugOf(competition: string | undefined): string | undefine
   return competition !== undefined && Object.hasOwn(SEASON_SLUG, competition)
     ? SEASON_SLUG[competition]
     : undefined;
+}
+
+/**
+ * The phases a competition files under season slugs of its own (the table's
+ * `phases`): `REGULAR`, or the round it is. Read through
+ * {@link writtenPhaseOf}, never by a bare index.
+ */
+export const SEASON_PHASES: Readonly<Record<string, Readonly<Record<string, 'REGULAR' | MatchRound>>>> =
+  SUPPORTED_TABLES.phases;
+
+/** What a season slug is in this competition's own writing, by own property; undefined for one it does not write. */
+export function writtenPhaseOf(competition: string | undefined, slug: string): 'REGULAR' | MatchRound | undefined {
+  if (competition === undefined || !Object.hasOwn(SEASON_PHASES, competition)) return undefined;
+  const phases = SEASON_PHASES[competition] as Readonly<Record<string, 'REGULAR' | MatchRound>>;
+  return Object.hasOwn(phases, slug) ? phases[slug] : undefined;
 }
 
 /**

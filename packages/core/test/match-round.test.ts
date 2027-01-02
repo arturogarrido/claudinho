@@ -4,7 +4,7 @@
  * stage asks; `round` says which name to print, from a closed list, in the reader's language.
  *
  * It is a field, not words made at the feed's edge, so a match read back from the cache prints what the live one did.
- * No competition's grammar states one yet.
+ * MLS's row states them (`mls.test.ts`).
  */
 import { describe, expect, it } from 'vitest';
 import { isKnockoutStage, liveWindowMsFor, MATCH_ROUNDS, type Match, parseCachedMatch, stageLabel, stageLabelI18n } from '../src';

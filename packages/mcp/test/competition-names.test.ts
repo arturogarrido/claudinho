@@ -54,7 +54,7 @@ describe('the competition argument by a name or a short form', () => {
       `Unknown competition "premier". Did you mean premier-league?\nAliases: ${aliases}. Or an ESPN slug such as eng.1.`,
     );
     await expect(toolGetToday({ competition: 'premier', lang: 'es' })).rejects.toThrow(/¿Quisiste decir premier-league\?/);
-    await expect(toolGetToday({ competition: 'mls' })).rejects.toThrow(`Unknown competition "mls".\nAliases: ${aliases}.`);
+    await expect(toolGetToday({ competition: 'nwsl' })).rejects.toThrow(`Unknown competition "nwsl".\nAliases: ${aliases}.`);
   });
 
   it('through the wire', async () => {

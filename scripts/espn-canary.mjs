@@ -69,6 +69,11 @@
  *              the default list, and the list of the latest season discovery
  *              stated (the default alone when it stated none or had no
  *              answer). Every list must be read whole; an empty one is whole
+ * In every scoreboard question, one season number stated with two end dates is
+ * a changed feed (two editions the product would take for one), within the
+ * question or against an earlier question of the same competition; and so is a
+ * phase nobody wrote down, for a competition whose row writes its own phases
+ * (the live question returns only matches in play, so there only one of those).
  * A test fails when the adapter gains a fetch method this list does not ask.
  *
  * Verdicts
@@ -153,6 +158,46 @@ const cadenceOf = (core, competition) => core.entryOf(competition, core.SUPPORTE
 function notATurn(core, competition, years) {
   const steps = years.slice(1).map((year, i) => year - years[i]).filter((step) => step !== 0);
   return steps.length !== 1 || steps[0] < 1 || steps[0] > cadenceOf(core, competition);
+}
+/**
+ * A phase the provider files under a slug nobody wrote down (neither the row
+ * nor the grammar every competition shares), in a competition
+ * whose row writes its own phases (`phases`: MLS's season and its play-off
+ * rounds), as a detail shows it: the provider's words, which the product shows
+ * too, or the value as it was sent where it has no words (a slug in a form the
+ * product does not read: it shows no phase at all). A person writes the new
+ * name down. Nothing for a competition that writes none (a cup may serve a
+ * round the grammar does not know), nor for a match whose slug is not stated.
+ */
+function unwrittenPhase(core, competition, events, matches) {
+  if (core.entryOf(competition, core.SUPPORTED)?.phases === undefined) return undefined;
+  for (const match of matches) {
+    if (match.stage !== 'OTHER') continue;
+    // The record the product read: one it set aside may carry the same id.
+    const slug = events.find((event) => core.mapEspnEvent(event, { competition })?.id === match.id)?.season?.slug;
+    if (slug !== undefined && slug !== null && slug !== '') return shown(match.stageLabel ?? slug);
+  }
+  return undefined;
+}
+/**
+ * One season number stated with two end dates, as its year and the two dates:
+ * two editions under one number, which the product, comparing numbers, takes
+ * for one. `ends` holds, by year, the first end a competition's scoreboards
+ * stated in this run, whichever question asked: the days may say one and the
+ * months another. The ends are compared as the product reads them (an instant,
+ * however it is written); nothing for a season whose end is not stated, or
+ * cannot be read.
+ */
+function twoEnds(core, parts, ends) {
+  for (const part of parts) {
+    const stated = part.json?.leagues?.[0]?.season;
+    const season = core.sealSeason(stated);
+    if (season?.endDate === undefined) continue;
+    const first = ends.get(season.year);
+    if (first === undefined) ends.set(season.year, { at: season.endDate, said: stated.endDate });
+    else if (first.at !== season.endDate) return `the season ${season.year} is stated with two end dates (${first.said} and ${stated.endDate})`;
+  }
+  return undefined;
 }
 /** An error body is read for its message only. */
 const ERROR_BODY_BYTES = 64 * 1024;
@@ -272,7 +317,7 @@ function datesOf(url) {
  * keeps only matches in play, so what it filtered out is judged on the
  * parser's own account of the whole answer and on what was sent.
  */
-function checkScoreboard(core, adapter, parts, matches) {
+function checkScoreboard(core, adapter, parts, matches, seasonEnds) {
   const envelope = envelopeProblem(core, adapter.competition, parts);
   if (envelope) return { verdict: 'changed', detail: envelope };
   const events = parts.flatMap((part) => part.json.events);
@@ -310,6 +355,10 @@ function checkScoreboard(core, adapter, parts, matches) {
       return { verdict: 'changed', detail: `the parts state seasons that are not a turn (${stated.join(', ')})` };
     }
   }
+  const ends = twoEnds(core, parts, seasonEnds);
+  if (ends) return { verdict: 'changed', detail: ends };
+  const phase = unwrittenPhase(core, adapter.competition, events, matches);
+  if (phase) return { verdict: 'changed', detail: `a phase nobody wrote down: ${phase}` };
   const turn = meta.season ? '' : `; across a season turn (${seasons.map((s) => s.year).join(' and ')})`;
   return {
     verdict: 'ok',
@@ -326,7 +375,7 @@ function checkScoreboard(core, adapter, parts, matches) {
  * seasons where the question is asked strictly, a response that filled its
  * limit), not a copy of its rules.
  */
-async function servedProblem(core, competition, askOf, request, served) {
+async function servedProblem(core, competition, askOf, request, served, seasonEnds) {
   const envelope = envelopeProblem(core, competition, served);
   if (envelope) return envelope;
   const again = replayAdapter(core, competition, served);
@@ -340,7 +389,7 @@ async function servedProblem(core, competition, askOf, request, served) {
   if (!Array.isArray(result)) {
     return `the adapter refused what was served (${failure?.message ?? 'no reason given'})`;
   }
-  const judged = checkScoreboard(core, again, served, result);
+  const judged = checkScoreboard(core, again, served, result, seasonEnds);
   return judged.verdict === 'ok' ? undefined : judged.detail;
 }
 
@@ -383,7 +432,7 @@ function monthAsked(url) {
  * ids its response held (before the span narrowed it) and the season it
  * stated, which is what the whole is judged on next.
  */
-async function discoveryMonths(core, competition, served, which) {
+async function discoveryMonths(core, competition, served, which, seasonEnds) {
   const months = [];
   for (const part of served) {
     const month = monthAsked(part.url);
@@ -403,7 +452,7 @@ async function discoveryMonths(core, competition, served, which) {
       // (`noReadableRecord`): discovery itself takes it as "not whole".
       return { problem: `the adapter refused what was served (${failure?.message ?? 'no reason given'})${which(part)}` };
     }
-    const judged = checkScoreboard(core, again, [part], result);
+    const judged = checkScoreboard(core, again, [part], result, seasonEnds);
     if (judged.verdict !== 'ok') return { problem: `${judged.detail}${which(part)}` };
     const meta = core.fetchMeta(result);
     months.push({
@@ -432,8 +481,8 @@ function discoveryState(result) {
  * months stating two seasons must be a turn, by the window's rule
  * (`notATurn`): one step up, within the competition's cadence.
  */
-async function judgeDiscovery(core, competition, parts, result, which, span) {
-  const judged = await discoveryMonths(core, competition, parts, which);
+async function judgeDiscovery(core, competition, parts, result, which, span, seasonEnds) {
+  const judged = await discoveryMonths(core, competition, parts, which, seasonEnds);
   if (judged.problem) return { verdict: 'changed', detail: judged.problem };
   const { months } = judged;
   if (!result || typeof result !== 'object' || result.degraded === true) {
@@ -796,6 +845,8 @@ export async function runCanary({
     const span = bundled ? core.knockoutWindow() : null;
     /** What the discovery question returned: core takes the season of the second team list from it. */
     let ahead = {};
+    /** The end each season was first stated with, by its year, over every scoreboard of this competition (`twoEnds`). */
+    const seasonEnds = new Map();
     /** The questions, as asked of an adapter: the real one, or one replaying what was served. */
     const askOf = (a) => ({
       live: () => a.fetchLive(),
@@ -873,10 +924,10 @@ export async function runCanary({
           request === 'standings' || served.length === 0
             ? undefined
             : request === 'discovery'
-              ? (await discoveryMonths(core, competition, served, which)).problem
+              ? (await discoveryMonths(core, competition, served, which, seasonEnds)).problem
               : request === 'teams'
                 ? (await servedLists(core, competition, served, which)).problem
-                : await servedProblem(core, competition, askOf, request, served);
+                : await servedProblem(core, competition, askOf, request, served, seasonEnds);
         verdict = seen ? 'changed' : unseen.verdict;
         detail = seen ? `${seen}${beside}` : `${unseen.detail}${which(unseen)}`;
       } else if (request === 'standings') {
@@ -884,7 +935,7 @@ export async function runCanary({
       } else if (request === 'discovery') {
         // `result` is discovery's own object, not a scoreboard answer: the
         // months are judged by their own windows, then its account of the whole.
-        ({ verdict, detail } = await judgeDiscovery(core, competition, parts, result, which, core.scheduleSpan(adapter, now)));
+        ({ verdict, detail } = await judgeDiscovery(core, competition, parts, result, which, core.scheduleSpan(adapter, now), seasonEnds));
       } else if (request === 'teams') {
         ({ verdict, detail } = await judgeTeams(core, competition, parts, result, which));
       } else if (!Array.isArray(result)) {
@@ -892,7 +943,7 @@ export async function runCanary({
         verdict = 'changed';
         detail = envelopeProblem(core, competition, parts) ?? `the adapter refused the payload (${failure?.message ?? 'no reason given'})`;
       } else {
-        ({ verdict, detail } = checkScoreboard(core, adapter, parts, result));
+        ({ verdict, detail } = checkScoreboard(core, adapter, parts, result, seasonEnds));
       }
       // Discovery's row says how many months it asked and what discovery said
       // of its own answer, whatever the verdict: a month refused, throttled or

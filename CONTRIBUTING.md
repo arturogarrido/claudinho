@@ -75,7 +75,8 @@ is the [`AGENTS.md`](AGENTS.md#conventions) "Conventions" bullet "The supported 
 1. **The row**: its ESPN slug, an alias (lower case, digits and hyphens, no dot), its name, the
    teams it fields (`nation` or `club`), its kind (`league` or `cup`), a league's season name where
    it has one, its standings shape (`league`, `groups`, `named` with the exact names of its tables and their
-   keys, or `none`), what `bracket` and `markets` are
+   keys, or `none`), the season slugs of its own it files matches under, where the shared grammar does not
+   read them (`phases`), what `bracket` and `markets` are
    for it (`offered`, `not-offered-yet`, `not-applicable`; a row may offer a bracket only for the
    bundled competition, whose knockout topology ships with the clients: the derivation refuses any
    other), how often it has an edition, and its `leagueNumber`: the number ESPN states for the

@@ -51,7 +51,7 @@ describe('the resolver', () => {
 
   it('every selected value comes from one constructor: the table describes a slug it holds, a raw one is itself', () => {
     expect(selectedCompetition('esp.1', 'env')).toEqual({ kind: 'selected', slug: 'esp.1', alias: 'laliga', name: 'LALIGA', chosenBy: 'env', experimental: false });
-    expect(selectedCompetition('usa.1', 'flag')).toEqual({ kind: 'selected', slug: 'usa.1', name: 'usa.1', chosenBy: 'flag', experimental: true });
+    expect(selectedCompetition('ned.1', 'flag')).toEqual({ kind: 'selected', slug: 'ned.1', name: 'ned.1', chosenBy: 'flag', experimental: true });
     // The resolver's answer for an alias is exactly the constructor's.
     expect(resolveCompetition('laliga')).toEqual(selectedCompetition('esp.1', 'flag'));
   });

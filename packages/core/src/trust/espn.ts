@@ -24,13 +24,14 @@
  *      name. An id ADDS a refusal; two different ids never make `Mexico` vs
  *      `Mexico` a fixture.
  */
-import { competitionKind, seasonSlugOf, standingsTablesOf, type TeamKind, teamKind } from '../kinds';
+import { competitionKind, seasonSlugOf, standingsTablesOf, type TeamKind, teamKind, writtenPhaseOf } from '../kinds';
 import { isFinished } from '../normalize';
 import type { GroupStandings, StandingRow } from '../standings';
-import type { Match, MatchEvent, Stage, Status, Team } from '../types';
+import type { Match, MatchEvent, MatchRound, Stage, Status, Team } from '../types';
 import { type BoundedList, MAX_GROUPS, takeBounded } from './bounded';
 import { definitiveNone, malformed, type ParseResult, valid } from './result';
 import {
+  MATCH_ROUNDS,
   MAX_GOALS,
   MAX_MATCH_EVENTS,
   MAX_MINUTE,
@@ -384,7 +385,7 @@ const EXACT_STAGE: Readonly<Record<string, Stage>> = Object.freeze({
 
 /**
  * A league's regular season under a slug of its own (`mex.1`'s tournaments;
- * `regular-season` was measured on `usa.1`, outside the set, and means the same
+ * `regular-season` was measured on `usa.1`, and means the same
  * under any league). Read under a `league` competition only.
  */
 const LEAGUE_SEASON_SLUGS: ReadonlySet<string> = new Set(['regular-season', 'torneo-apertura', 'torneo-clausura']);
@@ -400,9 +401,11 @@ const TORNEO_ROUND_STAGE: Readonly<Record<string, Stage>> = Object.freeze({
   finals: 'F',
 });
 
-/** The stage a slug states, and the provider's own words when the grammar does not know it. */
+/** The stage a slug states, its round's own name where it has one, and the provider's own words when the grammar does not know it. */
 export interface SlugStage {
   stage: Stage;
+  /** Only for a round this competition writes down ({@link writtenPhaseOf}). */
+  round?: MatchRound;
   /** Only on OTHER, only when there are words: the slug humanized, a 40-column human label. */
   label?: string;
 }
@@ -430,13 +433,17 @@ function humanizeSlug(slug: string): string | undefined {
  *      the shape of the lookup that once put a function in this slot.
  *   2. The exact slugs ({@link EXACT_STAGE}), under any kind; `friendly` is the
  *      FRIENDLY stage under the friendly competition only.
- *   3. Under a `league` only: `regular-season`, `torneo-apertura`,
+ *   3. The slugs THIS competition writes down for its own phases
+ *      ({@link writtenPhaseOf}: MLS's season and its play-off rounds), whole:
+ *      REGULAR, or a round, whose stage is the one it is played at. Under any
+ *      other competition the same slug goes on to the rules below.
+ *   4. Under a `league` only: `regular-season`, `torneo-apertura`,
  *      `torneo-clausura` → REGULAR; the season's NAME with any year in front,
  *      `^\d{4}(-\d{2})?-<SEASON_SLUG of this league>$`, matched whole (the year
  *      varies, the name is the written one; a league with none has no such
  *      form) → REGULAR; `mex.1`'s rounds `(apertura|clausura)---(quarterfinals|
  *      semifinals|finals)` → QF / SF / F.
- *   4. Anything else → OTHER with the provider's own words, humanized
+ *   5. Anything else → OTHER with the provider's own words, humanized
  *      (`friendly` under a league or a cup is OTHER "Friendly"; a year-prefixed
  *      slug under a cup, another league's season name, and every play-off slug
  *      not measured and written above are OTHER with their words).
@@ -448,6 +455,8 @@ export function stageFromSlug(raw: unknown, competition: string | undefined): Sl
   const slug = raw;
   if (Object.hasOwn(Object.prototype, slug)) return { stage: 'OTHER' };
   if (Object.hasOwn(EXACT_STAGE, slug)) return { stage: EXACT_STAGE[slug] as Stage };
+  const phase = writtenPhaseOf(competition, slug);
+  if (phase !== undefined) return phase === 'REGULAR' ? { stage: 'REGULAR' } : { stage: MATCH_ROUNDS[phase], round: phase };
   const kind = competitionKind(competition);
   if (slug === 'friendly' && kind === 'friendly') return { stage: 'FRIENDLY' };
   if (kind === 'league') {
@@ -586,6 +595,7 @@ export function parseEspnEvent(raw: unknown, ctx: MapContext = {}): ParseResult<
       id,
       stage,
       stageLabel: stage === 'OTHER' ? slugStage.label : undefined,
+      round: slugStage.round,
       group,
       kickoff,
       venue: venue?.fullName,
@@ -1119,6 +1129,7 @@ export function parseEspnStandings(
       omitted += rawEntries.length - MAX_GROUP_ROWS;
     }
     const entries = takeBounded<RawEntry>(rawEntries, MAX_GROUP_ROWS);
+    let highest = 0; // the highest rank a row states, a refused row's too
     // Identity is table-local. Other competitions can reuse a provider code in
     // different tables, and two distinct teams can share an abbreviation.
     // Within a table, a shared abbreviation is two teams ONLY when both rows
@@ -1129,6 +1140,7 @@ export function parseEspnStandings(
     const seenRanks = new Set<number>();
     const ranked: Array<{ row: StandingRow; rank: number }> = [];
     for (const e of entries) {
+      highest = Math.max(highest, statVal(e?.stats, 'rank') ?? 0);
       const r = entryToRow(e, kind);
       if (r.kind !== 'valid') {
         if (r.kind !== 'definitive-none') complete = false;
@@ -1173,6 +1185,17 @@ export function parseEspnStandings(
     if (ranked.length === 0) {
       refuseTable();
       continue;
+    }
+    // The ranks say how long the table is: one above the number of rows sent
+    // is a row that was never sent. Nothing else would say so, and a roster
+    // taken for whole would answer a part of a name with the club left. (321
+    // tables of seven seasons, Jan 1 2027: each one's ranks run from 1 to its
+    // number of rows. A missing LAST row shows in no rank.)
+    const unsent = highest - rawEntries.length;
+    if (unsent > 0) {
+      complete = false;
+      // A rank no table has room for never counts past a whole table; rows that were sent always count.
+      omitted = Math.max(omitted, Math.min(omitted + unsent, MAX_GROUP_ROWS));
     }
     out.push({
       group: candidate.key,

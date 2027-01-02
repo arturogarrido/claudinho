@@ -25,18 +25,18 @@ import {
 const SLUGS = [
   'fifa.world', 'uefa.euro', 'conmebol.america', 'uefa.nations', 'concacaf.nations.league', 'concacaf.gold',
   'eng.1', 'esp.1', 'ita.1', 'ger.1', 'mex.1',
-  'uru.1', 'uefa.champions', 'conmebol.libertadores', 'concacaf.champions', 'fifa.cwc',
+  'uru.1', 'usa.1', 'uefa.champions', 'conmebol.libertadores', 'concacaf.champions', 'fifa.cwc',
 ];
 const ALIASES: Record<string, string> = {
   'fifa.world': 'world-cup', 'uefa.euro': 'euro', 'conmebol.america': 'copa-america', 'uefa.nations': 'nations-league',
   'concacaf.nations.league': 'concacaf-nations-league', 'concacaf.gold': 'gold-cup', 'eng.1': 'premier-league',
-  'esp.1': 'laliga', 'ita.1': 'serie-a', 'ger.1': 'bundesliga', 'mex.1': 'liga-mx', 'uru.1': 'liga-auf', 'uefa.champions': 'champions-league',
+  'esp.1': 'laliga', 'ita.1': 'serie-a', 'ger.1': 'bundesliga', 'mex.1': 'liga-mx', 'uru.1': 'liga-auf', 'usa.1': 'mls', 'uefa.champions': 'champions-league',
   'conmebol.libertadores': 'libertadores', 'concacaf.champions': 'concacaf-champions-cup', 'fifa.cwc': 'club-world-cup',
 };
 const NAMES: Record<string, string> = {
   'fifa.world': 'World Cup', 'uefa.euro': 'EURO', 'conmebol.america': 'Copa América', 'uefa.nations': 'UEFA Nations League',
   'concacaf.nations.league': 'Concacaf Nations League', 'concacaf.gold': 'Gold Cup', 'eng.1': 'Premier League',
-  'esp.1': 'LALIGA', 'ita.1': 'Serie A', 'ger.1': 'Bundesliga', 'mex.1': 'Liga MX', 'uru.1': 'Liga AUF Uruguaya', 'uefa.champions': 'Champions League',
+  'esp.1': 'LALIGA', 'ita.1': 'Serie A', 'ger.1': 'Bundesliga', 'mex.1': 'Liga MX', 'uru.1': 'Liga AUF Uruguaya', 'usa.1': 'MLS', 'uefa.champions': 'Champions League',
   'conmebol.libertadores': 'Libertadores', 'concacaf.champions': 'Concacaf Champions Cup', 'fifa.cwc': 'Club World Cup',
 };
 const FAKE: CompetitionEntry = {
@@ -124,7 +124,7 @@ describe('every other written fact derives from the table', () => {
     expect(SEASON_SLUG).toEqual(derived.seasonSlug);
     expect(derived.seasonSlug).toEqual({ 'eng.1': 'english-premier-league', 'esp.1': 'laliga', 'ita.1': 'italian-serie-a', 'ger.1': 'german-bundesliga' });
     expect(STANDINGS_SHAPE).toEqual(derived.standingsShape);
-    expect(derived.standingsShape).toEqual({ 'eng.1': 'league', 'esp.1': 'league', 'ita.1': 'league', 'ger.1': 'league', 'mex.1': 'league', 'uru.1': 'league', 'uefa.champions': 'league', 'concacaf.champions': 'none' });
+    expect(derived.standingsShape).toEqual({ 'eng.1': 'league', 'esp.1': 'league', 'ita.1': 'league', 'ger.1': 'league', 'mex.1': 'league', 'uru.1': 'league', 'usa.1': 'named', 'uefa.champions': 'league', 'concacaf.champions': 'none' });
   });
 
   it('the bracket and markets capabilities', () => {

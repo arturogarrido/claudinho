@@ -483,7 +483,7 @@ describe('club rendering — the stage grammar reaches the surfaces', () => {
 });
 
 describe('club rendering — a round with its own name (`Match.round`)', () => {
-  // The adapter states the round: no competition's grammar does yet. The array is the adapter's own, with its account.
+  // The adapter states the round, whatever the competition (MLS's own are in `mls-surfaces.test.ts`). The array is the adapter's own, with its account.
   const NAMED = (state: 'pre' | 'in' = 'pre') => {
     const a = feed('uefa.champions', [{ id: '800000023', date: state === 'in' ? '2026-10-04T14:00Z' : SAT, home: ARS, away: CHE, state }], 'quarterfinals', table([ARS, CHE]));
     for (const method of ['fetchByDate', 'fetchLive', 'fetchWindow'] as const) {

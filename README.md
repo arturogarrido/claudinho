@@ -18,7 +18,7 @@ Claudinho puts live football beside your coding agent. The Claude Code plugin (a
 shows the score above your prompt, says your team's goals in a toast, celebrates them with the Claude mascot and opens a
 match pane with the goals and cards. The MCP server lets any agent answer "how is my team doing?" mid-task, and
 the CLI and statusline bring the same scores to your terminal. It follows the competition you
-choose: the World Cup, the Premier League, LALIGA, the Champions League and 12 more (Liga MX, Serie A,
+choose: the World Cup, the Premier League, LALIGA, the Champions League and 13 more (Liga MX, Serie A,
 the Bundesliga, the Libertadores and the rest are in [the table below](#competitions)).
 No API key, no signup, no account.
 
@@ -151,6 +151,7 @@ Windows; there it shows the main competition alone).
 | `bundesliga` | Bundesliga | clubs | yes | yes | yes | not yet | not yet |
 | `liga-mx` | Liga MX | clubs | yes | yes | yes | not yet | not yet |
 | `liga-auf` | Liga AUF Uruguaya | clubs | yes | yes | yes | not yet | not yet |
+| `mls` | MLS | clubs | yes | yes | yes | not yet | not yet |
 | `champions-league` | Champions League | clubs | yes | yes | yes | not yet | not yet |
 | `libertadores` | Libertadores | clubs | yes | yes | yes | not yet | not yet |
 | `concacaf-champions-cup` | Concacaf Champions Cup | clubs | yes | yes | n/a | not yet | not yet |
