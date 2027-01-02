@@ -9,8 +9,9 @@
  * `SEASON_PHASES`, `STANDINGS_SHAPE`, `STANDINGS_TABLES`, `LEAGUE_NUMBER` (`kinds.ts`), `NO_BRACKET` (`competition.ts`),
  * `MARKET_COMPETITIONS` (`markets/provider.ts`); `bracketCapability`, the
  * canary's competitions and cadences and the README matrix read the rows.
- * Adding a competition is one row here plus its fixtures; nothing else in the
- * source changes.
+ * Adding a competition is one row here plus its fixtures; nothing else in this
+ * package's source changes (CONTRIBUTING.md lists the rest: the copies, the
+ * keywords, its teams' colors in the plugin).
  *
  * A LEAF module: it imports only the label rule (`trust/roles.ts`, whose own
  * two imports import nothing) and a bound (`trust/bounded.ts`, no import). The trust layer reads the derived kinds
